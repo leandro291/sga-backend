@@ -119,10 +119,14 @@ Los valores concretos están por confirmar con el reglamento de la UNAC.
 
 ## 5. Entidades
 
-`Organización` · `Sede` · `Carrera` · `PlanDeEstudios` · `Curso` · `Prerrequisito` · `Periodo` · `Sección` ·
-`Grupo` · `Horario` · `Aula` · `Docente` · `Estudiante` · `Matrícula` · `DetalleMatrícula` ·
-`EstructuraEvaluación` · `Calificación` · `Asistencia` · `Acta` · `Trámite` · `Documento` · `Usuario` · `Rol` ·
-`Auditoría`.
+Columnas, tipos y relaciones: [MODELO-DATOS.md](MODELO-DATOS.md), la única fuente del modelo de datos.
+
+`Organización` · `Sede` · `Carrera` · `PlanDeEstudios` · `Curso` · `Prerrequisito` · `Equivalencia` · `Periodo` ·
+`EventoCalendario` · `Sección` · `Grupo` · `Horario` · `Aula` · `TemaSemana` · `Material` · `Persona` · `Docente` ·
+`Estudiante` · `Matrícula` · `DetalleMatrícula` · `DetalleMatrículaGrupo` · `Unidad` · `Evaluación` · `Calificación` ·
+`Asistencia` · `Acta` · `TipoTrámite` · `Trámite` · `Documento` · `Usuario` · `Rol` · `UsuarioRol` · `Auditoría`.
+
+La fase futura de pagos (`ConceptoPago`, `Deuda` y `Pago`) está dibujada en [MODELO-DATOS.md](MODELO-DATOS.md), sin construir.
 
 `Deuda`, `Anuncio` y `Notificación` son estáticos (sección 1): la deuda es un campo del `Estudiante` que pone el
 seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -178,5 +182,4 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 - Valores del reglamento (máximo de créditos, % de inhabilitación, escala de notas, matrículas por curso) y datos
   ficticios (volumen y reglas: escuelas, planes, docentes, estudiantes, prerrequisitos, cruces, cupos).
 - Mapa rol → permisos y cómo llega al front (el front solo oculta; el backend decide).
-- Fechas: instantes en UTC (Lima es UTC-5) y fecha sin hora para las académicas, como el inicio de ciclo.
 - Transiciones exactas de los estados de la matrícula y contrato del endpoint público de verificación.
