@@ -41,10 +41,15 @@ Se añaden cuando la primera feature las necesite (YAGNI). Lista decidida:
 | dev: `pytest`, `httpx` | pruebas contra la app (con `AsyncClient`) |
 | dev: `ruff`, `pyright`, `import-linter` | lint y formato, tipos, límites entre módulos |
 
+Instalado hoy (esqueleto):
+
 ```bash
-uv add pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic clerk-backend-api
+uv add pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic
 uv add --dev pytest httpx ruff pyright import-linter
 ```
+
+Cuando se necesite (aún no instalado): `uv add clerk-backend-api` (Clerk), `uv add weasyprint jinja2 segno` (constancias),
+`uv add xlsxwriter` (reportes) y `uv add faker` (seed).
 
 ## 4. Arquitectura de carpetas
 
