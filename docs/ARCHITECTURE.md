@@ -140,7 +140,7 @@ pyright, lint-imports y pytest con PostgreSQL de servicio). Dependencias: `fasta
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
 **Viene:** Clerk (`core`, `deps.py`, claves en `.env.example`), los módulos con sus modelos, el seed, la imagen
-Docker y las dependencias que hoy nadie usa (`clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `xlsxwriter`,
+Docker y las dependencias que aún no se instalan (`clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `xlsxwriter`,
 `faker`). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 9. Pendiente
