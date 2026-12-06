@@ -11,7 +11,7 @@
 - `changelog/` con esta entrada y la del esqueleto; `CLAUDE.md` enlaza los documentos nuevos.
 
 ## Por qué
-Las decisiones y la arquitectura estaban en un Drive que ya no está accesible; ahora viven en el repo.
+Las decisiones y la arquitectura estaban fuera del repositorio; ahora viven en el repo.
 
 ## Riesgo
 Ninguno: solo documentación, sin cambios de código ni de configuración.
