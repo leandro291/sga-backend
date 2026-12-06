@@ -170,7 +170,7 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 | 1. Base y datos mock | usuarios y roles, estructura académica, datos de ejemplo y panel administrativo mínimo |
 | 2. Portal del estudiante | inicio, matrícula con validaciones, mis cursos, horario, avance curricular y constancia |
 | 3. Portal del docente | mis secciones, notas y asistencia, cierre de actas, sílabos y materiales |
-| 4. Trámites y cierre | trámites, notificaciones, anuncios, reportes básicos y auditoría |
+| 4. Trámites y cierre | trámites, notificaciones, anuncios (textos fijos), reportes básicos y auditoría |
 | Futuro | admisión, pagos, titulación, tutoría, prácticas, investigación, integraciones y app móvil |
 
 ## 9. Pendiente
