@@ -40,7 +40,7 @@ pythonpath = ["."]
 [tool.importlinter]
 root_package = "app"
 
-# ponytail: contrato reducido; al crear app/modules y app/seed restaurar los dos contratos de SETUP §6
+# ponytail: contrato reducido; al crear app/modules y app/seed restaurar los dos contratos de docs/ARCHITECTURE.md §4
 [[tool.importlinter.contracts]]
 name = "Capas de la aplicación"
 type = "layers"
