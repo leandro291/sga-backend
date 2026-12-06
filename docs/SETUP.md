@@ -2,6 +2,7 @@
 
 API del SGA en Python + FastAPI + PostgreSQL. La consume [sga-frontend](https://github.com/leandro291/sga-frontend).
 La autenticación la hace Clerk: este servicio solo verifica el token, no guarda contraseñas.
+Cómo está hecho: [ARCHITECTURE.md](ARCHITECTURE.md). Qué hace el sistema: [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 1. Requisitos
 
@@ -47,45 +48,8 @@ uv add --dev pytest httpx ruff pyright import-linter
 
 ## 4. Arquitectura de carpetas
 
-Módulos por dominio con dependencias solo hacia abajo (equivalente al flujo unidireccional del front).
-
-```
-sga-backend/
-├── pyproject.toml           # uv, Ruff, pyright, import-linter, entrypoint de fastapi
-├── alembic.ini
-├── migrations/              # plantilla async de Alembic; aquí se registran todos los modelos
-├── docker-compose.yml       # PostgreSQL local
-├── app/
-│   ├── main.py              # crea la app (lifespan, CORS, routers)
-│   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1
-│   │   └── deps.py          # sesión de BD, usuario actual, permisos
-│   ├── core/                # configuración, base de datos, Clerk, errores
-│   ├── modules/
-│   │   ├── auditoria/  identidad/  estructura_academica/  planes_estudio/  programacion/
-│   │   ├── matricula/  evaluacion/  asistencia/  tramites/  constancias/  reportes/
-│   └── seed/                # datos ficticios y usuarios de demostración en Clerk
-└── tests/                   # replica la estructura de modules/
-```
-
-Cada módulo tiene la misma forma:
-
-| Archivo | Responsabilidad |
-|---|---|
-| `router.py` | endpoints: valida entrada, llama al servicio, devuelve el schema. **Sin reglas de negocio.** |
-| `service.py` | reglas de negocio (cupos, prerrequisitos, cruces) |
-| `models.py` | tablas de SQLAlchemy |
-| `schemas.py` | modelos de Pydantic de la API (separados de las tablas) |
-| `exceptions.py` | errores propios del módulo |
-
-**Reglas de dependencia**
-
-- Capas: `main` y `seed` → `api` → `modules` → `core`. Una capa solo importa de las de abajo.
-- Entre módulos (de arriba hacia abajo; los de una misma fila no se importan entre sí):
-  `reportes` · `constancias | tramites` · `evaluacion | asistencia` · `matricula` · `programacion` ·
-  `planes_estudio` · `estructura_academica` · `identidad` · `auditoria`.
-- Entre módulos se llaman servicios, no se consultan tablas ajenas (excepción: `reportes`, que solo lee).
-- Nombres en español y `snake_case`.
+Módulos por dominio con dependencias solo hacia abajo (`main | seed` → `api` → `modules` → `core`). El árbol, los
+módulos, sus reglas y los contratos de import-linter están en [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 5. Ejemplo: cómo se construye un endpoint
 
@@ -151,24 +115,9 @@ select = ["E", "F", "UP", "B", "SIM", "I", "ASYNC"]
 
 [tool.pyright]
 typeCheckingMode = "standard"
-
-[tool.importlinter]
-root_package = "app"
-
-[[tool.importlinter.contracts]]
-name = "Capas de la aplicación"
-type = "layers"
-layers = ["app.main | app.seed", "app.api", "app.modules", "app.core"]
-
-[[tool.importlinter.contracts]]
-name = "Dependencias entre módulos"
-type = "layers"
-containers = ["app.modules"]
-layers = [
-  "reportes", "constancias | tramites", "evaluacion | asistencia", "matricula",
-  "programacion", "planes_estudio", "estructura_academica", "identidad", "auditoria",
-]
 ```
+
+Los contratos de import-linter están en [ARCHITECTURE.md](ARCHITECTURE.md#4-import-linter).
 
 **Base de datos** (`app/core/db.py`): `create_async_engine(settings.database_url)` y
 `async_sessionmaker(engine, expire_on_commit=False)`; una sesión por petición entregada con `Depends`.
@@ -187,7 +136,7 @@ CORS_ORIGINS=http://localhost:5173
 ```
 
 **Clerk**: `authenticate_request_async` con `jwt_key` (verifica sin red) y `authorized_parties`. El claim
-`external_id` del token identifica a la persona en nuestra BD; si falta, `403`. Detalle en DECISIONES_BACKEND (Drive).
+`external_id` del token identifica a la persona en nuestra BD; si falta, `403`. Detalle en [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
 
