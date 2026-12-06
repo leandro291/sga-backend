@@ -6,8 +6,9 @@ Módulos y capas: [ARCHITECTURE.md](ARCHITECTURE.md). Spec de origen: `2026-12-0
 ## 1. Convenciones
 
 - Nombres en español, `snake_case` y en singular.
-- PK `id bigint` de identidad (`GENERATED ALWAYS AS IDENTITY`). Excepciones: los puentes llevan PK compuesta y los
-  subtipos (`docente`, `estudiante`, `acta`) usan la FK como PK.
+- PK `id bigint` de identidad (`GENERATED ALWAYS AS IDENTITY`). Excepciones: los puentes y las entidades débiles
+  (`tema_semana`, `unidad`, `asistencia`, `calificacion`) llevan PK compuesta; los subtipos (`docente`, `estudiante`)
+  y `acta` (1:0..1 con su sección) usan la FK como PK.
 - Instantes en `timestamptz` (UTC; Lima es UTC-5), fechas académicas en `date`, horas de clase en `time`.
 - Listas cerradas en `varchar` con CHECK (sección 4), no tipos `enum` de PostgreSQL.
 - Montos en `integer` de céntimos (S/ 12.50 = `1250`); moneda en código ISO de tres letras en minúscula (`pen`).
@@ -390,6 +391,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 
 **CHECK de listas cerradas y rangos**
 - `organizacion.tipo` ∈ {universidad, facultad, escuela, departamento}; `padre_id` nulo solo en la raíz.
+- `usuario_rol`: un rol global usa la organización raíz, así la PK de tres columnas queda sin nulos.
 - `plan_estudios.estado` ∈ {vigente, cerrado}; `vigente_desde` y `periodo.codigo` con formato `AAAAX` (2023A, 2026B).
 - `curso.condicion` ∈ {obligatorio, electivo}; `ciclo` ≥ 1; `creditos` > 0; horas T, P y L ≥ 0.
 - `prerrequisito.tipo` ∈ {prerrequisito, correquisito}; `equivalencia.tipo` ∈ {directa, contenido}. En ambas, un
@@ -406,7 +408,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `detalle_matricula.estado` ∈ {matriculado, retirado}.
 - `evaluacion.peso` entre 1 y 100; `calificacion.nota` `numeric(4,2)` entre 0 y 20.
 - `asistencia.estado` ∈ {A, T, F, J} (asistió, tardanza, falta, justificada).
-- Montos (`costo_centimos`, `monto_centimos`) ≥ 0.
+- Montos (`costo_centimos`, `monto_centimos`) ≥ 0. Fase futura: `deuda.vence_el` ≥ `emitida_el`.
 - `pago.estado` ∈ {requires_payment_method, requires_confirmation, requires_action, processing, requires_capture,
   canceled, succeeded}: los estados del PaymentIntent de Stripe.
 
@@ -428,6 +430,8 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 
 **Lo valida el servicio, no la BD**
 - `persona.correo` termina en `@unac.edu.pe` (lo valida el backend; ver ARCHITECTURE §6).
+- `carrera.escuela_id` apunta a una organización de tipo `escuela`; `docente.departamento_id`, a una de tipo
+  `departamento`.
 - `calificacion` y `asistencia`: el detalle es de la misma sección que la evaluación o el horario.
 - `detalle_matricula_grupo`: el grupo es de la sección del detalle. Cupos, cruces, créditos y prerrequisitos
   (reglas 1 a 5) los valida el servicio de `matricula`.
@@ -455,6 +459,12 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `material` no guarda `secure_url`: se rearma desde `cloudinary_public_id` (sección 8).
 - En la fase futura, `estudiante.deuda_pendiente` desaparece porque se deriva de `deuda` y `pago` (sección 7).
 
+**Parecen derivados, pero se guardan a propósito.**
+- `matricula.ciclo` es el ciclo fijado en la constancia al matricular; no es el «ciclo actual» de la sección 6, que
+  cambia con el avance.
+- Fase futura: `deuda.monto_centimos` y `moneda` son el precio al emitirla (el `concepto_pago` puede cambiar después);
+  `pago.monto_centimos` es lo que cobró Stripe, no una copia de la deuda.
+
 ## 6. Lo que se calcula y no se guarda
 
 - Promedios por unidad, de la sección, ponderado y acumulado; orden de mérito y su N.º de registro (OM-2026A-002).
@@ -474,9 +484,10 @@ simula cambiándolo (SYSTEM-DESIGN §1). Al construir pagos (módulo `pagos`, en
 
 - `concepto_pago` lista lo que se cobra; `tipo_tramite.costo_centimos` pasa a un concepto.
 - `deuda` apunta a `persona` (no a `estudiante`), al concepto y, si aplica, a un periodo. Lleva `codigo_pago` único,
-  monto, moneda, `emitida_el` y `vence_el`.
-- `pago` guarda cada intento de Stripe: `stripe_payment_intent_id` único, su estado, monto, moneda, `recibo` y
-  `pagado_en`. `persona.stripe_customer_id` enlaza al cliente de Stripe.
+  monto, moneda, `emitida_el` y `vence_el`. El monto es el precio al emitirla: no se lee del concepto, que puede
+  cambiar.
+- `pago` guarda cada intento de Stripe: `stripe_payment_intent_id` único, su estado, monto (lo que cobró Stripe),
+  moneda, `recibo` y `pagado_en`. `persona.stripe_customer_id` enlaza al cliente de Stripe.
 - Se borra `estudiante.deuda_pendiente`. La matrícula pregunta si la persona tiene una deuda sin un `pago`
   `succeeded`: el dato se deriva y no se duplica (3FN).
 - Excepción autorizada: `matricula.excepcion_deuda_autorizada_por` (FK → `usuario`) dice quién la autorizó; el
