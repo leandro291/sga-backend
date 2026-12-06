@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: sga
+      POSTGRES_PASSWORD: sga
+      POSTGRES_DB: sga
+    ports:
+      - "5432:5432"
+    volumes:
+      - sga_pgdata:/var/lib/postgresql
+
+volumes:
+  sga_pgdata:
