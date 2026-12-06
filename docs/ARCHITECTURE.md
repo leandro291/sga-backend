@@ -18,7 +18,7 @@ sga-backend/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
 │   │   ├── router.py        # junta los routers de los módulos bajo /api/v1
-│   │   └── deps.py          # sesión de BD, usuario actual, permisos (*)
+│   │   └── deps.py          # sesión de BD, usuario actual (*), permisos (*)
 │   ├── core/                # configuración, base de datos, Clerk (*), errores (*)
 │   ├── modules/             # (*) un paquete por dominio (sección 2)
 │   └── seed/                # (*) datos ficticios y usuarios de demostración en Clerk
