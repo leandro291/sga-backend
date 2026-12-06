@@ -24,6 +24,10 @@ dev = [
 [tool.fastapi]
 entrypoint = "app.main:app"
 
+[tool.ruff]
+# La documentación lleva ejemplos de código que no se formatean.
+extend-exclude = ["*.md"]
+
 [tool.ruff.lint]
 select = ["E", "F", "UP", "B", "SIM", "I", "ASYNC"]
 
