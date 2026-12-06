@@ -15,7 +15,14 @@ uv run pyright                                        # tipos
 uv run lint-imports                                   # límites entre capas
 ```
 
-CI (`.github/workflows/ci.yml`) corre estos mismos pasos en cada PR con un PostgreSQL de servicio.
+CI (`.github/workflows/ci.yml`) corre estos mismos pasos en cada PR con un PostgreSQL de servicio, hace antes `uv sync --locked` y define su propia `DATABASE_URL`.
+
+## Documentos
+
+Lee solo el que necesites; no se importan solos.
+
+- `docs/SETUP.md`: para instalar, correr los comandos de calidad y ver la configuración inicial.
+- Mapa de documentos comunes a ambos repos: `../CLAUDE.md` (ya se carga solo).
 
 ## Arquitectura
 
