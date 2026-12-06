@@ -32,20 +32,20 @@ Un módulo por dominio; nombres en español y `snake_case`.
 | Módulo | Qué guarda |
 |---|---|
 | `auditoria` | registro de acciones sensibles: quién, cuándo, qué cambió |
-| `identidad` | personas, roles y permisos |
-| `estructura_academica` | sedes, facultades, escuelas, aulas |
-| `planes_estudio` | planes versionados, cursos, prerrequisitos |
-| `programacion` | periodos, calendario, secciones, grupos, horarios |
-| `matricula` | matrículas y su detalle; valida y cambia de estado |
-| `evaluacion` | estructura de evaluación, notas y actas |
+| `estructura_academica` | organizaciones (universidad, facultades, escuelas, departamentos), carreras, sedes y aulas |
+| `identidad` | personas, usuarios (enlace con Clerk), roles por organización y docentes |
+| `planes_estudio` | planes versionados, cursos, prerrequisitos y equivalencias |
+| `programacion` | periodos, calendario, secciones, grupos, horarios, temas por semana, sílabos y materiales |
+| `matricula` | estudiantes, matrículas y su detalle por sección y grupo; valida y cambia de estado |
+| `evaluacion` | unidades, evaluaciones, notas y actas |
 | `asistencia` | asistencia por sesión e inhabilitación |
-| `tramites` | solicitudes y su seguimiento por estados |
+| `tramites` | tipos de trámite, solicitudes y su seguimiento por estados |
 | `constancias` | documentos emitidos (PDF con QR) y sus plantillas |
-| `reportes` | consultas de solo lectura, con exportación a PDF y XLS |
+| `reportes` | consultas de solo lectura, con exportación a PDF y XLS; sin tablas propias |
 
-El orden de dependencias entre módulos es el de `layers` del segundo contrato de la sección 4, de arriba hacia
-abajo: un módulo solo importa de los de abajo y los de una misma fila (`constancias | tramites`,
-`evaluacion | asistencia`) no se importan entre sí. **Es provisional**: se ajusta al diseñar el modelo de datos.
+La tabla va de abajo hacia arriba. El orden de dependencias es el de `layers` del segundo contrato de la sección 4,
+de arriba hacia abajo: un módulo solo importa de los de abajo y los de una misma fila (`evaluacion | asistencia`)
+no se importan entre sí. Tablas y columnas de cada módulo: [MODELO-DATOS.md](MODELO-DATOS.md).
 
 Todos tienen la misma forma: `router.py` (endpoints: valida la entrada, llama al servicio y devuelve el schema;
 **sin reglas de negocio**), `service.py` (reglas: cupos, prerrequisitos, cruces), `models.py` (tablas de
@@ -82,8 +82,8 @@ name = "Dependencias entre módulos"
 type = "layers"
 containers = ["app.modules"]
 layers = [
-  "reportes", "constancias | tramites", "evaluacion | asistencia", "matricula",
-  "programacion", "planes_estudio", "estructura_academica", "identidad", "auditoria",
+  "reportes", "constancias", "tramites", "evaluacion | asistencia", "matricula",
+  "programacion", "planes_estudio", "identidad", "estructura_academica", "auditoria",
 ]
 ```
 
@@ -145,6 +145,6 @@ Docker y las dependencias que aún no se instalan (`clerk-backend-api`, `weasypr
 
 ## 9. Pendiente
 
-- Orden final de los módulos (al diseñar el modelo de datos) y qué módulos pasan a pyright `strict`.
+- Qué módulos pasan a pyright `strict`.
 - Cupos concurrentes en la matrícula: evitar que dos estudiantes tomen el último cupo (transacciones o restricciones en la BD).
 - Comprobar de punta a punta que `authenticate_request_async` acepta la petición de Starlette sin adaptador.
