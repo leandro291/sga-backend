@@ -1,7 +1,7 @@
 # docs: modelo de datos
 
 - **Fecha:** 2026-12-06
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/5
 - **Spec:** 2026-12-06-modelo-datos.md
 
 ## Qué cambió
