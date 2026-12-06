@@ -24,5 +24,5 @@ uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run 
 - `docs/SETUP.md`: instalar y configurar por primera vez.
 - `docs/ARCHITECTURE.md`: antes de crear o tocar módulos, capas, import-linter, Clerk, PDF y QR.
 - `docs/SYSTEM-DESIGN.md`: requisitos (RF-xx), reglas de negocio, entidades y flujos.
-- `changelog/`: una entrada por PR; plantilla en `../docs/PLANTILLA-CHANGELOG.md`.
-- Documentos comunes a ambos repos: `../CLAUDE.md`.
+- `changelog/`: una entrada por PR; copia el formato de las entradas existentes en `changelog/`.
+- Reglas comunes de ambos repos: `CLAUDE.md` de la carpeta contenedora `Proyecto-SGA/` (solo local; Claude Code lo carga solo).

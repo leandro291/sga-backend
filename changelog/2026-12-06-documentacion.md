@@ -10,6 +10,7 @@
 - `docs/SETUP.md`: el árbol, las reglas y los contratos pasan a `ARCHITECTURE.md`; se enlazan los dos documentos.
 - `changelog/` con esta entrada y la del esqueleto; `CLAUDE.md` enlaza los documentos nuevos.
 - `CLAUDE.md`: recortado de 49 a 28 líneas (comandos, arquitectura en una línea, cosas no obvias y mapa de documentos); el detalle vive en `docs/`.
+- `CLAUDE.md` autónomo: ya no remite a archivos de la raíz.
 
 ## Por qué
 Las decisiones y la arquitectura estaban fuera del repositorio; ahora viven en el repo.
