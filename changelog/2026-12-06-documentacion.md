@@ -1,7 +1,7 @@
 # docs: documentación del backend
 
 - **Fecha:** 2026-12-06
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/4
 - **Spec:** 2026-12-06-documentacion-back.md
 
 ## Qué cambió
