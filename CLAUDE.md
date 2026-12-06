@@ -1,46 +1,28 @@
 # CLAUDE.md
 
-API del SGA (intranet académica) en Python 3.13 + FastAPI + SQLAlchemy async + PostgreSQL. Guía de instalación y arquitectura completa: `docs/SETUP.md`.
+API del SGA (intranet académica): Python 3.13, FastAPI, SQLAlchemy async y PostgreSQL.
 
 ## Comandos
 
 ```bash
-docker compose up -d                                  # PostgreSQL 18 (publica el 5432)
-uv run fastapi dev                                    # API en http://localhost:8000 (docs en /docs)
-uv run alembic upgrade head                           # migraciones
-uv run pytest                                         # pruebas (necesitan PostgreSQL)
+docker compose up -d && uv run alembic upgrade head   # PostgreSQL 18 y migraciones
+uv run fastapi dev                                    # API en :8000 (docs en /docs)
 uv run pytest tests/api/test_salud.py::test_salud_con_bd_caida_responde_503   # una sola prueba
-uv run ruff check . && uv run ruff format --check .   # lint y formato (sin --check formatea)
-uv run pyright                                        # tipos
-uv run lint-imports                                   # límites entre capas
+uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run lint-imports && uv run pytest
+# el CI corre lo mismo, con `uv sync --locked` y su propia DATABASE_URL
 ```
 
-CI (`.github/workflows/ci.yml`) corre estos mismos pasos en cada PR con un PostgreSQL de servicio, hace antes `uv sync --locked` y define su propia `DATABASE_URL`.
+## Arquitectura y no obvio
+- Hoy `main` → `api` → `core`; luego `modules/` y `seed/` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`): `docs/ARCHITECTURE.md`.
+- El contrato de import-linter está reducido a `main → api → core` hasta el primer módulo; al crearlo, ampliarlo (`docs/ARCHITECTURE.md` §4).
+- `GET /api/v1/salud` responde 200 o 503 con el mismo cuerpo.
+- `pytest` necesita PostgreSQL vía `DATABASE_URL`; si el 5432 está ocupado, cambia el puerto publicado y la URL en `.env`.
+- Ruff excluye los `*.md`. `.env` está ignorado; solo se versiona `.env.example`.
 
 ## Documentos
 
-Lee solo el que necesites; no se importan solos.
-
-- `docs/SETUP.md`: para instalar, correr los comandos de calidad y ver la configuración inicial.
-- Mapa de documentos comunes a ambos repos: `../CLAUDE.md` (ya se carga solo).
-
-## Arquitectura
-
-- Capas con dependencias solo hacia abajo: `app.main` → `app.api` → `app.core`.
-  - `main.py`: crea la app (lifespan que cierra el engine, CORS, router).
-  - `api/`: `router.py` (prefijo `/api/v1`) y `deps.py` (alias `SesionBD`).
-  - `core/`: `config.py` (`Settings`) y `db.py` (engine y `session_factory` async).
-- Más adelante se suman `app/modules/` y `app/seed/`. Cada módulo de dominio tiene `router.py`, `service.py`, `models.py`, `schemas.py` y `exceptions.py`; el router no lleva reglas de negocio (van en el servicio).
-- El contrato de import-linter (`pyproject.toml`) está REDUCIDO a `main → api → core`. Al crear el primer módulo hay que ampliarlo a los dos contratos de `docs/SETUP.md` §6 (hay un comentario `ponytail:` que lo recuerda).
-- Pruebas en `tests/`, con `httpx.AsyncClient` + `ASGITransport` y `@pytest.mark.anyio` (el fixture `anyio_backend` fija `asyncio`).
-
-## Cosas no obvias
-
-- `GET /api/v1/salud` responde 200 o 503 con el mismo cuerpo `Salud` (`api`, `base_datos`); 503 cuando la BD no contesta.
-- `uv run pytest` necesita PostgreSQL real y `DATABASE_URL` (del entorno o de `.env`). La app lo exige al importar `app.core.config`.
-- El Compose publica el puerto 5432: si otro PostgreSQL local ya lo usa, el contenedor no levanta; ajusta el puerto publicado y `DATABASE_URL` en tu `.env`.
-- `settings = Settings()` lleva un `# pyright: ignore[reportCallIssue]` a propósito: `database_url` llega del entorno, no como argumento.
-- Alembic es async (plantilla `-t async`) y toma la URL de `settings`, no de `alembic.ini`. `target_metadata = None` en `migrations/env.py` hasta que existan modelos; al crear el primero, registrar ahí su `Base.metadata`.
-- CORS: solo los orígenes de `CORS_ORIGINS` (separados por coma; por defecto `http://localhost:5173`).
-- Ruff excluye los `*.md` (`extend-exclude`), porque la documentación lleva ejemplos de código sin formatear.
-- `.env` está ignorado por git; solo se versiona `.env.example`.
+- `docs/SETUP.md`: instalar y configurar por primera vez.
+- `docs/ARCHITECTURE.md`: antes de crear o tocar módulos, capas, import-linter, Clerk, PDF y QR.
+- `docs/SYSTEM-DESIGN.md`: requisitos (RF-xx), reglas de negocio, entidades y flujos.
+- `changelog/`: una entrada por PR; copia el formato de las entradas existentes en `changelog/`.
+- Reglas comunes de ambos repos: `CLAUDE.md` de la carpeta contenedora `Proyecto-SGA/` (solo local; Claude Code lo carga solo).
