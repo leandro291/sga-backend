@@ -1,12 +1,12 @@
 # ARCHITECTURE · sga-backend
 
-Cómo está hecho el backend y por qué. Qué hace el sistema (requisitos, reglas, flujos): [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
-Instalación y comandos: [SETUP.md](SETUP.md).
+Cómo está hecho el backend y por qué. Requisitos, reglas y flujos: [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md). Instalación y comandos: [SETUP.md](SETUP.md).
 
 ## 1. Capas
 
 Dependencias solo hacia abajo (equivalente al flujo unidireccional del front). Una capa solo importa de las de abajo:
 `app.main | app.seed` → `app.api` → `app.modules` → `app.core`.
+`(*)` marca lo previsto que aún no existe.
 
 ```
 sga-backend/
@@ -18,10 +18,10 @@ sga-backend/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
 │   │   ├── router.py        # junta los routers de los módulos bajo /api/v1
-│   │   └── deps.py          # sesión de BD, usuario actual, permisos
-│   ├── core/                # configuración, base de datos, Clerk, errores
-│   ├── modules/             # un paquete por dominio (sección 2)
-│   └── seed/                # datos ficticios y usuarios de demostración en Clerk
+│   │   └── deps.py          # sesión de BD, usuario actual, permisos (*)
+│   ├── core/                # configuración, base de datos, Clerk (*), errores (*)
+│   ├── modules/             # (*) un paquete por dominio (sección 2)
+│   └── seed/                # (*) datos ficticios y usuarios de demostración en Clerk
 └── tests/                   # replica la estructura de modules/
 ```
 
