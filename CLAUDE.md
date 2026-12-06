@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-API del SGA (intranet académica) en Python 3.13 + FastAPI + SQLAlchemy async + PostgreSQL. Guía de instalación y arquitectura completa: `docs/SETUP.md`.
+API del SGA (intranet académica) en Python 3.13 + FastAPI + SQLAlchemy async + PostgreSQL. Guía de instalación: `docs/SETUP.md`.
 
 ## Comandos
 
@@ -22,6 +22,9 @@ CI (`.github/workflows/ci.yml`) corre estos mismos pasos en cada PR con un Postg
 Lee solo el que necesites; no se importan solos.
 
 - `docs/SETUP.md`: para instalar, correr los comandos de calidad y ver la configuración inicial.
+- `docs/ARCHITECTURE.md`: para crear o tocar módulos, capas, import-linter, Clerk, PDF y QR, y saber por qué se eligió cada herramienta.
+- `docs/SYSTEM-DESIGN.md`: para requisitos (RF-xx), reglas de negocio, entidades y flujos (matrícula, constancias).
+- `changelog/`: una entrada por PR, con la plantilla de `../docs/PLANTILLA-CHANGELOG.md`.
 - Mapa de documentos comunes a ambos repos: `../CLAUDE.md` (ya se carga solo).
 
 ## Arquitectura
@@ -30,8 +33,8 @@ Lee solo el que necesites; no se importan solos.
   - `main.py`: crea la app (lifespan que cierra el engine, CORS, router).
   - `api/`: `router.py` (prefijo `/api/v1`) y `deps.py` (alias `SesionBD`).
   - `core/`: `config.py` (`Settings`) y `db.py` (engine y `session_factory` async).
-- Más adelante se suman `app/modules/` y `app/seed/`. Cada módulo de dominio tiene `router.py`, `service.py`, `models.py`, `schemas.py` y `exceptions.py`; el router no lleva reglas de negocio (van en el servicio).
-- El contrato de import-linter (`pyproject.toml`) está REDUCIDO a `main → api → core`. Al crear el primer módulo hay que ampliarlo a los dos contratos de `docs/SETUP.md` §6 (hay un comentario `ponytail:` que lo recuerda).
+- Más adelante se suman `app/modules/` y `app/seed/` (árbol y orden de módulos en `docs/ARCHITECTURE.md`). Cada módulo de dominio tiene `router.py`, `service.py`, `models.py`, `schemas.py` y `exceptions.py`; el router no lleva reglas de negocio (van en el servicio).
+- El contrato de import-linter (`pyproject.toml`) está REDUCIDO a `main → api → core`. Al crear el primer módulo hay que ampliarlo a los dos contratos de `docs/ARCHITECTURE.md` §4 (hay un comentario `ponytail:` que lo recuerda).
 - Pruebas en `tests/`, con `httpx.AsyncClient` + `ASGITransport` y `@pytest.mark.anyio` (el fixture `anyio_backend` fija `asyncio`).
 
 ## Cosas no obvias
