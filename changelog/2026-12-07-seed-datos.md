@@ -1,7 +1,7 @@
 # feat: agrega el seed de datos ficticios
 
 - **Fecha:** 2026-12-07
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/9
 - **Spec:** 2026-12-07-seed-datos.md (tarjeta 0.5)
 
 ## Qué cambió
