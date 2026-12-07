@@ -30,7 +30,9 @@ class Evaluacion(Base):
     __table_args__ = (
         UniqueConstraint("seccion_id", "codigo"),
         ForeignKeyConstraint(
-            ["seccion_id", "unidad_numero"], ["unidad.seccion_id", "unidad.numero"]
+            ["seccion_id", "unidad_numero"],
+            ["unidad.seccion_id", "unidad.numero"],
+            name="fk_evaluacion_unidad",
         ),
         CheckConstraint("peso BETWEEN 1 AND 100", name="peso_rango"),
     )

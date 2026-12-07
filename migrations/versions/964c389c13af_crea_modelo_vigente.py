@@ -587,7 +587,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["seccion_id", "unidad_numero"],
             ["unidad.seccion_id", "unidad.numero"],
-            name=op.f("fk_evaluacion_seccion_id_unidad"),
+            name=op.f("fk_evaluacion_unidad"),
         ),
         sa.ForeignKeyConstraint(
             ["seccion_id"],
