@@ -186,17 +186,19 @@ Sigue las listas del tablero SGA-PW.
 
 | Fase | Contenido |
 |---|---|
-| 0. Base transversal | esqueleto hecho; modelos, migraciones y seed; auditoría; utilidades de PDF y Excel |
-| 1. Acceso | inicio de sesión con Clerk y espacio de trabajo por rol |
-| 2. Estudiante · Inicio | espacio de trabajo y alertas con texto fijo |
-| 3. Estudiante · Matrícula y pagos | matrícula regular con validaciones, constancia con QR, deudas y orden de pago simuladas |
-| 4. Estudiante · Mis clases | mis cursos, horario, sílabo y material |
-| 5. Docente · Inicio y carga académica | espacio de trabajo, secciones y alumnos, horario |
+| 0. Base transversal | esqueleto hecho; valores del reglamento; modelos, migraciones y seed; auditoría |
+| | Clerk en backend y front; armazón del front (BarraSGA, alertas fijas, menús por rol); componentes compartidos |
+| | PDF con QR y verificación; utilidad de Excel; Cloudinary |
+| 1. Acceso | inicio de sesión con Clerk; invitación y recuperación de acceso |
+| 2. Estudiante · Inicio | espacio de trabajo del estudiante (anuncios y accesos fijos, clases de hoy, Mi matrícula) |
+| 3. Estudiante · Matrícula y pagos | matrícula regular con validaciones, constancia con QR, verificación pública `/verificar/{código}`, deudas y orden de pago simuladas |
+| 4. Estudiante · Mis clases | mis cursos, horario (con Excel), sílabo y material |
+| 5. Docente · Inicio y carga académica | espacio de trabajo con calendario académico, secciones y alumnos, horario |
 | 6. Docente · Evaluación y notas | fórmula editable, notas, publicación por unidad, cierre del acta y Excel de notas |
 | 7. Docente · Clase | asistencia, material y sílabo |
 | 8. Estudiante · Notas y asistencia | calificaciones y asistencia |
 | 9. Estudiante · Avance académico | plan académico con equivalencias, orden de mérito y reconocimiento en PDF |
-| 10. Fase futura · Pagos Stripe | pagos con Stripe en modo prueba (MODELO-DATOS §7) |
+| 10. Fase futura · Pagos Stripe | pagos con Stripe en modo prueba (MODELO-DATOS §7); excepción autorizada de deuda |
 | Futuro | lo de «Fuera del MVP (futuro)»: panel de administración, roles de coordinación, secretaría y administración, trámites, reportes, rectificación y retiro, matrícula extemporánea, corrección de notas, cambio de rol, admisión, titulación, tutoría, prácticas, investigación, integraciones y app móvil |
 
 ## 9. Pendiente

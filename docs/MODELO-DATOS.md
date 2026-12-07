@@ -8,7 +8,7 @@ ajustado por `2026-12-06-alcance-lienzo.md`.
 
 - Nombres en español, `snake_case` y en singular.
 - PK `id bigint` de identidad (`GENERATED ALWAYS AS IDENTITY`). Excepciones: los puentes y las entidades débiles
-  (`tema_semana`, `unidad`, `asistencia`, `calificacion`) llevan PK compuesta; los subtipos (`docente`, `estudiante`)
+  (`tema_semana`, `unidad`, `asistencia`, `calificacion`) llevan PK compuesta; los subtipos (`docente`, `estudiante`),
   `acta` (1:0..1 con su sección) y `documento` (1:0..1 con su matrícula) usan la FK como PK.
 - Instantes en `timestamptz` (UTC; Lima es UTC-5), fechas académicas en `date`, horas de clase en `time`.
 - Listas cerradas en `varchar` con CHECK (sección 4), no tipos `enum` de PostgreSQL.
@@ -330,9 +330,9 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 | Tabla | Módulo | Origen (RF, regla o pantalla del lienzo) |
 |---|---|---|
 | `auditoria` | `auditoria` | RF-04, RF-23; «Historial de cambios» de la matrícula |
-| `organizacion` | `estructura_academica` | RF-02, RF-05; «Escuela», «Departamento» |
-| `carrera` | `estructura_academica` | RF-05 |
-| `sede` | `estructura_academica` | RF-05; «Sede Callao» |
+| `organizacion` | `estructura_academica` | RF-02, RF-05 (futuro; datos del seed); «Escuela», «Departamento» |
+| `carrera` | `estructura_academica` | RF-05 (futuro; datos del seed) |
+| `sede` | `estructura_academica` | RF-05 (futuro; datos del seed); «Sede Callao» |
 | `aula` | `estructura_academica` | RF-12, regla 5 |
 | `persona` | `identidad` | RF-01; nombres y apellidos de estudiante y docente |
 | `usuario` | `identidad` | RF-01 (Clerk) |
