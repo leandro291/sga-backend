@@ -1,5 +1,6 @@
 """Datos ficticios: `uv run python -m app.seed` vacía la BD y la vuelve a llenar."""
 
+import random
 from datetime import timedelta
 
 from sqlalchemy import func, select, text
@@ -18,7 +19,7 @@ from app.modules.identidad import models as _identidad  # noqa: F401
 from app.modules.matricula import models as _matricula  # noqa: F401
 from app.modules.planes_estudio import models as _planes  # noqa: F401
 from app.modules.programacion import models as _programacion  # noqa: F401
-from app.seed import datos, estructura
+from app.seed import datos, estructura, personas
 
 
 async def sembrar(session: AsyncSession) -> dict[str, int]:
@@ -35,7 +36,9 @@ async def sembrar(session: AsyncSession) -> dict[str, int]:
     tablas = ", ".join(t.name for t in Base.metadata.sorted_tables)
     await session.execute(text(f"TRUNCATE {tablas} RESTART IDENTITY CASCADE"))
 
+    rng = random.Random(datos.SEMILLA)
     est = await estructura.cargar(session)
+    per = await personas.cargar(session, est, rng)
     await session.flush()
 
     conteos = {
