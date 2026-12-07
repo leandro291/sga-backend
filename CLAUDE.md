@@ -13,10 +13,10 @@ uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run 
 ```
 
 ## Arquitectura y no obvio
-- Hoy `main` → `api` → `core`; luego `modules/` y `seed/` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`): `docs/ARCHITECTURE.md`.
-- El contrato de import-linter está reducido a `main → api → core` hasta el primer módulo; al crearlo, ampliarlo (`docs/ARCHITECTURE.md` §4).
+- Hoy `main` → `api` → `modules` → `core`; luego `seed/` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`; hoy solo `models`): `docs/ARCHITECTURE.md`.
+- import-linter: capas y módulos activos; `app.seed` entra en el contrato de capas con el seed (`docs/ARCHITECTURE.md` §4). Las FK en texto no las ve: van solo al mismo módulo o a uno de abajo.
 - `GET /api/v1/salud` responde 200 o 503 con el mismo cuerpo.
-- `pytest` necesita PostgreSQL vía `DATABASE_URL`; si el 5432 está ocupado, cambia el puerto publicado y la URL en `.env`.
+- `pytest` necesita PostgreSQL vía `DATABASE_URL` y la BD migrada (`uv run alembic upgrade head`); si el 5432 está ocupado, cambia el puerto publicado y la URL en `.env`.
 - Ruff excluye los `*.md`. `.env` está ignorado; solo se versiona `.env.example`.
 
 ## Documentos
