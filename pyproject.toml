@@ -31,6 +31,10 @@ extend-exclude = ["*.md"]
 [tool.ruff.lint]
 select = ["E", "F", "UP", "B", "SIM", "I", "ASYNC"]
 
+[tool.ruff.lint.per-file-ignores]
+# Autogenerate escribe cada CHECK en una línea y ruff format no parte cadenas.
+"migrations/versions/*" = ["E501"]
+
 [tool.pyright]
 typeCheckingMode = "standard"
 
@@ -40,8 +44,17 @@ pythonpath = ["."]
 [tool.importlinter]
 root_package = "app"
 
-# ponytail: contrato reducido; al crear app/modules y app/seed restaurar los dos contratos de docs/ARCHITECTURE.md §4
+# ponytail: app.seed aún no existe y una capa ausente rompe el contrato; entra con el seed como "app.main | app.seed"
 [[tool.importlinter.contracts]]
 name = "Capas de la aplicación"
 type = "layers"
-layers = ["app.main", "app.api", "app.core"]
+layers = ["app.main", "app.api", "app.modules", "app.core"]
+
+[[tool.importlinter.contracts]]
+name = "Dependencias entre módulos"
+type = "layers"
+containers = ["app.modules"]
+layers = [
+  "constancias", "evaluacion | asistencia", "matricula", "programacion", "planes_estudio",
+  "identidad", "estructura_academica", "auditoria",
+]

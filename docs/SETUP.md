@@ -152,7 +152,7 @@ CORS_ORIGINS=http://localhost:5173
 | `docker compose up -d` | levanta PostgreSQL |
 | `uv run fastapi dev` | API con recarga en http://localhost:8000 (docs en `/docs`) |
 | `uv run alembic upgrade head` | aplica migraciones |
-| `uv run pytest` | pruebas |
+| `uv run pytest` | pruebas (necesita la BD migrada: antes `uv run alembic upgrade head`) |
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
 | `uv run pyright` | tipos |
 | `uv run lint-imports` | verifica los límites entre capas y módulos |
@@ -180,5 +180,5 @@ async def test_mi_horario_sin_token_responde_401():
 
 - `main` = producción, `develop` = desarrollo (por defecto). Cada cambio en `feature/<tema>` desde `develop`, PR a `develop`.
 - Commits con Conventional Commits en español: `feat: agrega endpoint de horario`.
-- CI (GitHub Actions): el workflow está en `.github/workflows/ci.yml`; en cada PR corre ruff (check y format --check), pyright, lint-imports y pytest con un PostgreSQL de servicio.
+- CI (GitHub Actions): el workflow está en `.github/workflows/ci.yml`; en cada PR corre ruff (check y format --check), pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con un PostgreSQL de servicio.
 - El flujo de trabajo con agentes (spec → developer → reviewer) está en `CLAUDE.md` de la carpeta `Proyecto-SGA`.

@@ -7,6 +7,18 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
+from app.core.db import Base
+
+# Registro de todos los modelos para autogenerate (core no importa de modules).
+from app.modules.asistencia import models as _asistencia  # noqa: F401
+from app.modules.auditoria import models as _auditoria  # noqa: F401
+from app.modules.constancias import models as _constancias  # noqa: F401
+from app.modules.estructura_academica import models as _estructura  # noqa: F401
+from app.modules.evaluacion import models as _evaluacion  # noqa: F401
+from app.modules.identidad import models as _identidad  # noqa: F401
+from app.modules.matricula import models as _matricula  # noqa: F401
+from app.modules.planes_estudio import models as _planes  # noqa: F401
+from app.modules.programacion import models as _programacion  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -19,11 +31,9 @@ config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
-target_metadata = None
+target_metadata = Base.metadata
+# Los CHECK con nombre (convención de Base) solo los ve autogenerate con este plugin.
+autogenerate_plugins = ["alembic.autogenerate.*", "alembic.ext.checkconstraint_byname"]
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -49,6 +59,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        autogenerate_plugins=autogenerate_plugins,
     )
 
     with context.begin_transaction():
@@ -56,7 +67,11 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        autogenerate_plugins=autogenerate_plugins,
+    )
 
     with context.begin_transaction():
         context.run_migrations()

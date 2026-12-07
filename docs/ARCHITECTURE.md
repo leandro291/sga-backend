@@ -20,7 +20,7 @@ sga-backend/
 │   │   ├── router.py        # junta los routers de los módulos bajo /api/v1
 │   │   └── deps.py          # sesión de BD, usuario actual (*), permisos (*)
 │   ├── core/                # configuración, base de datos, Clerk (*), errores (*)
-│   ├── modules/             # (*) un paquete por dominio (sección 2)
+│   ├── modules/             # un paquete por dominio (sección 2)
 │   └── seed/                # (*) datos ficticios y usuarios de demostración en Clerk
 └── tests/                   # replica la estructura de modules/
 ```
@@ -64,10 +64,10 @@ SQLAlchemy), `schemas.py` (modelos de Pydantic de la API, separados de las tabla
 
 ## 4. import-linter
 
-Hoy el contrato de `pyproject.toml` es **reducido**: `layers = ["app.main", "app.api", "app.core"]`. import-linter da
-el contrato por roto si una capa listada no existe (confirmado con Context7) y `app.modules` y `app.seed` aún no
-existen. Al crearlos se restauran estos dos contratos (un comentario `ponytail:` lo recuerda) y se prueban con
-una importación prohibida de prueba:
+`pyproject.toml` tiene activos estos dos contratos, con una salvedad: import-linter da el contrato por roto si una
+capa listada no existe, así que la primera capa es solo `app.main` hasta que exista `app.seed`, que entra con el
+seed (tarjeta 0.5; un comentario `ponytail:` lo recuerda). Las FK van en texto (`"tabla.columna"`) y no son
+imports: su dirección la revisa el reviewer contra [MODELO-DATOS.md](MODELO-DATOS.md) §3.
 
 ```toml
 [[tool.importlinter.contracts]]
@@ -134,12 +134,16 @@ El reconocimiento de mérito usa WeasyPrint igual que la constancia, pero sin QR
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
 (`GET /api/v1/salud`), `app/api/deps.py` (`SesionBD`), `app/core/config.py` (`Settings`: `database_url`,
-`cors_origins`) y `app/core/db.py` (engine y `session_factory`); `migrations/` con `target_metadata = None` (aún no
-hay modelos); `tests/api/test_salud.py`; `docker-compose.yml`; `.github/workflows/ci.yml` (en cada PR: ruff,
-pyright, lint-imports y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
+`cors_origins`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
+`BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
+`relationship()`); `migrations/` con la migración inicial de las 31 tablas vigentes de
+[MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `tests/api/test_salud.py` y
+`tests/test_migracion.py`; `docker-compose.yml`; `.github/workflows/ci.yml` (en cada PR: ruff, pyright,
+lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
-**Viene:** Clerk (`core`, `deps.py`, claves en `.env.example`), los módulos con sus modelos, el seed, la imagen
+**Viene:** Clerk (`core`, `deps.py`, claves en `.env.example`), el resto de cada módulo (`router.py`, `service.py`,
+`schemas.py`, `exceptions.py` y `relationship()`) con su primer endpoint, el seed (y `app.seed` en el contrato), la imagen
 Docker y las dependencias que aún no se instalan (`clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `xlsxwriter`,
 `faker`). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
