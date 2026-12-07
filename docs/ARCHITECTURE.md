@@ -36,12 +36,10 @@ Un módulo por dominio; nombres en español y `snake_case`.
 | `identidad` | personas, usuarios (enlace con Clerk), roles por organización y docentes |
 | `planes_estudio` | planes versionados, cursos, prerrequisitos y equivalencias |
 | `programacion` | periodos, calendario, secciones, grupos, horarios, temas por semana, sílabos y materiales |
-| `matricula` | estudiantes, matrículas y su detalle por sección y grupo; valida y cambia de estado |
-| `evaluacion` | unidades, evaluaciones, notas y actas |
+| `matricula` | estudiantes, matrículas y su detalle por sección y grupo; valida y cambia de estado; calcula el horario del estudiante |
+| `evaluacion` | unidades, evaluaciones, notas y actas; calcula el orden de mérito, el historial y el avance |
 | `asistencia` | asistencia por sesión e inhabilitación |
-| `tramites` | tipos de trámite, solicitudes y su seguimiento por estados |
-| `constancias` | documentos emitidos (PDF con QR) y sus plantillas |
-| `reportes` | consultas de solo lectura, con exportación a PDF y XLS; sin tablas propias |
+| `constancias` | constancia de matrícula con QR (`documento`), reconocimiento sin QR y verificación pública |
 
 La tabla va de abajo hacia arriba. El orden de dependencias es el de `layers` del segundo contrato de la sección 4,
 de arriba hacia abajo: un módulo solo importa de los de abajo y los de una misma fila (`evaluacion | asistencia`)
@@ -57,7 +55,7 @@ SQLAlchemy), `schemas.py` (modelos de Pydantic de la API, separados de las tabla
 
 ## 3. Convenciones
 
-- Entre módulos se llaman servicios, no se consultan tablas ajenas. Excepción: `reportes`, que solo lee.
+- Entre módulos se llaman servicios, no se consultan tablas ajenas.
 - Las claves foráneas y relaciones apuntan solo a módulos de abajo.
 - El registro de todos los modelos (para la autogeneración de Alembic) va en `migrations/env.py`, fuera de `app`:
   `core` no puede importar de `modules`.
@@ -82,8 +80,8 @@ name = "Dependencias entre módulos"
 type = "layers"
 containers = ["app.modules"]
 layers = [
-  "reportes", "constancias", "tramites", "evaluacion | asistencia", "matricula",
-  "programacion", "planes_estudio", "identidad", "estructura_academica", "auditoria",
+  "constancias", "evaluacion | asistencia", "matricula", "programacion", "planes_estudio",
+  "identidad", "estructura_academica", "auditoria",
 ]
 ```
 
@@ -101,7 +99,7 @@ layers = [
 | pyright `standard` | el modo por defecto; `strict` solo en los módulos que se elijan |
 | pytest + httpx contra PostgreSQL real | cupos y restricciones se comportan distinto en un doble; la autenticación se reemplaza con `dependency_overrides` |
 | `BackgroundTasks`, sin Celery | con esta escala basta; Celery o Redis solo si hace falta |
-| Faker y XlsxWriter | datos ficticios reproducibles para el seed; exportar reportes a Excel |
+| Faker y XlsxWriter | datos ficticios reproducibles para el seed; exportar horario y notas a Excel |
 | `/salud` en `api/router.py`, no en un módulo | no es una regla de negocio |
 | `/salud` responde `200` o `503` con el mismo cuerpo | sirve de health check y deja al front mostrar «API en línea, base de datos sin conexión» |
 | `CORS_ORIGINS` es texto separado por comas | un campo de lista exigiría JSON en la variable |
@@ -129,6 +127,8 @@ El backend solo verifica el token; no emite tokens ni guarda contraseñas.
 WeasyPrint con plantillas Jinja2 en `modules/constancias/templates/`. El QR lo genera Segno como SVG
 (`svg_inline`), se incrusta en el HTML y apunta a `/verificar/{código}`. `HTML(string=...).write_pdf()` es
 bloqueante: se ejecuta fuera del bucle async. La imagen Docker necesita las librerías del sistema de WeasyPrint (Pango y otras).
+
+El reconocimiento de mérito usa WeasyPrint igual que la constancia, pero sin QR.
 
 ## 8. Qué existe hoy y qué viene
 

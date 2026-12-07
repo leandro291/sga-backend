@@ -1,14 +1,15 @@
 # MODELO-DATOS · sga-backend
 
 Única fuente de tablas, columnas y relaciones de la BD. Requisitos y reglas: [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
-Módulos y capas: [ARCHITECTURE.md](ARCHITECTURE.md). Spec de origen: `2026-12-06-modelo-datos.md`.
+Módulos y capas: [ARCHITECTURE.md](ARCHITECTURE.md). Spec de origen: `2026-12-06-modelo-datos.md`,
+ajustado por `2026-12-06-alcance-lienzo.md`.
 
 ## 1. Convenciones
 
 - Nombres en español, `snake_case` y en singular.
 - PK `id bigint` de identidad (`GENERATED ALWAYS AS IDENTITY`). Excepciones: los puentes y las entidades débiles
-  (`tema_semana`, `unidad`, `asistencia`, `calificacion`) llevan PK compuesta; los subtipos (`docente`, `estudiante`)
-  y `acta` (1:0..1 con su sección) usan la FK como PK.
+  (`tema_semana`, `unidad`, `asistencia`, `calificacion`) llevan PK compuesta; los subtipos (`docente`, `estudiante`),
+  `acta` (1:0..1 con su sección) y `documento` (1:0..1 con su matrícula) usan la FK como PK.
 - Instantes en `timestamptz` (UTC; Lima es UTC-5), fechas académicas en `date`, horas de clase en `time`.
 - Listas cerradas en `varchar` con CHECK (sección 4), no tipos `enum` de PostgreSQL.
 - Montos en `integer` de céntimos (S/ 12.50 = `1250`); moneda en código ISO de tres letras en minúscula (`pen`).
@@ -180,7 +181,7 @@ erDiagram
         varchar numero UK
         bigint estudiante_id FK
         bigint periodo_id FK
-        varchar tipo
+        varchar tipo "fase futura (RF-17)"
         varchar estado
         smallint ciclo
         timestamptz completada_en "opcional"
@@ -190,7 +191,7 @@ erDiagram
         bigint id PK
         bigint matricula_id FK
         bigint seccion_id FK
-        varchar estado
+        varchar estado "fase futura (RF-18)"
     }
     detalle_matricula_grupo {
         bigint detalle_id PK, FK
@@ -227,28 +228,10 @@ erDiagram
         char(1) estado
         timestamptz registrada_en
     }
-    tipo_tramite {
-        bigint id PK
-        varchar nombre UK
-        varchar area
-        integer costo_centimos "pasa a concepto_pago en la fase futura"
-    }
-    tramite {
-        bigint id PK
-        varchar numero UK
-        bigint estudiante_id FK
-        bigint tipo_tramite_id FK
-        timestamptz enviado_en
-        timestamptz pagado_en "opcional"
-        timestamptz recibido_en "opcional"
-        timestamptz finalizado_en "opcional"
-    }
     documento {
-        bigint id PK
+        bigint matricula_id PK, FK
         varchar codigo_verificacion UK
         timestamptz emitido_en
-        bigint matricula_id FK "opcional"
-        bigint tramite_id FK "opcional"
     }
     concepto_pago {
         bigint id PK "fase futura"
@@ -323,10 +306,7 @@ erDiagram
     usuario ||--o{ acta : "cierra"
     horario ||--o{ asistencia : "registra"
     detalle_matricula ||--o{ asistencia : "tiene"
-    estudiante ||--o{ tramite : "solicita"
-    tipo_tramite ||--o{ tramite : "clasifica"
-    matricula |o--o{ documento : "acredita"
-    tramite |o--o{ documento : "emite"
+    matricula ||--o| documento : "acredita"
     persona ||--o{ deuda : "debe"
     concepto_pago ||--o{ deuda : "origina"
     periodo |o--o{ deuda : "corresponde a"
@@ -335,7 +315,8 @@ erDiagram
 
 **Leyenda.** `PK`, `FK` y `UK` son clave primaria, foránea y única. `opcional` admite nulo. `fase futura` marca lo que
 solo se dibuja y no se construye todavía: las tablas `concepto_pago`, `deuda` y `pago`, y las columnas
-`persona.stripe_customer_id` y `matricula.excepcion_deuda_autorizada_por` (sección 7). Nombres de FK que no repiten
+`persona.stripe_customer_id` y `matricula.excepcion_deuda_autorizada_por` (sección 7), más `matricula.tipo` (RF-17) y
+`detalle_matricula.estado` (RF-18), que entran después (sección 5). Nombres de FK que no repiten
 la tabla: `escuela_id` y `departamento_id` → `organizacion`; `docente_id` → `docente`; `estudiante_id` →
 `estudiante`; `plan_id` → `plan_estudios`; `requisito_id` y `equivalente_id` → `curso`; `periodo_ingreso_id` →
 `periodo`; `detalle_id` → `detalle_matricula`; `concepto_id` → `concepto_pago`; `cerrada_por` y
@@ -349,13 +330,13 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 | Tabla | Módulo | Origen (RF, regla o pantalla del lienzo) |
 |---|---|---|
 | `auditoria` | `auditoria` | RF-04, RF-23; «Historial de cambios» de la matrícula |
-| `organizacion` | `estructura_academica` | RF-02, RF-05; «Escuela», «Departamento» |
-| `carrera` | `estructura_academica` | RF-05 |
-| `sede` | `estructura_academica` | RF-05; «Sede Callao» |
+| `organizacion` | `estructura_academica` | RF-02, RF-05 (futuro; datos del seed); «Escuela», «Departamento» |
+| `carrera` | `estructura_academica` | RF-05 (futuro; datos del seed) |
+| `sede` | `estructura_academica` | RF-05 (futuro; datos del seed); «Sede Callao» |
 | `aula` | `estructura_academica` | RF-12, regla 5 |
 | `persona` | `identidad` | RF-01; nombres y apellidos de estudiante y docente |
 | `usuario` | `identidad` | RF-01 (Clerk) |
-| `rol` | `identidad` | RF-02, RF-03 |
+| `rol` | `identidad` | RF-02, RF-03; hoy `estudiante` y `docente` |
 | `usuario_rol` | `identidad` | RF-02, RF-03 |
 | `docente` | `identidad` | RF-12, RF-37; «Dr. Jorge Villanueva» |
 | `plan_estudios` | `planes_estudio` | RF-06, RF-09, regla 7 |
@@ -373,19 +354,15 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 | `deuda` | `pagos` (fase futura) | RF-35, regla 3; concepto, emisión, vencimiento y código de pago |
 | `pago` | `pagos` (fase futura) | recibos, «Pagado en 2026» |
 | `estudiante` | `matricula` | RF-16, RF-35, reglas 3 y 7 |
-| `matricula` | `matricula` | RF-16 a RF-20; N.º 52-1068204, ciclo 06 de la constancia |
-| `detalle_matricula` | `matricula` | RF-16, RF-18 |
+| `matricula` | `matricula` | RF-16, RF-19, RF-20; RF-17 y RF-18: fase futura; N.º 52-1068204, ciclo 06 de la constancia |
+| `detalle_matricula` | `matricula` | RF-16; RF-18: fase futura |
 | `detalle_matricula_grupo` | `matricula` | RF-16, regla 4; cupos por grupo |
 | `unidad` | `evaluacion` | RF-21; nombres de unidad del lienzo |
 | `evaluacion` | `evaluacion` | RF-21, RF-22; P1U1, EP, EF; «Publicada» o «Borrador» |
 | `calificacion` | `evaluacion` | RF-22, RF-24 |
 | `acta` | `evaluacion` | RF-23, regla 6 |
 | `asistencia` | `asistencia` | RF-26, RF-27, regla 8 |
-| `tipo_tramite` | `tramites` | RF-31; S/ 12.50, «Gestor URA» |
-| `tramite` | `tramites` | RF-31; TA-1338412, de Enviado a Finalizado |
-| `documento` | `constancias` | RF-19, RF-32 |
-
-`reportes` no tiene tablas: solo lee (RF-13, RF-25, RF-28, RF-29, RF-46, RF-47).
+| `documento` | `constancias` | RF-19, RF-32; constancia de matrícula |
 
 ## 4. Restricciones que el diagrama no muestra
 
@@ -404,11 +381,12 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `material.tipo` ∈ {silabo, archivo, enlace, grabacion}; `cloudinary_resource_type` ∈ {image, video, raw};
   `bytes` ≤ 52 428 800 (50 MB).
 - `estudiante.codigo`: 10 dígitos.
-- `matricula.tipo` ∈ {regular, extemporanea}; `estado` ∈ {borrador, completado, rectificado, anulado}.
-- `detalle_matricula.estado` ∈ {matriculado, retirado}.
+- `matricula.estado` ∈ {borrador, completado}.
+- Fase futura: `matricula.tipo` ∈ {regular, extemporanea} (RF-17); `detalle_matricula.estado` ∈ {matriculado,
+  retirado} (RF-18); y `matricula.estado` suma {rectificado, anulado}.
 - `evaluacion.peso` entre 1 y 100; `calificacion.nota` `numeric(4,2)` entre 0 y 20.
 - `asistencia.estado` ∈ {A, T, F, J} (asistió, tardanza, falta, justificada).
-- Montos (`costo_centimos`, `monto_centimos`) ≥ 0. Fase futura: `deuda.vence_el` ≥ `emitida_el`.
+- Fase futura: `monto_centimos` ≥ 0 y `deuda.vence_el` ≥ `emitida_el`.
 - `pago.estado` ∈ {requires_payment_method, requires_confirmation, requires_action, processing, requires_capture,
   canceled, succeeded}: los estados del PaymentIntent de Stripe.
 
@@ -419,7 +397,6 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 
 **Exactamente uno**
 - `horario`: `num_nonnulls(seccion_id, grupo_id) = 1`.
-- `documento`: `num_nonnulls(matricula_id, tramite_id) = 1`.
 
 **`material` según su tipo**
 - `enlace` o `grabacion`: `url` obligatoria y columnas `cloudinary_*`, `formato` y `bytes` nulas.
@@ -435,6 +412,8 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `calificacion` y `asistencia`: el detalle es de la misma sección que la evaluación o el horario.
 - `detalle_matricula_grupo`: el grupo es de la sección del detalle. Cupos, cruces, créditos y prerrequisitos
   (reglas 1 a 5) los valida el servicio de `matricula`.
+- `usuario_rol`: el rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`, y nadie
+  tiene ambas (regla 9 de SYSTEM-DESIGN); si no, `403`.
 
 ## 5. Normalización
 
@@ -453,10 +432,10 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `horario` pertenece a una sección **o** a un grupo: si guardara los dos, la sección dependería del grupo.
 - `grupo` no tiene `docente_id`: teoría, práctica y laboratorio heredan el docente de la sección.
 - `estudiante` no guarda la carrera: sale de su plan (`plan_estudios.carrera_id`).
-- `documento` no guarda al estudiante: sale de su matrícula o de su trámite.
-- `tramite` no guarda su estado: es el de la última fecha llena (`enviado_en` → `pagado_en` → `recibido_en` →
-  `finalizado_en`).
+- `documento` no guarda al estudiante: sale de su matrícula.
 - `material` no guarda `secure_url`: se rearma desde `cloudinary_public_id` (sección 8).
+- Las columnas de fase futura (`matricula.tipo`, `detalle_matricula.estado`) entran con una migración y un valor por
+  defecto (`regular`, `matriculado`); cada una depende solo de su fila, así que la 3FN se mantiene.
 - En la fase futura, `estudiante.deuda_pendiente` desaparece porque se deriva de `deuda` y `pago` (sección 7).
 
 **Parecen derivados, pero se guardan a propósito.**
@@ -472,9 +451,10 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - Estado de cada curso en el avance curricular (aprobado, pendiente) y créditos acumulados y electivos.
 - Ciclo actual del estudiante, fecha de cada sesión (inicio del periodo + semana + día) y tipo de hora del curso
   (de sus horas T, P y L).
-- Estado de un trámite (sección 5) y de una deuda (fase futura: pagada si tiene un `pago` `succeeded`).
+- Estado de una deuda (fase futura: pagada si tiene un `pago` `succeeded`).
 - «Publicada» o «Borrador» de una evaluación (de `publicada_en`).
 - «Historial de cambios» de la matrícula (de `auditoria`).
+- Reconocimiento de mérito en PDF: se genera al pedirlo, sin QR, y no se guarda; su N.º de registro es el del orden de mérito.
 - `secure_url` de Cloudinary.
 
 ## 7. Fase futura: pagos con Stripe
@@ -482,7 +462,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 Hoy rige el dato fijo `estudiante.deuda_pendiente`, que pone el seed; la excepción autorizada de la regla 3 se
 simula cambiándolo (SYSTEM-DESIGN §1). Al construir pagos (módulo `pagos`, entre `programacion` y `matricula`):
 
-- `concepto_pago` lista lo que se cobra; `tipo_tramite.costo_centimos` pasa a un concepto.
+- `concepto_pago` lista lo que se cobra.
 - `deuda` apunta a `persona` (no a `estudiante`), al concepto y, si aplica, a un periodo. Lleva `codigo_pago` único,
   monto, moneda, `emitida_el` y `vence_el`. El monto es el precio al emitirla: no se lee del concepto, que puede
   cambiar.
