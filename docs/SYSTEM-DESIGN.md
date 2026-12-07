@@ -5,23 +5,29 @@ proyecto; el front lo enlaza. Cómo está hecho el backend: [ARCHITECTURE.md](AR
 
 ## 1. Visión y alcance
 
-Intranet académica universitaria con un panel administrativo mínimo: estudiantes, docentes y personal gestionan el
-ciclo académico (matrícula, horarios, notas, asistencia, avance curricular y trámites). Cubre varias facultades,
+Intranet académica universitaria para estudiantes y docentes, sin panel administrativo ni trámites en el MVP: ambos
+gestionan el ciclo académico (matrícula, horarios, notas, asistencia y avance curricular). Cubre varias facultades,
 escuelas y sedes, con la UNAC como referencia y sus reglamentos. Es un proyecto académico: **datos ficticios**,
 correos `@unac.edu.pe` inventados.
 
-- **Incluido:** portal del estudiante, del docente, de coordinación y secretaría; panel administrativo (facultades,
-  escuelas, planes, cursos, prerrequisitos, periodos, secciones, grupos, aulas, horarios, docentes, usuarios y
-  roles); autenticación por rol y auditoría básica.
-- **Simplificado:** pagos, anuncios, notificaciones, constancias y reportes (ver abajo).
-- **Fuera (fases futuras):** admisión, pagos y tesorería reales, becas, grados y títulos, convalidaciones, tutoría,
-  prácticas, investigación, evaluación docente, integraciones reales, analítica avanzada, app móvil y LMS propio.
-  Los roles Postulante, Tesorería, Tutor y Egresado también quedan fuera.
+- **Incluido:** las pantallas del lienzo «SGA · Rediseño visual». **Estudiante:** espacio de trabajo; matrícula
+  (borrador, completado) y constancia en PDF con QR; deudas y orden de pago simuladas; mis cursos; horario; sílabo y
+  material; calificaciones; asistencia; plan académico con equivalencias; orden de mérito y reconocimiento en PDF sin
+  QR. **Docente:** espacio de trabajo; secciones y alumnos; horario; notas (fórmula editable y publicación por
+  unidad); asistencia; material y sílabo. **En el celular:** alertas con texto fijo. Además, inicio de sesión con
+  Clerk, auditoría y verificación pública mínima (`/verificar/{código}`, sin pantalla propia).
+- **Simplificado:** pagos, anuncios, alertas, constancias y exportaciones (ver abajo y la sección 3).
+- **Fuera del MVP (futuro):** no se construye ahora y queda documentado para escalar. Panel de administración (alta y
+  edición de la estructura académica), roles Coordinador/Director de escuela, Secretaría académica y Administrador,
+  trámites, reportes, rectificación y retiro, matrícula extemporánea, corrección de notas tras el cierre del acta y
+  cambio de rol. También: admisión, pagos y tesorería reales, becas, grados y títulos, convalidaciones, tutoría,
+  prácticas, investigación, evaluación docente, integraciones reales, analítica avanzada, app móvil y LMS propio. Los
+  roles Postulante, Tesorería, Tutor y Egresado también quedan fuera.
 
 **Estáticos por ahora** (decidido por el director; no son pendientes). `Deuda`, `Anuncio` y `Notificación` no tienen
 módulo de backend, tabla ni endpoints propios; se reconsidera si dejan de serlo.
-- **Anuncios y notificaciones:** textos fijos de ejemplo que pinta el front. No reaccionan a notas, vencimientos ni
-  trámites reales; así se simplifican RF-43 y RF-44.
+- **Anuncios y notificaciones:** textos fijos de ejemplo que pinta el front. No reaccionan a notas ni vencimientos
+  reales, y «Mi último trámite» del inicio también es texto fijo; así se simplifican RF-43 y RF-44.
 - **Deuda y pagos simulados:** la deuda es un dato fijo de cada estudiante (pagada o pendiente) que pone el seed. El
   servicio de matrícula lo lee para bloquear (RF-16, RF-35, regla 3) y el front lo muestra. Una deuda solo en el
   front no bloquearía nada y la validación va siempre en el backend; un dato del estudiante lo cumple sin módulo
@@ -32,48 +38,46 @@ módulo de backend, tabla ni endpoints propios; se reconsidera si dejan de serlo
 
 | Rol | Responsabilidades | Alcance |
 |---|---|---|
-| Estudiante | matricularse; consultar cursos, notas, asistencia y avance; solicitar trámites | incluido |
-| Docente | sus secciones, notas, asistencia, sílabos y materiales | incluido |
-| Coordinador / Director de escuela | planes, programación, aprobación de actas, reportes de su escuela | incluido |
-| Secretaría académica | calendario, apertura y cierre de matrícula, trámites y constancias | incluido |
-| Administrador | usuarios, roles, parámetros y auditoría | incluido |
+| Estudiante | espacio de trabajo; matrícula y constancia; deudas y orden de pago simuladas; mis cursos, horario, sílabo y material; calificaciones y asistencia; plan académico, orden de mérito y reconocimiento | incluido |
+| Docente | espacio de trabajo; sus secciones y alumnos; horario; notas (fórmula editable, publicación por unidad); asistencia; material y sílabo | incluido |
+| Coordinador / Director de escuela | planes, programación, aprobación de actas, reportes de su escuela | futuro |
+| Secretaría académica | calendario, apertura y cierre de matrícula, trámites y constancias | futuro |
+| Administrador | usuarios, roles, parámetros y auditoría | futuro |
 
-Los roles viven en nuestra BD; un usuario puede tener varios (RF-03).
+Los roles viven en `rol` y `usuario_rol`, y uno nuevo es una fila más. Un usuario puede tener varios (RF-03), salvo
+estudiante y docente a la vez (regla 9). Cambiar de rol en la interfaz es futuro. El seed carga los datos.
 
 ## 3. Requisitos funcionales
 
-Alcance entre paréntesis: Incluido, Simplificado o Fuera. Los números no se reutilizan: los specs citan RF-xx.
+Alcance entre paréntesis: Incluido, Simplificado o Fuera del MVP (futuro). Los números no se reutilizan: los specs
+citan RF-xx. Sin panel, RF-06 a RF-12 son datos que carga el seed, sin pantallas para editarlos.
 
 **Usuarios y seguridad (incluido)**
 - RF-01 Autenticación y recuperación de acceso con Clerk, por invitación y con correos `@unac.edu.pe`; el backend no guarda contraseñas.
-- RF-02 Control de acceso por rol y por organización (facultad, escuela, sede).
-- RF-03 Varios roles por usuario, con cambio entre ellos.
+- RF-02 Control de acceso por rol y por organización (facultad, escuela, sede), y por pertenencia: cada estudiante ve lo suyo; cada docente, sus secciones.
 - RF-04 Auditoría de acciones sensibles (quién, cuándo, qué cambió).
 
-**Estructura académica (incluido)**
-- RF-05 Alta y edición de facultades, escuelas, carreras y sedes.
+**Estructura académica (incluido, datos del seed)**
 - RF-06 Planes de estudio versionados, con vigencia y varios planes activos a la vez.
 - RF-07 Cursos: ciclo, créditos, condición (obligatorio o electivo), tipo de hora, horas de teoría, práctica y laboratorio.
 - RF-08 Prerrequisitos y correquisitos.
 - RF-09 Créditos electivos requeridos por plan.
 - RF-10 Calendario académico por periodo (matrícula, clases, evaluaciones, cierre de actas).
 
-**Programación académica (incluido)**
+**Programación académica (incluido, datos del seed)**
 - RF-11 Secciones y grupos (teoría, práctica, laboratorio) con cupo máximo.
-- RF-12 Docentes, aulas y horarios, sin cruces de docente, aula ni grupo.
-- RF-13 Reporte de horarios filtrable por organización, periodo y sede, exportable a PDF y XLS.
+- RF-12 Docentes, aulas y horarios, sin cruces de docente, aula ni grupo (los evita el seed; regla 5).
+- RF-13 (simplificado) Horario propio del estudiante y del docente, que se imprime y se baja en Excel, sin filtros por organización ni sede.
 
 **Matrícula (incluido)**
 - RF-16 Matrícula en línea con validación de prerrequisitos y correquisitos, cruce de horarios, cupos por sección y grupo, máximo de créditos y deuda pendiente.
-- RF-17 Tipos de matrícula: regular y extemporánea.
-- RF-18 Rectificación y retiro de cursos, con estado y trazabilidad (la reserva de matrícula queda fuera).
 - RF-19 Constancia de matrícula imprimible, con código QR de verificación.
-- RF-20 La matrícula es un documento con estados: borrador, completado, rectificado, anulado.
+- RF-20 (simplificado) La matrícula es un documento con estados: borrador y completado.
 
 **Evaluación (incluido)**
-- RF-21 Estructura de evaluación por sección (unidades, pesos, criterios).
-- RF-22 Registro de notas por el docente y promedios automáticos.
-- RF-23 Cierre de actas y rectificación de notas con autorización y auditoría.
+- RF-21 Estructura de evaluación por sección (unidades, pesos, criterios); la fórmula la edita el docente.
+- RF-22 Registro de notas por el docente y promedios automáticos; el docente las publica por unidad.
+- RF-23 (simplificado) Publicar la Unidad 4 cierra el acta, sin aprobación de coordinación; después, las notas no se cambian desde la app.
 - RF-24 Consulta de notas del estudiante, con promedio ponderado y acumulado.
 - RF-25 Orden de mérito.
 
@@ -83,26 +87,29 @@ Alcance entre paréntesis: Incluido, Simplificado o Fuera. Los números no se re
 - RF-28 Historial académico completo.
 - RF-29 Avance curricular: aprobados, pendientes, créditos acumulados y electivos.
 
-**Trámites, documentos y pagos (simplificado)**
-- RF-31 Solicitudes en línea (constancias, certificados, retiros) con seguimiento por estados.
-- RF-32 Constancias y certificados en PDF con QR verificable.
+**Documentos y pagos (simplificado)**
+- RF-32 (simplificado) Constancia de matrícula en PDF con QR verificable y reconocimiento de mérito en PDF sin QR, sin certificados.
 - RF-35 Indicador de deuda del estudiante y bloqueo de matrícula por deuda: dato fijo del estudiante (sección 1).
 
 **Docentes (incluido, sin evaluación docente)**
 - RF-37 Carga académica, horario y sílabos por curso.
 - RF-38 Materiales y enlace de clase virtual.
 
-**Comunicación y reportes (simplificado)**
+**Comunicación y exportación (simplificado)**
 - RF-43 Anuncios académicos y banners: textos fijos de ejemplo.
 - RF-44 Alertas y notificaciones dentro de la intranet: textos fijos de ejemplo.
 - RF-45 Accesos directos a servicios externos (aula virtual, encuestas, asistente virtual).
-- RF-46 Reportes básicos de matrícula, rendimiento y carga docente.
-- RF-47 Exportación a PDF y XLS.
+- RF-47 (simplificado) Excel de horario y notas; el resto se imprime desde el navegador.
 
-**Fuera de alcance:** RF-14 postulantes y admisión; RF-15 expediente automático del ingresante (los estudiantes ya
-existen como datos ficticios); RF-30 convalidaciones; RF-33 grados y títulos; RF-34 conceptos de pago, becas y
-descuentos; RF-36 conciliación con bancos; RF-39 evaluación docente; RF-40 tutoría; RF-41 prácticas
-preprofesionales; RF-42 investigación y repositorio; RF-48 reportes para entes reguladores.
+**Fuera del MVP (futuro):** no se construye ahora y queda documentado para escalar.
+- RF-03 Varios roles por usuario, con cambio entre ellos en la interfaz. El modelo ya admite varios roles (`usuario_rol`); sin roles distintos de estudiante y docente (regla 9), no hay nada que cambiar.
+- RF-05 Alta y edición de facultades, escuelas, carreras y sedes. Sin panel de administración, esos datos los carga el seed.
+- RF-17 Tipos de matrícula: regular y extemporánea. En el MVP solo hay matrícula regular.
+- RF-18 Rectificación y retiro de cursos, con estado y trazabilidad (la reserva de matrícula queda fuera). En el MVP una matrícula completada no cambia.
+- RF-23 (parte) Corrección de notas tras el cierre del acta, con autorización y auditoría. Necesita un rol que autorice, y ese rol es futuro.
+- RF-31 Solicitudes en línea (constancias, certificados, retiros) con seguimiento por estados. Sin personal que las atienda, no hay trámites en el MVP.
+- RF-46 Reportes básicos de matrícula, rendimiento y carga docente. Sin coordinación ni administración, nadie los pide.
+- RF-14 postulantes y admisión; RF-15 expediente automático del ingresante (los estudiantes ya existen como datos ficticios); RF-30 convalidaciones; RF-33 grados y títulos; RF-34 conceptos de pago, becas y descuentos; RF-36 conciliación con bancos; RF-39 evaluación docente; RF-40 tutoría; RF-41 prácticas preprofesionales; RF-42 investigación y repositorio; RF-48 reportes para entes reguladores.
 
 ## 4. Reglas de negocio
 
@@ -112,10 +119,15 @@ Los valores concretos están por confirmar con el reglamento de la UNAC.
 2. El total de créditos matriculados no supera el máximo del periodo.
 3. No hay matrícula con deuda pendiente, salvo excepción autorizada (se simula cambiando el dato en el seed).
 4. Una sección no supera su cupo; los grupos tienen cupo propio.
-5. Sin cruces de horario del estudiante, del docente ni del aula.
-6. Las notas no se modifican tras el cierre de acta sin autorización y auditoría.
-7. El estudiante se rige por el plan de su ingreso, salvo cambio autorizado.
+5. Sin cruces de horario del estudiante, del docente ni del aula. La app valida solo los del estudiante; los del docente y del aula los evita el seed, porque sin panel nadie crea horarios.
+6. Tras el cierre del acta, las notas no se cambian desde la app; la corrección con autorización y auditoría es futura.
+7. El estudiante se rige por el plan de su ingreso, salvo cambio en el seed.
 8. La inhabilitación por inasistencia sigue el porcentaje del reglamento.
+9. En el MVP una persona es estudiante o docente, nunca ambos; los roles futuros (coordinador, administrador…) no
+   cuentan: un docente podría tenerlos. Al verificar permisos, el rol `estudiante` o `docente` de `usuario_rol` solo
+   vale si existe su fila en la tabla `estudiante` o `docente`; si no, `403`. A futuro la regla puede levantarse (p. ej.,
+   un egresado que enseña): `estudiante` y `docente` ya son subtipos en tablas separadas, así que bastaría quitar la
+   regla y su prueba.
 
 ## 5. Entidades
 
@@ -124,7 +136,7 @@ Columnas, tipos y relaciones: [MODELO-DATOS.md](MODELO-DATOS.md), la única fuen
 `Organización` · `Sede` · `Carrera` · `PlanDeEstudios` · `Curso` · `Prerrequisito` · `Equivalencia` · `Periodo` ·
 `EventoCalendario` · `Sección` · `Grupo` · `Horario` · `Aula` · `TemaSemana` · `Material` · `Persona` · `Docente` ·
 `Estudiante` · `Matrícula` · `DetalleMatrícula` · `DetalleMatrículaGrupo` · `Unidad` · `Evaluación` · `Calificación` ·
-`Asistencia` · `Acta` · `TipoTrámite` · `Trámite` · `Documento` · `Usuario` · `Rol` · `UsuarioRol` · `Auditoría`.
+`Asistencia` · `Acta` · `Documento` · `Usuario` · `Rol` · `UsuarioRol` · `Auditoría`.
 
 La fase futura de pagos (`ConceptoPago`, `Deuda` y `Pago`) está dibujada en [MODELO-DATOS.md](MODELO-DATOS.md), sin construir.
 
@@ -139,27 +151,29 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 | Seguridad y privacidad | acceso por rol, validación de entradas en el backend, auditoría; sin contraseñas propias (Clerk); solo datos ficticios, con diseño apto para la normativa de datos personales |
 | Usabilidad y localización | responsive y accesible (WCAG), primero para celular; interfaz en español, fechas y formatos locales |
 | Escalabilidad y mantenibilidad | varias facultades, escuelas y sedes; reglas de negocio centralizadas en los servicios y configurables |
-| Interoperabilidad y trazabilidad | API documentada (OpenAPI); auditoría de notas, matrícula y cambios de configuración |
+| Interoperabilidad y trazabilidad | API documentada (OpenAPI); auditoría de notas y matrícula |
 
 ## 7. Flujos
 
 **Inicio de sesión (Clerk)**
-1. La persona existe en la BD (por el seed o el panel) y el backend crea su usuario en Clerk con su `external_id`.
+1. La persona existe en la BD (por el seed) y el backend crea su usuario en Clerk con su `external_id`.
 2. Ingresa por invitación en el front, con los flujos de Clerk (incluida la recuperación de acceso, RF-01).
 3. El front envía el token de sesión en `Authorization: Bearer`; el backend lo verifica (si falta `external_id`, `403`).
-4. Con `external_id` busca a la persona y sus roles en la BD, y decide qué puede hacer.
+4. Con `external_id` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
+   si no, `403` (regla 9).
 
 **Matrícula (RF-16, RF-20)**
-1. El estudiante arma su matrícula (borrador) eligiendo secciones y grupos; es regular o extemporánea (RF-17).
+1. El estudiante arma su matrícula (borrador) eligiendo secciones y grupos; es regular (RF-17 es futuro).
 2. Al confirmar, el servicio valida: prerrequisitos y correquisitos (regla 1), máximo de créditos (2), deuda
    pendiente (3, el dato fijo del estudiante), cupos de sección y grupo (4), cruces de horario (5) y plan de ingreso (7).
 3. Si algo falla, se rechaza con el motivo. Si todo pasa, la matrícula queda `completado`.
-4. Rectificar o retirar cursos la pasa a `rectificado` con trazabilidad (RF-18); `anulado` la deja sin efecto.
+4. Futuro (RF-18): rectificar o retirar cursos la pasa a `rectificado` con trazabilidad; `anulado` la deja sin efecto.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
-1. El estudiante la pide (matrícula o trámite) y el servicio crea el `Documento` con un código de verificación único.
+1. El estudiante la pide de su matrícula completada y el servicio crea el `Documento` con un código de verificación único; cada descarga reutiliza ese código.
 2. Se arma el HTML con una plantilla y los datos, más un QR que apunta a `/verificar/{código}`.
 3. WeasyPrint genera el PDF fuera del bucle async y se entrega. Detalle técnico: [ARCHITECTURE.md](ARCHITECTURE.md).
+4. El reconocimiento de mérito no se guarda: se genera en PDF al pedirlo, sin QR, y su N.º de registro se calcula.
 
 **Verificación pública (`/verificar/{código}`)**
 1. Quien escanea el QR abre la página pública del front, sin sesión.
@@ -168,18 +182,26 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 
 ## 8. Hoja de ruta
 
+Sigue las listas del tablero SGA-PW.
+
 | Fase | Contenido |
 |---|---|
-| 0. Esqueleto (hecha) | API con `/salud`, BD, migraciones, CI y límites entre capas; front con su base |
-| 1. Base y datos mock | usuarios y roles, estructura académica, datos de ejemplo y panel administrativo mínimo |
-| 2. Portal del estudiante | inicio, matrícula con validaciones, mis cursos, horario, avance curricular y constancia |
-| 3. Portal del docente | mis secciones, notas y asistencia, cierre de actas, sílabos y materiales |
-| 4. Trámites y cierre | trámites, notificaciones, anuncios (textos fijos), reportes básicos y auditoría |
-| Futuro | admisión, pagos, titulación, tutoría, prácticas, investigación, integraciones y app móvil |
+| 0. Base transversal | esqueleto hecho; modelos, migraciones y seed; auditoría; utilidades de PDF y Excel |
+| 1. Acceso | inicio de sesión con Clerk y espacio de trabajo por rol |
+| 2. Estudiante · Inicio | espacio de trabajo y alertas con texto fijo |
+| 3. Estudiante · Matrícula y pagos | matrícula regular con validaciones, constancia con QR, deudas y orden de pago simuladas |
+| 4. Estudiante · Mis clases | mis cursos, horario, sílabo y material |
+| 5. Docente · Inicio y carga académica | espacio de trabajo, secciones y alumnos, horario |
+| 6. Docente · Evaluación y notas | fórmula editable, notas, publicación por unidad, cierre del acta y Excel de notas |
+| 7. Docente · Clase | asistencia, material y sílabo |
+| 8. Estudiante · Notas y asistencia | calificaciones y asistencia |
+| 9. Estudiante · Avance académico | plan académico con equivalencias, orden de mérito y reconocimiento en PDF |
+| 10. Fase futura · Pagos Stripe | pagos con Stripe en modo prueba (MODELO-DATOS §7) |
+| Futuro | lo de «Fuera del MVP (futuro)»: panel de administración, roles de coordinación, secretaría y administración, trámites, reportes, rectificación y retiro, matrícula extemporánea, corrección de notas, cambio de rol, admisión, titulación, tutoría, prácticas, investigación, integraciones y app móvil |
 
 ## 9. Pendiente
 
 - Valores del reglamento (máximo de créditos, % de inhabilitación, escala de notas, matrículas por curso) y datos
   ficticios (volumen y reglas: escuelas, planes, docentes, estudiantes, prerrequisitos, cruces, cupos).
 - Mapa rol → permisos y cómo llega al front (el front solo oculta; el backend decide).
-- Transiciones exactas de los estados de la matrícula y contrato del endpoint público de verificación.
+- Contrato del endpoint público de verificación.
