@@ -1,7 +1,7 @@
 # docs: fija los valores del reglamento y el volumen del seed
 
 - **Fecha:** 2026-12-06
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/7
 - **Spec:** build normal (tarjeta 0.3)
 
 ## Qué cambió
