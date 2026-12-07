@@ -368,7 +368,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 ## 4. Restricciones que el diagrama no muestra
 
 **CHECK de listas cerradas y rangos**
-- `organizacion.tipo` ∈ {universidad, facultad, escuela, departamento}; `padre_id` nulo solo en la raíz.
+- `organizacion.tipo` ∈ {universidad, facultad, escuela, departamento}; `padre_id` nulo si y solo si `tipo = 'universidad'` (la raíz).
 - `usuario_rol`: un rol global usa la organización raíz, así la PK de tres columnas queda sin nulos.
 - `plan_estudios.estado` ∈ {vigente, cerrado}; `vigente_desde` y `periodo.codigo` con formato `AAAAX`: año de 4
   dígitos y `A` o `B` (2023A, 2026B). El ciclo de verano es futuro.

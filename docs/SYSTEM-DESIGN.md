@@ -64,7 +64,7 @@ citan RF-xx. Sin panel, RF-06 a RF-12 son datos que carga el seed, sin pantallas
 - RF-07 Cursos: ciclo, créditos, condición (obligatorio o electivo), tipo de hora, horas de teoría, práctica y laboratorio.
 - RF-08 Prerrequisitos y correquisitos.
 - RF-09 Créditos electivos requeridos por plan.
-- RF-10 Calendario académico por periodo (matrícula, clases, evaluaciones, cierre de actas).
+- RF-10 Calendario académico por periodo (matrícula, clases, evaluaciones, fin de cada unidad; el de la U4 cierra las actas).
 
 **Programación académica (incluido, datos del seed)**
 - RF-11 Secciones y grupos (teoría, práctica, laboratorio) con cupo máximo.
