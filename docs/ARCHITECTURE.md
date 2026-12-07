@@ -19,10 +19,10 @@ sga-backend/
 │   ├── api/
 │   │   ├── router.py        # junta los routers de los módulos bajo /api/v1
 │   │   └── deps.py          # sesión de BD, usuario actual (*), permisos (*)
-│   ├── core/                # configuración, base de datos, Clerk (*), errores (*)
+│   ├── core/                # configuración, base de datos, fecha (`hoy()`), Clerk (*), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
-│   └── seed/                # (*) datos ficticios y usuarios de demostración en Clerk
-└── tests/                   # replica la estructura de modules/
+│   └── seed/                # datos ficticios: `uv run python -m app.seed` (los usuarios de Clerk, en la 0.6)
+└── tests/                   # replica la estructura de modules/; `conftest.py` fija la base `_test`
 ```
 
 ## 2. Módulos
@@ -61,12 +61,13 @@ SQLAlchemy), `schemas.py` (modelos de Pydantic de la API, separados de las tabla
   `core` no puede importar de `modules`.
 - Una sesión de BD por petición, entregada con `Depends` (alias `SesionBD`), sin compartirla entre tareas.
   `async_sessionmaker(..., expire_on_commit=False)` y relaciones con `selectinload`: en async no hay carga perezosa.
+- «Hoy» se lee solo con `hoy()` (`app/core/fecha.py`): devuelve `FECHA_DEMO` si está fijada o, si no, la fecha
+  de Lima. Nunca con `date.today()` ni `datetime.now()`, para que el seed y la API vean el mismo día.
 
 ## 4. import-linter
 
-`pyproject.toml` tiene activos estos dos contratos, con una salvedad: import-linter da el contrato por roto si una
-capa listada no existe, así que la primera capa es solo `app.main` hasta que exista `app.seed`, que entra con el
-seed (tarjeta 0.5; un comentario `ponytail:` lo recuerda). Las FK van en texto (`"tabla.columna"`) y no son
+`pyproject.toml` tiene activos estos dos contratos. `app.main` y `app.seed` son la capa de arriba y no se importan
+entre sí. Las FK van en texto (`"tabla.columna"`) y no son
 imports: su dirección la revisa el reviewer contra [MODELO-DATOS.md](MODELO-DATOS.md) §3.
 
 ```toml
@@ -99,7 +100,9 @@ layers = [
 | pyright `standard` | el modo por defecto; `strict` solo en los módulos que se elijan |
 | pytest + httpx contra PostgreSQL real | cupos y restricciones se comportan distinto en un doble; la autenticación se reemplaza con `dependency_overrides` |
 | `BackgroundTasks`, sin Celery | con esta escala basta; Celery o Redis solo si hace falta |
-| Faker y XlsxWriter | datos ficticios reproducibles para el seed; exportar horario y notas a Excel |
+| XlsxWriter | exportar horario y notas a Excel |
+| Seed con `random` y sin Faker | `random.Random(2026)` y listas fijas de nombres: Faker no trae `es_PE` y solo pondría nombres; vacía y recarga en una transacción (`TRUNCATE … RESTART IDENTITY`), así los `id` salen iguales en cada corrida |
+| pytest sobre `sga_test` | el seed vacía toda la base; `tests/conftest.py` cambia `sga` por `sga_test` y se niega a correr si la base no termina en `_test` |
 | `/salud` en `api/router.py`, no en un módulo | no es una regla de negocio |
 | `/salud` responde `200` o `503` con el mismo cuerpo | sirve de health check y deja al front mostrar «API en línea, base de datos sin conexión» |
 | `CORS_ORIGINS` es texto separado por comas | un campo de lista exigiría JSON en la variable |
@@ -134,18 +137,20 @@ El reconocimiento de mérito usa WeasyPrint igual que la constancia, pero sin QR
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
 (`GET /api/v1/salud`), `app/api/deps.py` (`SesionBD`), `app/core/config.py` (`Settings`: `database_url`,
-`cors_origins`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
+`cors_origins`, `fecha_demo`), `app/core/fecha.py` (`LIMA` y `hoy()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
 `relationship()`); `migrations/` con la migración inicial de las 31 tablas vigentes de
-[MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `tests/api/test_salud.py` y
-`tests/test_migracion.py`; `docker-compose.yml`; `.github/workflows/ci.yml` (en cada PR: ruff, pyright,
+[MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
+`personas`, `programacion`, `matricula` y `evaluacion`: ver SETUP §7); `tests/conftest.py` (base `_test` y migración),
+`tests/api/test_salud.py`, `tests/core/test_fecha.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
+`docker-compose.yml`; `.github/workflows/ci.yml` (en cada PR: ruff, pyright,
 lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
-**Viene:** Clerk (`core`, `deps.py`, claves en `.env.example`), el resto de cada módulo (`router.py`, `service.py`,
-`schemas.py`, `exceptions.py` y `relationship()`) con su primer endpoint, el seed (y `app.seed` en el contrato), la imagen
-Docker y las dependencias que aún no se instalan (`clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `xlsxwriter`,
-`faker`). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
+**Viene:** Clerk (`core`, `deps.py`, claves en `.env.example`; los usuarios de demostración y sus filas `usuario` y
+`usuario_rol` son de la 0.6), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
+`relationship()`) con su primer endpoint, la imagen Docker y las dependencias que aún no se instalan
+(`clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `xlsxwriter`). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 9. Pendiente
 

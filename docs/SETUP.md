@@ -37,7 +37,6 @@ Se añaden cuando la primera feature las necesite (YAGNI). Lista decidida:
 | `weasyprint` + `jinja2` | PDF de constancias desde HTML |
 | `segno` | código QR en SVG para las constancias |
 | `xlsxwriter` | exportar horario y notas a Excel |
-| `faker` | datos ficticios del seed |
 | dev: `pytest`, `httpx` | pruebas contra la app (con `AsyncClient`) |
 | dev: `ruff`, `pyright`, `import-linter` | lint y formato, tipos, límites entre módulos |
 
@@ -48,8 +47,8 @@ uv add pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic
 uv add --dev pytest httpx ruff pyright import-linter
 ```
 
-Cuando se necesite (aún no instalado): `uv add clerk-backend-api` (Clerk), `uv add weasyprint jinja2 segno` (constancias),
-`uv add xlsxwriter` (Excel de horario y notas) y `uv add faker` (seed).
+Cuando se necesite (aún no instalado): `uv add clerk-backend-api` (Clerk), `uv add weasyprint jinja2 segno` (constancias)
+y `uv add xlsxwriter` (Excel de horario y notas). El seed no usa Faker: solo `random` de la biblioteca estándar.
 
 ## 4. Arquitectura de carpetas
 
@@ -138,7 +137,11 @@ CLERK_SECRET_KEY=
 CLERK_JWT_KEY=
 CLERK_AUTHORIZED_PARTIES=http://localhost:5173
 CORS_ORIGINS=http://localhost:5173
+FECHA_DEMO=2026-12-03
 ```
+
+`FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía
+o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
 
 **Clerk**: `authenticate_request_async` con `jwt_key` (verifica sin red) y `authorized_parties`. El claim
 `external_id` del token identifica a la persona en nuestra BD; si falta, `403`. Detalle en [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -152,7 +155,9 @@ CORS_ORIGINS=http://localhost:5173
 | `docker compose up -d` | levanta PostgreSQL |
 | `uv run fastapi dev` | API con recarga en http://localhost:8000 (docs en `/docs`) |
 | `uv run alembic upgrade head` | aplica migraciones |
-| `uv run pytest` | pruebas (necesita la BD migrada: antes `uv run alembic upgrade head`) |
+| `uv run python -m app.seed` | **vacía** la BD de `DATABASE_URL` (ya migrada) y la llena con datos ficticios, en una transacción; los `id` salen iguales cada vez; imprime las filas por tabla |
+| `docker compose exec db createdb -U sga sga_test` | crea la base de pruebas, una sola vez |
+| `uv run pytest` | pruebas sobre `sga_test` (la migra sola; no toca `sga`) |
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
 | `uv run pyright` | tipos |
 | `uv run lint-imports` | verifica los límites entre capas y módulos |
@@ -162,6 +167,9 @@ CORS_ORIGINS=http://localhost:5173
 - Un test mínimo por comportamiento nuevo: el más pequeño que falla si la lógica se rompe.
 - `httpx.AsyncClient` con `ASGITransport(app=app)` y `@pytest.mark.anyio`, contra PostgreSQL real.
 - La autenticación se reemplaza en pruebas con `app.dependency_overrides`.
+- pytest usa la base de `DATABASE_URL` con `_test` al final del nombre (`sga` → `sga_test`): `tests/conftest.py` cambia
+  la URL antes de importar `app.core.db`, fija `FECHA_DEMO` en 2026-12-03 y migra a `head`. Si el engine no apunta a una
+  base `_test`, pytest se detiene sin tocar nada. Las pruebas del seed lo corren por su cuenta, porque vacía toda la base.
 
 ```python
 # tests/modules/programacion/test_router.py
@@ -180,5 +188,5 @@ async def test_mi_horario_sin_token_responde_401():
 
 - `main` = producción, `develop` = desarrollo (por defecto). Cada cambio en `feature/<tema>` desde `develop`, PR a `develop`.
 - Commits con Conventional Commits en español: `feat: agrega endpoint de horario`.
-- CI (GitHub Actions): el workflow está en `.github/workflows/ci.yml`; en cada PR corre ruff (check y format --check), pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con un PostgreSQL de servicio.
+- CI (GitHub Actions): el workflow está en `.github/workflows/ci.yml`; en cada PR corre ruff (check y format --check), pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con un PostgreSQL de servicio cuya base se llama `sga_test` (`POSTGRES_DB` y `DATABASE_URL`).
 - El flujo de trabajo con agentes (spec → developer → reviewer) está en `CLAUDE.md` de la carpeta `Proyecto-SGA`.

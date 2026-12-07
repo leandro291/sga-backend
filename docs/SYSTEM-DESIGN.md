@@ -228,11 +228,17 @@ Sigue las listas del tablero SGA-PW.
 
 ## 9. Pendiente
 
-- Reglas de los datos ficticios: prerrequisitos, cruces y cupo de los grupos (práctica y laboratorio).
 - Mapa rol → permisos y cómo llega al front (el front solo oculta; el backend decide).
 - Contrato del endpoint público de verificación.
 
 **Decidido, futuro:** el número de matrículas por curso (cuántas veces se puede llevar uno) queda fuera del MVP.
+
+**Decidido: reglas de los datos ficticios** (tarjeta 0.5). Cada cohorte de ingreso abre en cada periodo las secciones de
+los cursos de su ciclo, tantas como alumnos/22 hacia arriba; la teoría y la práctica se dictan en la sección y el
+laboratorio, en un grupo `90G` de cupo 22. Docente, aula y alumno nunca tienen dos clases a la vez. La matrícula toma
+los cursos del ciclo (o de uno anterior sin aprobar) con prerrequisitos aprobados, primero los que son requisito de
+otro curso, hasta 22 créditos y en secciones con cupo y sin cruces; lo que no entra queda pendiente. En periodos pasados
+todos aprueban (notas de 11 a 20).
 
 **Decidido: volumen del seed.** 1 facultad, 1 escuela (Ingeniería de Sistemas) y 1 sede (Callao). Planes 2019, 2023 y
 2026, de unos 66 cursos cada uno. Periodos de 2024B a 2027A. Unos 12 docentes y unos 90 estudiantes; cupo de 22 por sección.

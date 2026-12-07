@@ -9,14 +9,14 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     env:
-      DATABASE_URL: postgresql+asyncpg://sga:sga@localhost:5432/sga
+      DATABASE_URL: postgresql+asyncpg://sga:sga@localhost:5432/sga_test
     services:
       db:
         image: postgres:18
         env:
           POSTGRES_USER: sga
           POSTGRES_PASSWORD: sga
-          POSTGRES_DB: sga
+          POSTGRES_DB: sga_test
         ports:
           - 5432:5432
         options: >-
