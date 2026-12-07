@@ -44,11 +44,10 @@ pythonpath = ["."]
 [tool.importlinter]
 root_package = "app"
 
-# ponytail: app.seed aún no existe y una capa ausente rompe el contrato; entra con el seed como "app.main | app.seed"
 [[tool.importlinter.contracts]]
 name = "Capas de la aplicación"
 type = "layers"
-layers = ["app.main", "app.api", "app.modules", "app.core"]
+layers = ["app.main | app.seed", "app.api", "app.modules", "app.core"]
 
 [[tool.importlinter.contracts]]
 name = "Dependencias entre módulos"
