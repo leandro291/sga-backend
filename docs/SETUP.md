@@ -36,7 +36,7 @@ Se añaden cuando la primera feature las necesite (YAGNI). Lista decidida:
 | `clerk-backend-api` | verificar el token de sesión de Clerk |
 | `weasyprint` + `jinja2` | PDF de constancias desde HTML |
 | `segno` | código QR en SVG para las constancias |
-| `xlsxwriter` | exportar reportes a Excel |
+| `xlsxwriter` | exportar horario y notas a Excel |
 | `faker` | datos ficticios del seed |
 | dev: `pytest`, `httpx` | pruebas contra la app (con `AsyncClient`) |
 | dev: `ruff`, `pyright`, `import-linter` | lint y formato, tipos, límites entre módulos |
@@ -49,7 +49,7 @@ uv add --dev pytest httpx ruff pyright import-linter
 ```
 
 Cuando se necesite (aún no instalado): `uv add clerk-backend-api` (Clerk), `uv add weasyprint jinja2 segno` (constancias),
-`uv add xlsxwriter` (reportes) y `uv add faker` (seed).
+`uv add xlsxwriter` (Excel de horario y notas) y `uv add faker` (seed).
 
 ## 4. Arquitectura de carpetas
 
