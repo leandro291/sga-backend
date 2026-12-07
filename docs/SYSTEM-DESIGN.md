@@ -20,7 +20,7 @@ correos `@unac.edu.pe` inventados.
 - **Fuera del MVP (futuro):** no se construye ahora y queda documentado para escalar. Panel de administración (alta y
   edición de la estructura académica), roles Coordinador/Director de escuela, Secretaría académica y Administrador,
   trámites, reportes, rectificación y retiro, matrícula extemporánea, corrección de notas tras el cierre del acta y
-  cambio de rol. También: admisión, pagos y tesorería reales, becas, grados y títulos, convalidaciones, tutoría,
+  cambio de rol. También: número de matrículas por curso (cuántas veces se puede llevar), admisión, pagos y tesorería reales, becas, grados y títulos, convalidaciones, tutoría,
   prácticas, investigación, evaluación docente, integraciones reales, analítica avanzada, app móvil y LMS propio. Los
   roles Postulante, Tesorería, Tutor y Egresado también quedan fuera.
 
@@ -77,7 +77,7 @@ citan RF-xx. Sin panel, RF-06 a RF-12 son datos que carga el seed, sin pantallas
 **Evaluación (incluido)**
 - RF-21 Estructura de evaluación por sección (unidades, pesos, criterios); la fórmula la edita el docente.
 - RF-22 Registro de notas por el docente y promedios automáticos; el docente las publica por unidad.
-- RF-23 (simplificado) Publicar la Unidad 4 cierra el acta, sin aprobación de coordinación; después, las notas no se cambian desde la app.
+- RF-23 (simplificado) El acta se cierra sola al vencer el plazo de la Unidad 4, sin aprobación de coordinación; después, las notas no se cambian desde la app.
 - RF-24 Consulta de notas del estudiante, con promedio ponderado y acumulado.
 - RF-25 Orden de mérito.
 
@@ -113,7 +113,7 @@ citan RF-xx. Sin panel, RF-06 a RF-12 son datos que carga el seed, sin pantallas
 
 ## 4. Reglas de negocio
 
-Valores del reglamento de la UNAC, ya decididos. El periodo dura **16 semanas** y se divide en **4 unidades de 4
+Valores decididos por el director, con la UNAC como referencia. El periodo dura **16 semanas** y se divide en **4 unidades de 4
 semanas**.
 
 1. Sin prerrequisitos aprobados no hay matrícula en el curso.
@@ -124,18 +124,22 @@ semanas**.
 5. Sin cruces de horario del estudiante, del docente ni del aula. La app valida solo los del estudiante; los del docente y del aula los evita el seed, porque sin panel nadie crea horarios.
 6. Tras el cierre del acta, las notas no se cambian desde la app; la corrección con autorización y auditoría es futura.
 7. El estudiante se rige por el plan de su ingreso, salvo cambio en el seed.
-8. La inhabilitación por inasistencia aplica al llegar al **30 % de las sesiones** de la sección. Las faltas
-   justificadas (J) no cuentan para ese porcentaje; las tardanzas (T) no equivalen a faltas y solo se registran.
+8. La inhabilitación por inasistencia aplica al llegar al **30 %** de **todas las sesiones programadas** del curso
+   para ese alumno en el periodo (teoría de su sección y práctica o laboratorio de su grupo), no solo las dictadas.
+   Las faltas justificadas (J) no cuentan para ese porcentaje; las tardanzas (T) no equivalen a faltas y solo se registran.
 9. En el MVP una persona es estudiante o docente, nunca ambos; los roles futuros (coordinador, administrador…) no
    cuentan: un docente podría tenerlos. Al verificar permisos, el rol `estudiante` o `docente` de `usuario_rol` solo
    vale si existe su fila en la tabla `estudiante` o `docente`; si no, `403`. A futuro la regla puede levantarse (p. ej.,
    un egresado que enseña): `estudiante` y `docente` ya son subtipos en tablas separadas, así que bastaría quitar la
    regla y su prueba.
-10. Las notas van de **0 a 20** y la aprobatoria es **11**. El promedio final es un **entero con redondeo: 10,5 sube
-    a 11**. El 30 % de la regla 8 es una constante de la lógica de asistencia, sin tabla propia.
-11. El docente solo edita la **unidad vigente**. Cada unidad se **bloquea al publicarla**: el disparador es la
-    publicación, no el fin de sus semanas. Publicar la Unidad 4 cierra el acta (RF-23, regla 6). La corrección
-    autorizada tras el bloqueo sigue siendo futuro.
+10. Las notas van de **0 a 20** y la aprobatoria es **11**. El promedio final es un **entero con redondeo
+    «mitad hacia arriba»: 10,5 sube a 11**.
+11. La **unidad vigente** es la que corresponde a las semanas en curso (U1: 1–4, U2: 5–8, U3: 9–12, U4: 13–16) y el
+    docente solo edita esa. Cada unidad tiene una **fecha límite** en el calendario académico (`evento_calendario`, que
+    carga el seed); al vencer, queda **bloqueada**. Publicar antes del plazo solo hace visibles las notas al alumno, y
+    el docente puede corregir hasta la fecha límite. Si el plazo vence sin publicar, las notas **se publican solas** al
+    bloquearse. El acta se cierra al vencer el plazo de la Unidad 4 (RF-23, regla 6); la corrección autorizada tras el
+    bloqueo sigue siendo futuro.
 
 ## 5. Entidades
 
@@ -194,7 +198,7 @@ Sigue las listas del tablero SGA-PW.
 
 | Fase | Contenido |
 |---|---|
-| 0. Base transversal | esqueleto hecho; valores del reglamento; modelos, migraciones y seed; auditoría |
+| 0. Base transversal | esqueleto y valores del reglamento hechos; modelos, migraciones y seed; auditoría |
 | | Clerk en backend y front; armazón del front (BarraSGA, alertas fijas, menús por rol); componentes compartidos |
 | | PDF con QR y verificación; utilidad de Excel; Cloudinary |
 | 1. Acceso | inicio de sesión con Clerk; invitación y recuperación de acceso |
@@ -202,19 +206,21 @@ Sigue las listas del tablero SGA-PW.
 | 3. Estudiante · Matrícula y pagos | matrícula regular con validaciones, constancia con QR, verificación pública `/verificar/{código}`, deudas y orden de pago simuladas |
 | 4. Estudiante · Mis clases | mis cursos, horario (con Excel), sílabo y material |
 | 5. Docente · Inicio y carga académica | espacio de trabajo con calendario académico, secciones y alumnos, horario |
-| 6. Docente · Evaluación y notas | fórmula editable, notas, publicación por unidad, cierre del acta y Excel de notas |
+| 6. Docente · Evaluación y notas | fórmula editable, notas, publicación por unidad, bloqueo por fecha límite, cierre del acta al vencer la Unidad 4 y Excel de notas |
 | 7. Docente · Clase | asistencia, material y sílabo |
 | 8. Estudiante · Notas y asistencia | calificaciones y asistencia |
 | 9. Estudiante · Avance académico | plan académico con equivalencias, orden de mérito y reconocimiento en PDF |
 | 10. Fase futura · Pagos Stripe | pagos con Stripe en modo prueba (MODELO-DATOS §7); excepción autorizada de deuda |
-| Futuro | lo de «Fuera del MVP (futuro)»: panel de administración, roles de coordinación, secretaría y administración, trámites, reportes, rectificación y retiro, matrícula extemporánea, corrección de notas, cambio de rol, admisión, titulación, tutoría, prácticas, investigación, integraciones y app móvil |
+| Futuro | lo de «Fuera del MVP (futuro)»: panel de administración, roles de coordinación, secretaría y administración, trámites, reportes, rectificación y retiro, matrícula extemporánea, número de matrículas por curso, corrección de notas, cambio de rol, admisión, titulación, tutoría, prácticas, investigación, integraciones y app móvil |
 
 ## 9. Pendiente
 
-- Reglas de los datos ficticios: prerrequisitos, cruces y matrículas por curso.
+- Reglas de los datos ficticios: prerrequisitos, cruces y cupos.
 - Mapa rol → permisos y cómo llega al front (el front solo oculta; el backend decide).
 - Contrato del endpoint público de verificación.
 
+**Decidido, futuro:** el número de matrículas por curso (cuántas veces se puede llevar uno) queda fuera del MVP.
+
 **Decidido: volumen del seed.** 1 facultad, 1 escuela (Ingeniería de Sistemas) y 1 sede (Callao). Planes 2019, 2023 y
-2026, de unos 66 cursos cada uno. Periodos de 2024B a 2027A. Unos 12 docentes y unos 90 estudiantes; secciones de 22.
+2026, de unos 66 cursos cada uno. Periodos de 2024B a 2027A. Unos 12 docentes y unos 90 estudiantes; cupo de 22 por sección.
 Incluye a Alejandra Quispe Huamán (2415210318) y al Dr. Jorge Villanueva. Correos `@unac.edu.pe` ficticios.
