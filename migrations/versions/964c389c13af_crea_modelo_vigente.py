@@ -5,9 +5,9 @@ pagos: las tablas concepto_pago, deuda y pago, y las columnas
 persona.stripe_customer_id, matricula.excepcion_deuda_autorizada_por, matricula.tipo y
 detalle_matricula.estado.
 
-Revision ID: b1eb8c226422
+Revision ID: 964c389c13af
 Revises:
-Create Date: 2026-12-07 09:06:15.834210
+Create Date: 2026-12-07 09:13:22.139672
 
 """
 
@@ -18,7 +18,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "b1eb8c226422"
+revision: str = "964c389c13af"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -109,7 +109,7 @@ def upgrade() -> None:
             ["sede_id"], ["sede.id"], name=op.f("fk_aula_sede_id_sede")
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_aula")),
-        sa.UniqueConstraint("sede_id", "nombre", name=op.f("uq_aula_sede_id")),
+        sa.UniqueConstraint("sede_id", "nombre", name=op.f("uq_aula_sede_id_nombre")),
     )
     op.create_table(
         "carrera",
@@ -171,7 +171,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_evento_calendario")),
         sa.UniqueConstraint(
-            "periodo_id", "unidad_numero", name=op.f("uq_evento_calendario_periodo_id")
+            "periodo_id",
+            "unidad_numero",
+            name=op.f("uq_evento_calendario_periodo_id_unidad_numero"),
         ),
     )
     op.create_table(
@@ -259,7 +261,7 @@ def upgrade() -> None:
             name=op.f("fk_curso_plan_id_plan_estudios"),
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_curso")),
-        sa.UniqueConstraint("plan_id", "codigo", name=op.f("uq_curso_plan_id")),
+        sa.UniqueConstraint("plan_id", "codigo", name=op.f("uq_curso_plan_id_codigo")),
     )
     op.create_table(
         "estudiante",
@@ -338,7 +340,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_matricula")),
         sa.UniqueConstraint(
-            "estudiante_id", "periodo_id", name=op.f("uq_matricula_estudiante_id")
+            "estudiante_id",
+            "periodo_id",
+            name=op.f("uq_matricula_estudiante_id_periodo_id"),
         ),
         sa.UniqueConstraint("numero", name=op.f("uq_matricula_numero")),
     )
@@ -389,7 +393,10 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_seccion")),
         sa.UniqueConstraint(
-            "periodo_id", "curso_id", "codigo", name=op.f("uq_seccion_periodo_id")
+            "periodo_id",
+            "curso_id",
+            "codigo",
+            name=op.f("uq_seccion_periodo_id_curso_id_codigo"),
         ),
     )
     op.create_table(
@@ -422,7 +429,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_detalle_matricula")),
         sa.UniqueConstraint(
-            "matricula_id", "seccion_id", name=op.f("uq_detalle_matricula_matricula_id")
+            "matricula_id",
+            "seccion_id",
+            name=op.f("uq_detalle_matricula_matricula_id_seccion_id"),
         ),
     )
     op.create_table(
@@ -451,7 +460,9 @@ def upgrade() -> None:
             ["seccion_id"], ["seccion.id"], name=op.f("fk_grupo_seccion_id_seccion")
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_grupo")),
-        sa.UniqueConstraint("seccion_id", "codigo", name=op.f("uq_grupo_seccion_id")),
+        sa.UniqueConstraint(
+            "seccion_id", "codigo", name=op.f("uq_grupo_seccion_id_codigo")
+        ),
     )
     op.create_table(
         "material",
@@ -502,7 +513,10 @@ def upgrade() -> None:
             "cloudinary_asset_id", name=op.f("uq_material_cloudinary_asset_id")
         ),
         sa.UniqueConstraint(
-            "seccion_id", "semana", "titulo", name=op.f("uq_material_seccion_id")
+            "seccion_id",
+            "semana",
+            "titulo",
+            name=op.f("uq_material_seccion_id_semana_titulo"),
         ),
     )
     op.create_index(
@@ -582,7 +596,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_evaluacion")),
         sa.UniqueConstraint(
-            "seccion_id", "codigo", name=op.f("uq_evaluacion_seccion_id")
+            "seccion_id", "codigo", name=op.f("uq_evaluacion_seccion_id_codigo")
         ),
     )
     op.create_table(
