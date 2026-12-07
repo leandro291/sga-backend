@@ -1,7 +1,7 @@
 # docs: ajusta el alcance al lienzo
 
 - **Fecha:** 2026-12-06
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/6
 - **Spec:** 2026-12-06-alcance-lienzo.md
 
 ## Qué cambió
