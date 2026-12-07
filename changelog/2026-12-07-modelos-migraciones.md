@@ -1,7 +1,7 @@
 # feat: agrega los modelos y la migración inicial
 
 - **Fecha:** 2026-12-07
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/8
 - **Spec:** 2026-12-07-modelos-migraciones.md (tarjeta 0.4)
 
 ## Qué cambió
