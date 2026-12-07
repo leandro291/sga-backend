@@ -19,7 +19,7 @@ from app.modules.identidad import models as _identidad  # noqa: F401
 from app.modules.matricula import models as _matricula  # noqa: F401
 from app.modules.planes_estudio import models as _planes  # noqa: F401
 from app.modules.programacion import models as _programacion  # noqa: F401
-from app.seed import datos, estructura, personas, programacion
+from app.seed import datos, estructura, matricula, personas, programacion
 
 
 async def sembrar(session: AsyncSession) -> dict[str, int]:
@@ -40,6 +40,7 @@ async def sembrar(session: AsyncSession) -> dict[str, int]:
     est = await estructura.cargar(session)
     per = await personas.cargar(session, est, rng)
     prog = await programacion.cargar(session, est, per, rng)
+    inscripciones = await matricula.cargar(session, est, per, prog, rng)
     await session.flush()
 
     conteos = {
