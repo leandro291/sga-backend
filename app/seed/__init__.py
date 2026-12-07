@@ -18,7 +18,7 @@ from app.modules.identidad import models as _identidad  # noqa: F401
 from app.modules.matricula import models as _matricula  # noqa: F401
 from app.modules.planes_estudio import models as _planes  # noqa: F401
 from app.modules.programacion import models as _programacion  # noqa: F401
-from app.seed import datos
+from app.seed import datos, estructura
 
 
 async def sembrar(session: AsyncSession) -> dict[str, int]:
@@ -35,6 +35,7 @@ async def sembrar(session: AsyncSession) -> dict[str, int]:
     tablas = ", ".join(t.name for t in Base.metadata.sorted_tables)
     await session.execute(text(f"TRUNCATE {tablas} RESTART IDENTITY CASCADE"))
 
+    est = await estructura.cargar(session)
     await session.flush()
 
     conteos = {
