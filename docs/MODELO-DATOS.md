@@ -23,7 +23,7 @@ ajustado por `2026-12-06-alcance-lienzo.md`.
 erDiagram
     auditoria {
         bigint id PK
-        bigint usuario_id "sin FK"
+        bigint usuario_id "sin FK; opcional: nulo = el sistema"
         varchar accion
         varchar tabla
         bigint registro_id
@@ -122,6 +122,7 @@ erDiagram
         varchar nombre
         date inicio
         date fin
+        smallint unidad_numero "opcional: solo en fin_unidad"
     }
     seccion {
         bigint id PK
@@ -208,7 +209,7 @@ erDiagram
         varchar codigo
         varchar nombre
         smallint peso
-        smallint unidad_numero FK "opcional"
+        smallint unidad_numero FK
         timestamptz publicada_en "opcional"
     }
     calificacion {
@@ -219,7 +220,7 @@ erDiagram
     acta {
         bigint seccion_id PK, FK
         timestamptz cerrada_en
-        bigint cerrada_por FK
+        bigint cerrada_por FK "opcional: nulo = cierre automático"
     }
     asistencia {
         bigint horario_id PK, FK
@@ -299,11 +300,11 @@ erDiagram
     grupo ||--o{ detalle_matricula_grupo : "recibe"
     seccion ||--o{ unidad : "se divide en"
     seccion ||--o{ evaluacion : "evalúa con"
-    unidad |o--o{ evaluacion : "agrupa"
+    unidad ||--o{ evaluacion : "agrupa"
     evaluacion ||--o{ calificacion : "se califica en"
     detalle_matricula ||--o{ calificacion : "recibe"
     seccion ||--o| acta : "se cierra en"
-    usuario ||--o{ acta : "cierra"
+    usuario |o--o{ acta : "cierra"
     horario ||--o{ asistencia : "registra"
     detalle_matricula ||--o{ asistencia : "tiene"
     matricula ||--o| documento : "acredita"
@@ -369,12 +370,16 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 **CHECK de listas cerradas y rangos**
 - `organizacion.tipo` ∈ {universidad, facultad, escuela, departamento}; `padre_id` nulo solo en la raíz.
 - `usuario_rol`: un rol global usa la organización raíz, así la PK de tres columnas queda sin nulos.
-- `plan_estudios.estado` ∈ {vigente, cerrado}; `vigente_desde` y `periodo.codigo` con formato `AAAAX` (2023A, 2026B).
+- `plan_estudios.estado` ∈ {vigente, cerrado}; `vigente_desde` y `periodo.codigo` con formato `AAAAX`: año de 4
+  dígitos y `A` o `B` (2023A, 2026B). El ciclo de verano es futuro.
 - `curso.condicion` ∈ {obligatorio, electivo}; `ciclo` ≥ 1; `creditos` > 0; horas T, P y L ≥ 0.
 - `prerrequisito.tipo` ∈ {prerrequisito, correquisito}; `equivalencia.tipo` ∈ {directa, contenido}. En ambas, un
   curso no se apunta a sí mismo.
 - `periodo`: `fin` > `inicio`; `max_creditos` > 0. `evento_calendario.tipo` ∈ {matricula, clases, evaluaciones,
-  cierre_actas}; `fin` ≥ `inicio`.
+  fin_unidad}; `fin` ≥ `inicio`.
+- `evento_calendario.unidad_numero` es obligatoria si y solo si `tipo = 'fin_unidad'`, entre 1 y 4. El `fin_unidad`
+  es la fecha límite de su unidad (regla 11): un evento de un día, `inicio` = `fin`. El `fin_unidad` 4 cierra el acta
+  (RF-10, RF-23), así que no hay tipo `cierre_actas`.
 - `seccion.cupo` y `grupo.cupo` > 0.
 - `horario.tipo` ∈ {T, P, L}; `dia` entre 1 (lunes) y 7; `hora_fin` > `hora_inicio`.
 - `tema_semana.semana`, `material.semana` y `asistencia.semana` entre 1 y 16.
@@ -384,6 +389,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `matricula.estado` ∈ {borrador, completado}.
 - Fase futura: `matricula.tipo` ∈ {regular, extemporanea} (RF-17); `detalle_matricula.estado` ∈ {matriculado,
   retirado} (RF-18); y `matricula.estado` suma {rectificado, anulado}.
+- `unidad.numero` entre 1 y 4 (regla 11).
 - `evaluacion.peso` entre 1 y 100; `calificacion.nota` `numeric(4,2)` entre 0 y 20.
 - `asistencia.estado` ∈ {A, T, F, J} (asistió, tardanza, falta, justificada).
 - Fase futura: `monto_centimos` ≥ 0 y `deuda.vence_el` ≥ `emitida_el`.
@@ -391,7 +397,8 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
   canceled, succeeded}: los estados del PaymentIntent de Stripe.
 
 **UK compuestas**
-- `aula (sede_id, nombre)`, `curso (plan_id, codigo)`, `seccion (periodo_id, curso_id, codigo)`,
+- `aula (sede_id, nombre)`, `curso (plan_id, codigo)`, `evento_calendario (periodo_id, unidad_numero)` (los nulos
+  no chocan, así los demás eventos no se estorban), `seccion (periodo_id, curso_id, codigo)`,
   `grupo (seccion_id, codigo)`, `matricula (estudiante_id, periodo_id)`, `detalle_matricula (matricula_id,
   seccion_id)`, `evaluacion (seccion_id, codigo)`, `material (seccion_id, semana, titulo)`.
 
@@ -452,7 +459,11 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - Ciclo actual del estudiante, fecha de cada sesión (inicio del periodo + semana + día) y tipo de hora del curso
   (de sus horas T, P y L).
 - Estado de una deuda (fase futura: pagada si tiene un `pago` `succeeded`).
-- «Publicada» o «Borrador» de una evaluación (de `publicada_en`).
+- «Publicada» o «Borrador» de una evaluación: publicada si y solo si tiene `publicada_en`, que solo escribe el docente
+  al publicar; no se deriva de la fecha límite. Si el plazo vence sin publicar, el alumno ve esas notas en blanco.
+- Unidad «vigente» (la de las semanas en curso) y «bloqueada» (vencida su fecha límite): salen de la fecha, la semana
+  y el `fin_unidad` de su número.
+- En el promedio final, una unidad en blanco (no publicada al vencer su plazo) cuenta como 0 (regla 10).
 - «Historial de cambios» de la matrícula (de `auditoria`).
 - Reconocimiento de mérito en PDF: se genera al pedirlo, sin QR, y no se guarda; su N.º de registro es el del orden de mérito.
 - `secure_url` de Cloudinary.
