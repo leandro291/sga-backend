@@ -20,7 +20,7 @@ sga-backend/
 │   ├── api/
 │   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
-│   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), errores (*)
+│   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
 │   │   └── constancias/     # `pdf.py` (`qr_svg`, `generar_pdf`), `service.py` y `templates/` (`base.html`)
 │   └── seed/                # datos ficticios: `python -m app.seed`; cuentas de demo en Clerk: `python -m app.seed.clerk`
@@ -104,7 +104,7 @@ layers = [
 | pyright `standard` | el modo por defecto; `strict` solo en los módulos que se elijan |
 | pytest + httpx contra PostgreSQL real | cupos y restricciones se comportan distinto en un doble; la autenticación se reemplaza con `dependency_overrides` |
 | `BackgroundTasks`, sin Celery | con esta escala basta; Celery o Redis solo si hace falta |
-| XlsxWriter | exportar horario y notas a Excel |
+| openpyxl 3.1.5 (`core/excel.py`, `generar_xlsx`) | exportar horario y notas a Excel con una sola dependencia (escribe el `.xlsx` y la prueba lo abre con la misma librería; Python puro, sin tocar `Dockerfile` ni CI). Todo texto se guarda como texto (`data_type = "s"`), así un valor que empieza con `=` no se vuelve fórmula. Síncrona: decenas de filas tardan milisegundos |
 | Seed con `random` y sin Faker | `random.Random(2026)` y listas fijas de nombres: Faker no trae `es_PE` y solo pondría nombres; vacía y recarga en una transacción (`TRUNCATE … RESTART IDENTITY`), así los `id` salen iguales en cada corrida |
 | pytest sobre `sga_test` | el seed vacía toda la base; `tests/conftest.py` cambia `sga` por `sga_test` y se niega a correr si la base no termina en `_test` |
 | `/salud` en `api/router.py`, no en un módulo | no es una regla de negocio |
@@ -173,7 +173,7 @@ la máquina del developer y en el CI la fuente puede ser otra, así que el PDF p
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente` y
 `verificar_url_base`),
-`app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
+`app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`), `app/core/excel.py` (`generar_xlsx`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
 `relationship()`), más `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`) y `schemas.py`
 (`Yo`); `matricula/service.py` (`es_estudiante` y `estudiante_de`); `auditoria/service.py` (`registrar`);
@@ -183,14 +183,14 @@ la máquina del developer y en el CI la fuente puede ser otra, así que el PDF p
 `personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
 `_test`, migración, la sesión `sesion_demo` y `matricula_2026b_alejandra`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
 `tests/api/test_verificar.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
-`tests/modules/constancias/test_service.py`, `tests/core/test_fecha.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
+`tests/modules/constancias/test_service.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `Dockerfile` y `.dockerignore`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
 DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
-`sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `weasyprint`, `jinja2`, `segno` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
+`sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `openpyxl` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
 **Viene:** el inicio de sesión en el front (0.7), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
 `relationship()`) con su primer endpoint, la constancia de matrícula con su descarga (3.3), el reconocimiento (9.3) y
-`xlsxwriter`, que aún no se instala. El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
+la descarga en Excel del horario (4.2) y de las notas (6.2). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 9. Pendiente
 
