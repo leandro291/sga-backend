@@ -18,10 +18,10 @@ sga-backend/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
 │   │   ├── router.py        # junta los routers de los módulos bajo /api/v1
-│   │   └── deps.py          # sesión de BD, usuario actual (*), permisos (*)
-│   ├── core/                # configuración, base de datos, fecha (`hoy()`), Clerk (*), errores (*)
+│   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
+│   ├── core/                # configuración, base de datos, fecha (`hoy()`), Clerk (`clerk.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
-│   └── seed/                # datos ficticios: `uv run python -m app.seed` (los usuarios de Clerk, en la 0.6)
+│   └── seed/                # datos ficticios: `python -m app.seed`; cuentas de demo en Clerk: `python -m app.seed.clerk`
 └── tests/                   # replica la estructura de modules/; `conftest.py` fija la base `_test`
 ```
 
@@ -111,17 +111,35 @@ layers = [
 
 El backend solo verifica el token; no emite tokens ni guarda contraseñas.
 
-- SDK `clerk-backend-api`: `authenticate_request_async` con `jwt_key` (verifica sin red) y `authorized_parties`
-  (se contrasta con el claim `azp`). Confirmado con Context7 (SDK 7.1.0). El front envía `Authorization: Bearer`.
-- El claim `external_id` identifica a la persona en nuestra BD; si falta (cuenta sin enlazar), `403`. Se añade en
-  el panel de Clerk (Sessions → Customize session token) junto con `email`:
-  `{"external_id": "{{user.external_id}}", "email": "{{user.primary_email_address}}"}`.
-- Modo **Invite-only** (`restricted`): nadie se registra solo. Sin webhooks: la persona existe primero en nuestra
-  BD y el backend crea su usuario en Clerk, con correo verificado (los correos son ficticios).
-- Solo los usuarios de demostración (unos pocos por rol) tienen cuenta; el resto del seed son personas sin cuenta.
-  La instancia de desarrollo limita esa creación a 100 peticiones cada 10 segundos.
-- El dominio `@unac.edu.pe` lo valida el backend: la lista de permitidos de Clerk no aplica en Invite-only.
-- Roles y permisos viven en nuestra BD, con una dependencia propia de FastAPI.
+- SDK `clerk-backend-api` 7.2.0. `app/core/clerk.py` verifica el token en local con `verify_token_async`, la clave
+  pública PEM (`CLERK_JWT_KEY`) y `authorized_parties` (`CLERK_AUTHORIZED_PARTIES`, contra el claim `azp`): sin red
+  en cada petición. El front envía `Authorization: Bearer`; `api/deps.py` lo toma con `HTTPBearer(auto_error=False)`
+  (el candado de `/docs`). No se usa `authenticate_request_async`: el token ya llega separado y así no se aceptan
+  cookies `__session`. Si falta `CLERK_JWT_KEY`, `500` (error de configuración, no de token).
+- El token lleva solo el claim `external_id` (el `persona.id`), puesto en el panel de Clerk (Sessions → Customize
+  session token): `{"external_id": "{{user.external_id}}"}`. El correo sale de `persona`.
+- `usuario_actual` busca la fila `usuario` por `external_id` y exige que su `clerk_user_id` sea el `sub` del token.
+  `401`: falta el token o no es válido (con `WWW-Authenticate: Bearer`). `403`: sin `external_id`, cuenta sin
+  enlazar, `sub` distinto o rol que falta o sin su fila de subtipo (regla 9). El `detail` no dice el motivo técnico.
+- Permisos: en el MVP, el permiso es el propio rol. Cada endpoint declara `requiere_rol("docente")` (alias
+  `UsuarioActual` para leer a la persona). La regla 9 la combina `api/deps.py` con `identidad.service.es_docente` y
+  `matricula.service.es_estudiante`: `identidad` no puede importar `matricula`. `GET /api/v1/yo` devuelve la persona
+  y sus roles válidos; el front solo los usa para ocultar menús.
+- Modo **Invite-only** (`restricted`): nadie se registra solo. Sin webhooks ni correo de invitación: la persona
+  existe primero en nuestra BD y `uv run python -m app.seed.clerk` crea su usuario en Clerk (con `external_id`, el
+  correo verificado y sin contraseña) y su `usuario` y `usuario_rol` (con la organización raíz). Entra con un
+  código que le llega al correo. Una invitación de Clerk no admite `external_id`.
+- Solo los dos usuarios de demostración (Alejandra Quispe y el Dr. Villanueva) tienen cuenta; el resto del seed son
+  personas sin cuenta. Sus correos van en `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (solo en el `.env`): por
+  ejemplo, alias de un buzón propio (`nombre+estudiante@unac.edu.pe`, `nombre+docente@unac.edu.pe`) o, sin buzón,
+  direcciones `+clerk_test` (`demo+clerk_test@unac.edu.pe`): en una instancia de desarrollo con Test mode, Clerk no
+  les envía correo y su código es siempre `424242`. La instancia de desarrollo limita la creación a 100 peticiones
+  cada 10 segundos.
+- El dominio `@unac.edu.pe` lo valida el backend (el comando lo exige): la lista de permitidos de Clerk no aplica en
+  Invite-only.
+- Riesgos: una sesión cerrada en Clerk sigue valiendo hasta que su token vence; si Clerk rota la clave, todo responde
+  `401` hasta copiar la PEM nueva. Recargar el seed borra `usuario` y `usuario_rol` (`CASCADE`): hay que volver a
+  correr `app.seed.clerk`, que encuentra las cuentas por `external_id` y no las duplica.
 - Plan gratuito (Hobby): según el registro de cambios de Clerk (2026-02-05), 50 000 usuarios retenidos al mes.
   Reconfirmar en `clerk.com/pricing` antes de desplegar.
 
@@ -136,24 +154,29 @@ El reconocimiento de mérito usa WeasyPrint igual que la constancia, pero sin QR
 ## 8. Qué existe hoy y qué viene
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
-(`GET /api/v1/salud`), `app/api/deps.py` (`SesionBD`), `app/core/config.py` (`Settings`: `database_url`,
-`cors_origins`, `fecha_demo`), `app/core/fecha.py` (`LIMA` y `hoy()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
+(`GET /api/v1/salud` y `GET /api/v1/yo`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
+`UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
+`clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante` y `demo_correo_docente`),
+`app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA` y `hoy()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
-`relationship()`); `migrations/` con la migración inicial de las 31 tablas vigentes de
+`relationship()`), más `identidad/service.py` y `schemas.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario` y `Yo`)
+y `matricula/service.py` (`es_estudiante`); `migrations/` con la migración inicial de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
-`personas`, `programacion`, `matricula` y `evaluacion`: ver SETUP §7); `tests/conftest.py` (base `_test` y migración),
-`tests/api/test_salud.py`, `tests/core/test_fecha.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
+`personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
+`_test`, migración y la sesión `sesion_demo`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
+`tests/modules/identidad/test_service.py`, `tests/core/test_fecha.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `.github/workflows/ci.yml` (en cada PR: ruff, pyright,
 lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
-`sqlalchemy[asyncio]`, `asyncpg`, `alembic` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
+`sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
-**Viene:** Clerk (`core`, `deps.py`, claves en `.env.example`; los usuarios de demostración y sus filas `usuario` y
-`usuario_rol` son de la 0.6), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
+**Viene:** el inicio de sesión en el front (0.7), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
 `relationship()`) con su primer endpoint, la imagen Docker y las dependencias que aún no se instalan
-(`clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `xlsxwriter`). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
+(`weasyprint`, `jinja2`, `segno`, `xlsxwriter`). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 9. Pendiente
 
 - Qué módulos pasan a pyright `strict`.
 - Cupos concurrentes en la matrícula: evitar que dos estudiantes tomen el último cupo (transacciones o restricciones en la BD).
-- Comprobar de punta a punta que `authenticate_request_async` acepta la petición de Starlette sin adaptador.
+- Dónde van los routers de módulo antes del primero (fase 2): el ejemplo de SETUP §5 pone `modules/<m>/router.py` e
+  importa `app.api.deps`, pero el contrato de capas lo prohíbe (`modules` está debajo de `api`). Hay que llevarlos a
+  `app/api/` o cambiar el contrato.
