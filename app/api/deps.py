@@ -63,6 +63,7 @@ async def usuario_actual(
         isinstance(external_id, str)
         and external_id.isascii()
         and external_id.isdigit()
+        and len(external_id) <= 18  # cabe en BIGINT
         and isinstance(sub, str)
     ):
         raise _prohibido()

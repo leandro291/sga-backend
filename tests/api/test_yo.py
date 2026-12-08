@@ -73,6 +73,10 @@ async def test_yo_sin_external_id_responde_403():
     assert _prohibido(await _get_yo({"sub": "user_a"}))
 
 
+async def test_yo_external_id_fuera_de_bigint_responde_403():
+    assert _prohibido(await _get_yo({"sub": "user_a", "external_id": "9" * 19}))
+
+
 async def test_yo_cuenta_sin_enlazar_responde_403(sesion_demo: AsyncSession):
     alejandra = (await personas_demo(sesion_demo))["estudiante"]
     r = await _get_yo({"sub": "user_a", "external_id": str(alejandra.id)})
