@@ -507,4 +507,4 @@ devuelve la subida:
 Los archivos son privados: se suben como `resource_type="raw"` y `type="authenticated"`, con `public_id =
 material/<token_hex(8)>.<ext>` (el prefijo los agrupa en la consola). `secure_url` no se guarda: el backend firma la
 URL desde `public_id` y la entrega solo a quien tiene permiso (guardarla duplicaría un dato). `.env.example` lleva
-solo el nombre `CLOUDINARY_URL`. Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
+solo los nombres de las tres variables `CLOUDINARY_*`. Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
