@@ -213,6 +213,23 @@ async def test_archivo_invalido_responde_422_sin_subir(
     assert falso.subidas == []
 
 
+@pytest.mark.parametrize(
+    ("datos", "mensaje"),
+    [
+        ({"tipo": "archivo", "semana": "3"}, "Escribe un título."),
+        ({"tipo": "archivo", "semana": "3", "titulo": "   "}, "Escribe un título."),
+        ({"tipo": "archivo", "titulo": "Guía"}, "Elige una semana."),
+    ],
+)
+async def test_archivo_sin_titulo_o_semana_responde_422(
+    escena: Escena, falso: CloudinaryFalso, datos: dict[str, str], mensaje: str
+):
+    r = await _subir(escena.suya, escena.docente, datos)
+    assert r.status_code == 422
+    assert r.json() == {"detail": mensaje}
+    assert falso.subidas == []
+
+
 async def test_sin_token_responde_401(escena: Escena):
     r = await _subir(escena.suya, None)
     assert r.status_code == 401

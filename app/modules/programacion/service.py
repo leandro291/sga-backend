@@ -86,8 +86,10 @@ async def subir_material(
         semana, titulo = None, "Sílabo"
     else:
         titulo = (titulo or "").strip()
-        if semana is None or not titulo:
-            raise ArchivoInvalido("Indica la semana y el título del archivo.")
+        if not titulo:
+            raise ArchivoInvalido("Escribe un título.")
+        if semana is None:
+            raise ArchivoInvalido("Elige una semana.")
     formato = _validar_archivo(tipo, nombre, archivo)
 
     # Los duplicados se ven antes de subir: así casi nunca hay que borrar en Cloudinary.
