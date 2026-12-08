@@ -1,5 +1,6 @@
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient, Response
@@ -54,6 +55,18 @@ async def test_yo_token_invalido_responde_401(monkeypatch: pytest.MonkeyPatch):
     r = await _get_yo(token="no-es-un-jwt")
     assert r.status_code == 401
     assert r.headers["WWW-Authenticate"] == "Bearer"
+
+
+async def test_yo_token_de_maquina_responde_401_sin_red(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async def sin_red(*_: Any, **__: Any) -> Response:
+        raise AssertionError("no debe haber llamadas a Clerk")
+
+    monkeypatch.setattr(settings, "clerk_jwt_key", "clave-falsa")
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", sin_red)
+    r = await _get_yo(token="ak_x")
+    assert r.status_code == 401
 
 
 async def test_yo_sin_external_id_responde_403():
