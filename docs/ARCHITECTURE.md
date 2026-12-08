@@ -18,9 +18,9 @@ sga-backend/
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`
+│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, subir material
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
-│   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), errores (*)
+│   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), Cloudinary (`archivos.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
 │   │   └── constancias/     # `pdf.py` (`qr_svg`, `generar_pdf`), `service.py` y `templates/` (`base.html`)
 │   └── seed/                # datos ficticios: `python -m app.seed`; cuentas de demo en Clerk: `python -m app.seed.clerk`
@@ -166,33 +166,56 @@ WeasyPrint 70.0, Jinja2 3.1.6 y Segno 1.6.6 (tarjeta 0.11). La constancia (3.3) 
 La fuente del PDF es la sans-serif del sistema (DejaVu en Docker): Atkinson Hyperlegible Next se decide en la 3.3. En
 la máquina del developer y en el CI la fuente puede ser otra, así que el PDF puede verse distinto que en Docker.
 
-## 8. Qué existe hoy y qué viene
+## 8. Archivos (Cloudinary)
+
+SDK `cloudinary` 1.47.0 (tarjeta 0.13). La BD guarda solo los metadatos en `material` ([MODELO-DATOS.md](MODELO-DATOS.md) §8);
+el primer uso es `POST /api/v1/secciones/{seccion_id}/material` (sílabo o archivo de una semana).
+
+| # | Decisión | Motivo |
+|---|---|---|
+| 1 | **Privados**: se suben con `type="authenticated"`; la URL la firma el backend con `cloudinary_url(public_id, resource_type="raw", type="authenticated", sign_url=True, secure=True)` y no vence. Solo se entrega a quien tiene permiso | con `type=upload` cualquiera con el enlace ve el archivo; el tipo se elige al subir (cambiarlo obliga a resubir). La firma necesita el `api_secret`: solo en el servidor. `private_download_url` vence, pero no usa la CDN |
+| 2 | **El archivo pasa por el backend**: `multipart/form-data` → validar → SDK → fila | una sola petición y la validación queda en el backend; la subida directa del navegador obligaría a verificar después |
+| 3 | Todo como `resource_type="raw"` y `public_id = material/<token_hex(8)>.<ext>` | son documentos, sin transformaciones; en `raw` la extensión va en el `public_id` y el archivo baja con ella |
+| 4 | **Formatos**: archivo = PDF, PPTX, DOCX, XLSX o ZIP; sílabo = solo PDF. Se revisan la extensión y la firma (`%PDF-` o `PK\x03\x04`, porque los de Office son ZIP). Tope 50 MB (igual que el CHECK) y no vacío | la extensión sola se falsifica; los textos de error son los del lienzo |
+| 5 | `formato` = la extensión validada, en minúsculas | Cloudinary no devuelve `format` en `raw` |
+| 6 | El SDK es síncrono: cada llamada de red va con `asyncio.to_thread` | no bloquear el bucle async (como WeasyPrint, sección 7) |
+| 7 | `CLOUDINARY_URL` (`cloudinary://<api_key>:<api_secret>@<cloud_name>`) es campo opcional de `Settings`; `core/archivos.py` la parte con `urllib.parse` y llama a `cloudinary.config(...)` en cada uso. Sin ella, `500` | el SDK solo lee la variable del entorno, no del `.env`; configurar en cada uso deja que las pruebas la cambien |
+| 8 | `core/archivos.py`: `subir(archivo, public_id)`, `borrar(public_id)` y `url_firmada(public_id)`; los errores son `cloudinary.exceptions.Error` | cliente de un servicio externo, como `core/clerk.py`; las reglas quedan en `programacion/service.py` |
+| 9 | **Orden sin huérfanos**: validar → buscar duplicados en la BD → subir → `INSERT` + auditoría → `commit`. Si Cloudinary falla: `502` y nada en la BD. Si la BD falla después de subir: `borrar()` y se relanza (`409` si es un duplicado que entró a la vez, `500` si no) | los duplicados se ven antes de subir, así casi nunca hay que borrar. Si también falla el borrado, queda un huérfano en Cloudinary y su `public_id` va al log |
+
+El permiso del endpoint: `requiere_rol("docente")` y la sección debe ser suya; si no existe o es ajena, `403` sin
+decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `cloudinary.uploader.upload` y `destroy` con
+`monkeypatch` y fija un `CLOUDINARY_URL` de prueba.
+
+## 9. Qué existe hoy y qué viene
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
-(`GET /api/v1/salud`, `GET /api/v1/yo` y el público `GET /api/v1/verificar/{codigo}`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
+(`GET /api/v1/salud`, `GET /api/v1/yo`, el público `GET /api/v1/verificar/{codigo}` y el primer endpoint de escritura,
+`POST /api/v1/secciones/{seccion_id}/material`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
-`clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente` y
-`verificar_url_base`),
+`clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente`,
+`verificar_url_base` y `cloudinary_url`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`), `app/core/excel.py` (`generar_xlsx`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
-`relationship()`), más `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`) y `schemas.py`
-(`Yo`); `matricula/service.py` (`es_estudiante` y `estudiante_de`); `auditoria/service.py` (`registrar`);
+`relationship()`), más `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`, `usuario_id_de`) y `schemas.py`
+(`Yo`); `matricula/service.py` (`es_estudiante` y `estudiante_de`); `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`), `schemas.py`
+(`MaterialSubido`) y `exceptions.py`;
 `constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/base.html`, `constancias/service.py`
 (`emitir_documento`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
 `personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
 `_test`, migración, la sesión `sesion_demo` y `matricula_2026b_alejandra`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
-`tests/api/test_verificar.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
+`tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
 `tests/modules/constancias/test_service.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `Dockerfile` y `.dockerignore`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
 DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
-`sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `openpyxl` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
+`sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `openpyxl`, `cloudinary` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
 **Viene:** el inicio de sesión en el front (0.7), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
 `relationship()`) con su primer endpoint, la constancia de matrícula con su descarga (3.3), el reconocimiento (9.3) y
 la descarga en Excel del horario (4.2) y de las notas (6.2). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
-## 9. Pendiente
+## 10. Pendiente
 
 - Qué módulos pasan a pyright `strict`.
 - Cupos concurrentes en la matrícula: evitar que dos estudiantes tomen el último cupo (transacciones o restricciones en la BD).

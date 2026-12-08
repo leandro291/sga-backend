@@ -41,6 +41,7 @@ Se añaden cuando la primera feature las necesite (YAGNI). Lista decidida:
 | `weasyprint` + `jinja2` | PDF de constancias desde HTML |
 | `segno` | código QR en SVG para las constancias |
 | `openpyxl` | exportar horario y notas a Excel |
+| `cloudinary` | subir el sílabo y el material, y firmar su URL de descarga |
 | dev: `pytest`, `httpx` | pruebas contra la app (con `AsyncClient`) |
 | dev: `ruff`, `pyright`, `import-linter` | lint y formato, tipos, límites entre módulos |
 
@@ -51,6 +52,7 @@ uv add pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic
 uv add clerk-backend-api   # 7.2.0: verificación local del token y API de usuarios
 uv add weasyprint jinja2 segno   # 70.0, 3.1.6 y 1.6.6: PDF y QR (necesitan Pango, §1)
 uv add openpyxl   # 3.1.5: Excel de horario y notas
+uv add cloudinary   # 1.47.0: sílabo y material (síncrono: va con asyncio.to_thread)
 uv add --dev pytest httpx ruff pyright import-linter
 ```
 
@@ -147,6 +149,7 @@ CLERK_AUTHORIZED_PARTIES=http://localhost:5173
 DEMO_CORREO_ESTUDIANTE=
 DEMO_CORREO_DOCENTE=
 VERIFICAR_URL_BASE=http://localhost:5173/verificar
+CLOUDINARY_URL=
 ```
 
 `VERIFICAR_URL_BASE` es la página pública del front que verifica un documento: el QR del PDF lleva a
@@ -161,6 +164,11 @@ nuestra BD; si falta, `403`. `CLERK_SECRET_KEY` solo la usa el comando de las cu
 Todas son opcionales: la app y pytest arrancan sin ellas (sin `CLERK_JWT_KEY`, una petición con token responde `500`).
 Toda línea del `.env` debe ser un campo de `Settings`: una variable desconocida impide arrancar. Detalle en
 [ARCHITECTURE.md](ARCHITECTURE.md) §6.
+
+**Cloudinary**: `CLOUDINARY_URL` (`cloudinary://<api_key>:<api_secret>@<cloud_name>`) se copia de Console › Settings ›
+API Keys, solo en el `.env` (lleva el `api_secret`). En Console › Settings › Security hay que activar «Allow delivery
+of PDF and ZIP files»: sin eso, en el plan gratuito la subida funciona pero la descarga de PDF y ZIP falla. Opcional:
+la app y pytest arrancan sin ella (subir material responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
 

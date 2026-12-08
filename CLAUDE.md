@@ -16,18 +16,19 @@ uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run 
 ```
 
 ## Arquitectura y no obvio
-- `main | seed` → `api` → `modules` → `core` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`; hoy `models`, más `service` en `identidad`, `matricula`, `auditoria` y `constancias`, que además tiene `pdf.py` y `templates/`): `docs/ARCHITECTURE.md`.
+- `main | seed` → `api` → `modules` → `core` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`; hoy `models`, más `service` en `identidad`, `matricula`, `auditoria`, `programacion` (con `schemas` y `exceptions`) y `constancias`, que además tiene `pdf.py` y `templates/`): `docs/ARCHITECTURE.md`.
 - import-linter: capas y módulos activos; `app.main` y `app.seed` no se importan entre sí (`docs/ARCHITECTURE.md` §4). Las FK en texto no las ve: van solo al mismo módulo o a uno de abajo.
 - `GET /api/v1/salud` responde 200 o 503 con el mismo cuerpo.
 - Auth: `requiere_rol(...)` (`app/api/deps.py`) en cada endpoint, salvo `GET /api/v1/verificar/{codigo}`, el único de negocio sin Clerk (público para el QR); el token se verifica sin red con `CLERK_JWT_KEY`. En pruebas, `app.dependency_overrides[claims_del_token]` y la fixture `sesion_demo` (`docs/ARCHITECTURE.md` §6).
 - `pytest` usa `sga_test` (la base de `DATABASE_URL` con `_test`), la migra sola y se niega a correr si el engine no apunta a una base `_test`; si el 5432 está ocupado, cambia el puerto publicado y la URL en `.env`.
+- Cloudinary (`app/core/archivos.py`): el SDK es síncrono, cada llamada va con `asyncio.to_thread`; archivos privados (`raw`, `authenticated`) con URL firmada. En pruebas no hay red: `monkeypatch` sobre `cloudinary.uploader.upload` y `destroy` y un `settings.cloudinary_url` de prueba (`tests/api/test_material.py`).
 - «Hoy» se lee solo con `hoy()` (`app/core/fecha.py`): `FECHA_DEMO` o la fecha de Lima. El seed exige que caiga en 2026B; pytest la fija en 2026-12-03.
 - Ruff excluye los `*.md`. `.env` está ignorado; solo se versiona `.env.example`.
 
 ## Documentos
 
 - `docs/SETUP.md`: instalar y configurar por primera vez.
-- `docs/ARCHITECTURE.md`: antes de crear o tocar módulos, capas, import-linter, Clerk, PDF y QR.
+- `docs/ARCHITECTURE.md`: antes de crear o tocar módulos, capas, import-linter, Clerk, PDF y QR, y Cloudinary.
 - `docs/SYSTEM-DESIGN.md`: requisitos (RF-xx), reglas de negocio, entidades y flujos.
 - `changelog/`: una entrada por PR; copia el formato de las entradas existentes en `changelog/`.
 - Reglas comunes de ambos repos: `CLAUDE.md` de la carpeta contenedora `Proyecto-SGA/` (solo local; Claude Code lo carga solo).
