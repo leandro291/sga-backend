@@ -138,7 +138,7 @@ class Material(Base):
             "cloudinary_resource_type IN ('image', 'video', 'raw')",
             name="cloudinary_resource_type",
         ),
-        CheckConstraint("bytes <= 52428800", name="bytes_max_50_mb"),
+        CheckConstraint("bytes <= 10485760", name="bytes_max_10_mb"),
         CheckConstraint("semana BETWEEN 1 AND 16", name="semana_rango"),
         CheckConstraint(
             "(semana IS NULL) = (tipo = 'silabo')", name="semana_salvo_silabo"
