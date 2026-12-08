@@ -429,6 +429,11 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - El horario es una fila por bloque en `horario`, no el texto «(T) Lun 08:00–11:20 · (P) …».
 - Los prerrequisitos van en el puente `prerrequisito`, no en una celda «ISEE401,ISEE407».
 - `auditoria.cambios` es `jsonb`, pero se lee siempre entero, como un solo valor: no se consulta por dentro.
+  Formato: `{campo: {"antes": valor, "despues": valor}}`, solo con los campos que cambian (al crear, `antes` es
+  `null`; al borrar, `despues` es `null`). Los valores son de JSON: quien llama pasa `Decimal` como texto (`"14.50"`)
+  y las fechas en ISO 8601. `ocurrido_en` lo pone la BD con `now()` (la hora real, no `FECHA_DEMO`); `usuario_id` es
+  `usuario.id`, o nulo si actúa el sistema; `tabla`, el nombre de la tabla (`Matricula.__tablename__`); `accion`, un
+  verbo en infinitivo y minúsculas (`crear`, `actualizar`, `eliminar`, `completar`), sin lista cerrada.
 
 **2FN: en las PK compuestas, cada columna depende de la clave entera.**
 - `asistencia (horario_id, semana, detalle_id)` no guarda la fecha: dependería solo de `(horario_id, semana)`.

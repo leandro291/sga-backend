@@ -63,6 +63,8 @@ SQLAlchemy), `schemas.py` (modelos de Pydantic de la API, separados de las tabla
   `async_sessionmaker(..., expire_on_commit=False)` y relaciones con `selectinload`: en async no hay carga perezosa.
 - «Hoy» se lee solo con `hoy()` (`app/core/fecha.py`): devuelve `FECHA_DEMO` si está fijada o, si no, la fecha
   de Lima. Nunca con `date.today()` ni `datetime.now()`, para que el seed y la API vean el mismo día.
+- Toda acción sensible llama a `auditoria.service.registrar` con la misma sesión, antes del commit: el cambio y
+  su entrada se guardan juntos o ninguno. Formato de `cambios` en [MODELO-DATOS.md](MODELO-DATOS.md) §5.
 
 ## 4. import-linter
 
@@ -159,12 +161,14 @@ El reconocimiento de mérito usa WeasyPrint igual que la constancia, pero sin QR
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante` y `demo_correo_docente`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA` y `hoy()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
-`relationship()`), más `identidad/service.py` y `schemas.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario` y `Yo`)
-y `matricula/service.py` (`es_estudiante`); `migrations/` con la migración inicial de las 31 tablas vigentes de
+`relationship()`), más `identidad/service.py` y `schemas.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario` y `Yo`),
+`matricula/service.py` (`es_estudiante`) y `auditoria/service.py` (`registrar`); `migrations/` con la migración inicial
+de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
 `personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
 `_test`, migración y la sesión `sesion_demo`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
-`tests/modules/identidad/test_service.py`, `tests/core/test_fecha.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
+`tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`, `tests/core/test_fecha.py`,
+`tests/seed/test_seed.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `.github/workflows/ci.yml` (en cada PR: ruff, pyright,
 lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
