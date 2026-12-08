@@ -12,3 +12,8 @@ def hoy() -> date:
     Todo servicio o pantalla lee «hoy» solo con esta función.
     """
     return settings.fecha_demo or datetime.now(LIMA).date()
+
+
+def ahora() -> datetime:
+    """El día de `hoy()` con la hora de Lima (con `FECHA_DEMO`, el de la demo)."""
+    return datetime.combine(hoy(), datetime.now(LIMA).time(), LIMA)

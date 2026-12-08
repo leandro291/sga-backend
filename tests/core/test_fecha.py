@@ -3,7 +3,7 @@ from datetime import date, datetime
 import pytest
 
 from app.core.config import Settings, settings
-from app.core.fecha import LIMA, hoy
+from app.core.fecha import LIMA, ahora, hoy
 
 
 def test_fecha_demo_vacia_cuenta_como_ausente(monkeypatch: pytest.MonkeyPatch):
@@ -17,3 +17,9 @@ def test_hoy_usa_la_fecha_demo_y_si_falta_la_de_lima(monkeypatch: pytest.MonkeyP
     assert hoy() == date(2026, 12, 3)  # la fija el conftest
     monkeypatch.setattr(settings, "fecha_demo", None)
     assert hoy() == datetime.now(LIMA).date()
+
+
+def test_ahora_cae_en_hoy_y_tiene_zona():
+    momento = ahora()
+    assert momento.date() == hoy() == date(2026, 12, 3)
+    assert momento.utcoffset() == LIMA.utcoffset(None)
