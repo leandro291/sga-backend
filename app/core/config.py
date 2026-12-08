@@ -11,6 +11,14 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     # Día que la demo toma como «hoy»; vacío = la fecha real (usa `app.core.fecha.hoy`).
     fecha_demo: date | None = None
+    # Clerk: la Secret key solo la usa `app.seed.clerk`; la PEM verifica el token sin red.
+    clerk_secret_key: str | None = None
+    clerk_jwt_key: str | None = None
+    # Valores aceptados del claim `azp`, separados por coma.
+    clerk_authorized_parties: str = "http://localhost:5173"
+    # Correos de las cuentas de demo (`app.seed.clerk`); deben terminar en @unac.edu.pe.
+    demo_correo_estudiante: str | None = None
+    demo_correo_docente: str | None = None
 
 
 settings = Settings()  # pyright: ignore[reportCallIssue]  # database_url llega del entorno
