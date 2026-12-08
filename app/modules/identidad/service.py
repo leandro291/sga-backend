@@ -43,6 +43,15 @@ async def nombre_completo(session: AsyncSession, persona_id: int) -> str:
     return f"{persona.nombres} {persona.apellido_paterno} {persona.apellido_materno}"
 
 
+async def usuario_id_de(session: AsyncSession, persona_id: int) -> int:
+    """El `usuario.id` de la persona (para la auditoría); la cuenta debe existir."""
+    return (
+        await session.execute(
+            select(Usuario.id).where(Usuario.persona_id == persona_id)
+        )
+    ).scalar_one()
+
+
 async def es_docente(session: AsyncSession, persona_id: int) -> bool:
     return await session.get(Docente, persona_id) is not None
 
