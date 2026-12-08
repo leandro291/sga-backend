@@ -37,7 +37,7 @@ def _no_autenticado() -> HTTPException:
     )
 
 
-def _prohibido() -> HTTPException:
+def prohibido() -> HTTPException:
     return HTTPException(
         status.HTTP_403_FORBIDDEN, "No tienes permiso para entrar aquí."
     )
@@ -66,10 +66,10 @@ async def usuario_actual(
         and len(external_id) <= 18  # cabe en BIGINT
         and isinstance(sub, str)
     ):
-        raise _prohibido()
+        raise prohibido()
     yo = await identidad.buscar_usuario(session, int(external_id), sub)
     if yo is None:
-        raise _prohibido()
+        raise prohibido()
     yo.roles = [
         r
         for r in yo.roles
@@ -86,7 +86,7 @@ def requiere_rol(*roles: str) -> Callable[[Yo], Awaitable[Yo]]:
 
     async def dependencia(usuario: UsuarioActual) -> Yo:
         if not set(roles) & set(usuario.roles):
-            raise _prohibido()
+            raise prohibido()
         return usuario
 
     return dependencia
