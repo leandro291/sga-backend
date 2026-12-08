@@ -149,7 +149,10 @@ CLERK_AUTHORIZED_PARTIES=http://localhost:5173
 DEMO_CORREO_ESTUDIANTE=
 DEMO_CORREO_DOCENTE=
 VERIFICAR_URL_BASE=http://localhost:5173/verificar
-CLOUDINARY_URL=
+# Cloudinary: Console › Settings › API Keys
+CLOUDINARY_CLOUD_NAME=
+CLOUDINARY_API_KEY=
+CLOUDINARY_API_SECRET=
 ```
 
 `VERIFICAR_URL_BASE` es la página pública del front que verifica un documento: el QR del PDF lleva a
@@ -165,10 +168,10 @@ Todas son opcionales: la app y pytest arrancan sin ellas (sin `CLERK_JWT_KEY`, u
 Toda línea del `.env` debe ser un campo de `Settings`: una variable desconocida impide arrancar. Detalle en
 [ARCHITECTURE.md](ARCHITECTURE.md) §6.
 
-**Cloudinary**: `CLOUDINARY_URL` (`cloudinary://<api_key>:<api_secret>@<cloud_name>`) se copia de Console › Settings ›
-API Keys, solo en el `.env` (lleva el `api_secret`). En Console › Settings › Security hay que activar «Allow delivery
+**Cloudinary**: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` se copian de Console ›
+Settings › API Keys, solo en el `.env` (`CLOUDINARY_API_SECRET` es secreto). En Console › Settings › Security hay que activar «Allow delivery
 of PDF and ZIP files»: sin eso, en el plan gratuito la subida funciona pero la descarga de PDF y ZIP falla. Opcional:
-la app y pytest arrancan sin ella (subir material responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
+la app y pytest arrancan sin ellas (subir material responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
 

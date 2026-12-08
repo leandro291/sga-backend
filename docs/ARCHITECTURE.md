@@ -179,13 +179,13 @@ el primer uso es `POST /api/v1/secciones/{seccion_id}/material` (sílabo o archi
 | 4 | **Formatos**: archivo = PDF, PPTX, DOCX, XLSX o ZIP; sílabo = solo PDF. Se revisan la extensión y la firma (`%PDF-` o `PK\x03\x04`, porque los de Office son ZIP). Tope 50 MB (igual que el CHECK) y no vacío | la extensión sola se falsifica; los textos de error son los del lienzo |
 | 5 | `formato` = la extensión validada, en minúsculas | Cloudinary no devuelve `format` en `raw` |
 | 6 | El SDK es síncrono: cada llamada de red va con `asyncio.to_thread` | no bloquear el bucle async (como WeasyPrint, sección 7) |
-| 7 | `CLOUDINARY_URL` (`cloudinary://<api_key>:<api_secret>@<cloud_name>`) es campo opcional de `Settings`; `core/archivos.py` la parte con `urllib.parse` y llama a `cloudinary.config(...)` en cada uso. Sin ella, `500` | el SDK solo lee la variable del entorno, no del `.env`; configurar en cada uso deja que las pruebas la cambien |
+| 7 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` son campos opcionales de `Settings`; `core/archivos.py` llama a `cloudinary.config(...)` con ellas en cada uso. Sin alguna, `500` | el SDK solo lee las variables del entorno, no del `.env`; configurar en cada uso deja que las pruebas las cambien |
 | 8 | `core/archivos.py`: `subir(archivo, public_id)`, `borrar(public_id)` y `url_firmada(public_id)`; los errores son `cloudinary.exceptions.Error` | cliente de un servicio externo, como `core/clerk.py`; las reglas quedan en `programacion/service.py` |
 | 9 | **Orden sin huérfanos**: validar → buscar duplicados en la BD → subir → `INSERT` + auditoría → `commit`. Si Cloudinary falla: `502` y nada en la BD. Si la BD falla después de subir: `borrar()` y se relanza (`409` si es un duplicado que entró a la vez, `500` si no) | los duplicados se ven antes de subir, así casi nunca hay que borrar. Si también falla el borrado, queda un huérfano en Cloudinary y su `public_id` va al log |
 
 El permiso del endpoint: `requiere_rol("docente")` y la sección debe ser suya; si no existe o es ajena, `403` sin
 decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `cloudinary.uploader.upload` y `destroy` con
-`monkeypatch` y fija un `CLOUDINARY_URL` de prueba.
+`monkeypatch` y fija las tres variables de prueba.
 
 ## 9. Qué existe hoy y qué viene
 
@@ -194,7 +194,7 @@ decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `clou
 `POST /api/v1/secciones/{seccion_id}/material`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente`,
-`verificar_url_base` y `cloudinary_url`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
+`verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`), `app/core/excel.py` (`generar_xlsx`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
 `relationship()`), más `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`, `usuario_id_de`) y `schemas.py`

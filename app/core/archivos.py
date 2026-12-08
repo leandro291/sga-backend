@@ -6,7 +6,6 @@ El SDK es síncrono: cada llamada de red va en otro hilo. Lanza
 
 import asyncio
 from typing import IO, Any
-from urllib.parse import urlsplit
 
 import cloudinary
 import cloudinary.uploader
@@ -18,17 +17,17 @@ _PRIVADO = {"resource_type": "raw", "type": "authenticated"}
 
 
 def _configurar() -> None:
-    """Lee `CLOUDINARY_URL` en cada uso: así las pruebas pueden cambiarla."""
-    url = urlsplit(settings.cloudinary_url or "")
-    if not (url.scheme == "cloudinary" and url.username and url.password):
+    """Lee las tres `CLOUDINARY_*` en cada uso: así las pruebas pueden cambiarlas."""
+    cloud_name = settings.cloudinary_cloud_name
+    api_key = settings.cloudinary_api_key
+    api_secret = settings.cloudinary_api_secret
+    if not (cloud_name and api_key and api_secret):
         raise RuntimeError(
-            "Falta CLOUDINARY_URL en el .env: cópiala de Console › Settings › API Keys."
+            "Faltan CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY o CLOUDINARY_API_SECRET"
+            " en el .env: cópialas de Console › Settings › API Keys."
         )
     cloudinary.config(
-        cloud_name=url.hostname,
-        api_key=url.username,
-        api_secret=url.password,
-        secure=True,
+        cloud_name=cloud_name, api_key=api_key, api_secret=api_secret, secure=True
     )
 
 
