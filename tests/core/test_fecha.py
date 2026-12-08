@@ -23,3 +23,4 @@ def test_ahora_cae_en_hoy_y_tiene_zona():
     momento = ahora()
     assert momento.date() == hoy() == date(2026, 12, 3)
     assert momento.utcoffset() == LIMA.utcoffset(None)
+    assert momento.microsecond == 0

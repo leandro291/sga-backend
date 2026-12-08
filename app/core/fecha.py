@@ -15,5 +15,6 @@ def hoy() -> date:
 
 
 def ahora() -> datetime:
-    """El día de `hoy()` con la hora de Lima (con `FECHA_DEMO`, el de la demo)."""
-    return datetime.combine(hoy(), datetime.now(LIMA).time(), LIMA)
+    """El día de `hoy()` con la hora de Lima al segundo (respeta `FECHA_DEMO`)."""
+    hora = datetime.now(LIMA).time().replace(microsecond=0)
+    return datetime.combine(hoy(), hora, LIMA)
