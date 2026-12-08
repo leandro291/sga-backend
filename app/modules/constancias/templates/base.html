@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>{% block titulo %}Documento del SGA{% endblock %}</title>
+  <style>
+    @page { size: A4; margin: 2.5cm 2cm; }
+    body { font-family: sans-serif; font-size: 11pt; line-height: 1.5; color: #1a1a1a; }
+    .qr { margin-top: 2cm; text-align: right; }
+    .qr p { margin: 0; font-size: 9pt; }
+  </style>
+</head>
+<body>
+  <header><strong>Sistema de Gestión Académica</strong></header>
+  <main>{% block contenido %}{% endblock %}</main>
+  {% if qr %}
+  <div class="qr">
+    {{ qr|safe }}
+    <p>Escanee el código para comprobar que este documento es auténtico; no pide contraseña.</p>
+  </div>
+  {% endif %}
+</body>
+</html>

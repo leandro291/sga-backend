@@ -61,3 +61,17 @@ async def sesion_demo() -> AsyncIterator[AsyncSession]:
         await session.commit()
         yield session
     await engine.dispose()  # el siguiente test corre en otro bucle de eventos
+
+
+@pytest.fixture
+async def matricula_2026b_alejandra(sesion_demo: AsyncSession) -> int:
+    """El `id` de la matrícula 2026B (completada) de Alejandra, en el seed."""
+    from app.modules.matricula.models import Matricula
+    from app.seed import datos
+
+    numero = datos.NUMEROS_ALEJANDRA["2026B"]
+    return (
+        await sesion_demo.execute(
+            select(Matricula.id).where(Matricula.numero == numero)
+        )
+    ).scalar_one()

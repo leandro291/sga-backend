@@ -14,13 +14,15 @@ sga-backend/
 ├── alembic.ini
 ├── migrations/              # plantilla async de Alembic; aquí se registran todos los modelos
 ├── docker-compose.yml       # PostgreSQL local
+├── Dockerfile               # imagen de la API con las librerías del sistema de WeasyPrint (sección 7)
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1
+│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
-│   ├── core/                # configuración, base de datos, fecha (`hoy()`), Clerk (`clerk.py`), errores (*)
+│   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
+│   │   └── constancias/     # `pdf.py` (`qr_svg`, `generar_pdf`), `service.py` y `templates/` (`base.html`)
 │   └── seed/                # datos ficticios: `python -m app.seed`; cuentas de demo en Clerk: `python -m app.seed.clerk`
 └── tests/                   # replica la estructura de modules/; `conftest.py` fija la base `_test`
 ```
@@ -147,35 +149,48 @@ El backend solo verifica el token; no emite tokens ni guarda contraseñas.
 
 ## 7. PDF y QR
 
-WeasyPrint con plantillas Jinja2 en `modules/constancias/templates/`. El QR lo genera Segno como SVG
-(`svg_inline`), se incrusta en el HTML y apunta a `/verificar/{código}`. `HTML(string=...).write_pdf()` es
-bloqueante: se ejecuta fuera del bucle async. La imagen Docker necesita las librerías del sistema de WeasyPrint (Pango y otras).
+WeasyPrint 70.0, Jinja2 3.1.6 y Segno 1.6.6 (tarjeta 0.11). La constancia (3.3) y el reconocimiento (9.3) usan
+`constancias/pdf.py`; solo la constancia registra un `documento` con `constancias/service.py`.
 
-El reconocimiento de mérito usa WeasyPrint igual que la constancia, pero sin QR.
+| Decisión | Motivo |
+|---|---|
+| Plantillas Jinja2 en `constancias/templates/` con `PackageLoader("app.modules.constancias")` y `select_autoescape()` | autoescape: un nombre con `<` no rompe el HTML. `base.html` (A4, márgenes, sans-serif del sistema, bloque `contenido` y el QR si se pasa) es la que extienden la 3.3 y la 9.3 |
+| QR con `segno.make_qr(url).svg_inline(scale=4)`, incrustado con `\|safe` | SVG nítido al imprimir y sin archivos temporales; `make_qr` nunca genera un Micro QR, que no todos los celulares leen |
+| URL del QR: `{VERIFICAR_URL_BASE}/{código}` (por defecto `http://localhost:5173/verificar`) | la página pública vive en el front y consulta `GET /api/v1/verificar/{código}`; al desplegar solo cambia la variable |
+| `generar_pdf(plantilla, **datos)` corre `HTML(string=html).write_pdf()` con `asyncio.to_thread` | WeasyPrint bloquea; sin destino, `write_pdf()` devuelve los bytes |
+| Código: `secrets.token_hex(8)` (16 hexadecimales, 64 bits al azar); unicidad por el `UNIQUE` de `documento` | imposible de adivinar por prueba y error; un choque (1 en 2⁶⁴) da `IntegrityError` (500) y basta con volver a pedirlo |
+| `emitir_documento` es idempotente: `INSERT … ON CONFLICT (matricula_id) DO NOTHING` y luego lee el código; no hace `commit` | cada descarga reutiliza el código y dos pedidos a la vez no fallan; el commit lo hace quien llama. `emitido_en` sale de `ahora()` |
+| `GET /api/v1/verificar/{código}` en `api/router.py`, **sin Clerk**: solo `titular` y `emitido_en` (hora de Lima); `404` si no existe o está mal escrito | quien escanea no tiene sesión; ningún otro dato personal. `constancias` pide el estudiante a `matricula.service.estudiante_de` y el nombre a `identidad.service.nombre_completo` |
+| `Dockerfile` de una etapa sobre `ghcr.io/astral-sh/uv:python3.13-trixie-slim` con `libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core`, `uv sync --locked --no-dev` y `fastapi run` | WeasyPrint necesita Pango y HarfBuzz; la imagen slim no trae fuentes. `.dockerignore` deja fuera `.env`, `.venv` y `tests`. Unos 594 MB en disco (139 MB comprimida). El CI no la construye: se construye a mano hasta que haya despliegue |
+
+La fuente del PDF es la sans-serif del sistema (DejaVu en Docker): Atkinson Hyperlegible Next se decide en la 3.3. En
+la máquina del developer y en el CI la fuente puede ser otra, así que el PDF puede verse distinto que en Docker.
 
 ## 8. Qué existe hoy y qué viene
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
-(`GET /api/v1/salud` y `GET /api/v1/yo`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
+(`GET /api/v1/salud`, `GET /api/v1/yo` y el público `GET /api/v1/verificar/{codigo}`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
-`clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante` y `demo_correo_docente`),
-`app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA` y `hoy()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
+`clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente` y
+`verificar_url_base`),
+`app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
-`relationship()`), más `identidad/service.py` y `schemas.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario` y `Yo`),
-`matricula/service.py` (`es_estudiante`) y `auditoria/service.py` (`registrar`); `migrations/` con la migración inicial
-de las 31 tablas vigentes de
+`relationship()`), más `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`) y `schemas.py`
+(`Yo`); `matricula/service.py` (`es_estudiante` y `estudiante_de`); `auditoria/service.py` (`registrar`);
+`constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/base.html`, `constancias/service.py`
+(`emitir_documento`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
 `personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
-`_test`, migración y la sesión `sesion_demo`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
-`tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`, `tests/core/test_fecha.py`,
-`tests/seed/test_seed.py` y `tests/test_migracion.py`;
-`docker-compose.yml`; `.github/workflows/ci.yml` (en cada PR: ruff, pyright,
-lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
-`sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
+`_test`, migración, la sesión `sesion_demo` y `matricula_2026b_alejandra`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
+`tests/api/test_verificar.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
+`tests/modules/constancias/test_service.py`, `tests/core/test_fecha.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
+`docker-compose.yml`; `Dockerfile` y `.dockerignore`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
+DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
+`sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `weasyprint`, `jinja2`, `segno` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
 **Viene:** el inicio de sesión en el front (0.7), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
-`relationship()`) con su primer endpoint, la imagen Docker y las dependencias que aún no se instalan
-(`weasyprint`, `jinja2`, `segno`, `xlsxwriter`). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
+`relationship()`) con su primer endpoint, la constancia de matrícula con su descarga (3.3), el reconocimiento (9.3) y
+`xlsxwriter`, que aún no se instala. El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 9. Pendiente
 

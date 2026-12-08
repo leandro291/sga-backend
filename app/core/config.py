@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Correos de las cuentas de demo (`app.seed.clerk`); deben terminar en @unac.edu.pe.
     demo_correo_estudiante: str | None = None
     demo_correo_docente: str | None = None
+    # Página del front que verifica un documento; el QR lleva a `{esta}/{código}`.
+    verificar_url_base: str = "http://localhost:5173/verificar"
 
 
 settings = Settings()  # pyright: ignore[reportCallIssue]  # database_url llega del entorno
