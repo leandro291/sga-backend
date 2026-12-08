@@ -1,7 +1,7 @@
 # docs: explica el formato de CLOUDINARY_URL en .env.example
 
 - **Fecha:** 2026-12-08
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/15
 - **Spec:** build normal
 
 ## Qué cambió
