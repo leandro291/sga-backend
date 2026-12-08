@@ -1,7 +1,7 @@
 # feat: verifica la sesión de Clerk y exige rol en el backend
 
 - **Fecha:** 2026-12-07
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/10
 - **Spec:** 2026-12-07-clerk-backend.md (tarjeta 0.6)
 
 ## Qué cambió
