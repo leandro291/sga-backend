@@ -40,7 +40,7 @@ Se añaden cuando la primera feature las necesite (YAGNI). Lista decidida:
 | `clerk-backend-api` | verificar el token de sesión de Clerk |
 | `weasyprint` + `jinja2` | PDF de constancias desde HTML |
 | `segno` | código QR en SVG para las constancias |
-| `xlsxwriter` | exportar horario y notas a Excel |
+| `openpyxl` | exportar horario y notas a Excel |
 | dev: `pytest`, `httpx` | pruebas contra la app (con `AsyncClient`) |
 | dev: `ruff`, `pyright`, `import-linter` | lint y formato, tipos, límites entre módulos |
 
@@ -50,10 +50,11 @@ Instalado hoy:
 uv add pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic
 uv add clerk-backend-api   # 7.2.0: verificación local del token y API de usuarios
 uv add weasyprint jinja2 segno   # 70.0, 3.1.6 y 1.6.6: PDF y QR (necesitan Pango, §1)
+uv add openpyxl   # 3.1.5: Excel de horario y notas
 uv add --dev pytest httpx ruff pyright import-linter
 ```
 
-Cuando se necesite (aún no instalado): `uv add xlsxwriter` (Excel de horario y notas). El seed no usa Faker: solo `random` de la biblioteca estándar.
+El seed no usa Faker: solo `random` de la biblioteca estándar.
 
 ## 4. Arquitectura de carpetas
 
