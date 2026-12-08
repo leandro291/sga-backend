@@ -52,7 +52,9 @@ class CloudinaryFalso:
 @pytest.fixture
 def falso(monkeypatch: pytest.MonkeyPatch) -> CloudinaryFalso:
     falso = CloudinaryFalso()
-    monkeypatch.setattr(settings, "cloudinary_url", "cloudinary://123:secreto@demo")
+    monkeypatch.setattr(settings, "cloudinary_cloud_name", "demo")
+    monkeypatch.setattr(settings, "cloudinary_api_key", "123")
+    monkeypatch.setattr(settings, "cloudinary_api_secret", "secreto")
     monkeypatch.setattr(cloudinary.uploader, "upload", falso.upload)
     monkeypatch.setattr(cloudinary.uploader, "destroy", falso.destroy)
     return falso
