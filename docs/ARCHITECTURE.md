@@ -176,7 +176,7 @@ el primer uso es `POST /api/v1/secciones/{seccion_id}/material` (sílabo o archi
 | 1 | **Privados**: se suben con `type="authenticated"`; la URL la firma el backend con `cloudinary_url(public_id, resource_type="raw", type="authenticated", sign_url=True, secure=True)` y no vence. Solo se entrega a quien tiene permiso | con `type=upload` cualquiera con el enlace ve el archivo; el tipo se elige al subir (cambiarlo obliga a resubir). La firma necesita el `api_secret`: solo en el servidor. `private_download_url` vence, pero no usa la CDN |
 | 2 | **El archivo pasa por el backend**: `multipart/form-data` → validar → SDK → fila | una sola petición y la validación queda en el backend; la subida directa del navegador obligaría a verificar después |
 | 3 | Todo como `resource_type="raw"` y `public_id = material/<token_hex(8)>.<ext>` | son documentos, sin transformaciones; en `raw` la extensión va en el `public_id` y el archivo baja con ella |
-| 4 | **Formatos**: archivo = PDF, PPTX, DOCX, XLSX o ZIP; sílabo = solo PDF. Se revisan la extensión y la firma (`%PDF-` o `PK\x03\x04`, porque los de Office son ZIP). Tope 50 MB (igual que el CHECK) y no vacío | la extensión sola se falsifica; los textos de error son los del lienzo |
+| 4 | **Formatos**: archivo = PDF, PPTX, DOCX, XLSX o ZIP; sílabo = solo PDF. Se revisan la extensión y la firma (`%PDF-` o `PK\x03\x04`, porque los de Office son ZIP). Tope 10 MB (el de `raw` en el plan Free de Cloudinary; igual que el CHECK) y no vacío | la extensión sola se falsifica; los textos de error son los del lienzo con el tope en 10 MB (el lienzo de claude.ai, versión 1796616865-0dfb, dice 50) |
 | 5 | `formato` = la extensión validada, en minúsculas | Cloudinary no devuelve `format` en `raw` |
 | 6 | El SDK es síncrono: cada llamada de red va con `asyncio.to_thread` | no bloquear el bucle async (como WeasyPrint, sección 7) |
 | 7 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` son campos opcionales de `Settings`; `core/archivos.py` llama a `cloudinary.config(...)` con ellas en cada uso. Sin alguna, `500` | el SDK solo lee las variables del entorno, no del `.env`; configurar en cada uso deja que las pruebas las cambien |
@@ -202,7 +202,7 @@ decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `clou
 (`MaterialSubido`) y `exceptions.py`;
 `constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/base.html`, `constancias/service.py`
 (`emitir_documento`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
-[MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
+[MODELO-DATOS.md](MODELO-DATOS.md), la que baja el tope de `material.bytes` a 10 MB (`9083c8378926`) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
 `personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
 `_test`, migración, la sesión `sesion_demo` y `matricula_2026b_alejandra`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
 `tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,

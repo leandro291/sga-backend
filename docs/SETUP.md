@@ -169,8 +169,10 @@ Toda línea del `.env` debe ser un campo de `Settings`: una variable desconocida
 [ARCHITECTURE.md](ARCHITECTURE.md) §6.
 
 **Cloudinary**: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` se copian de Console ›
-Settings › API Keys, solo en el `.env` (`CLOUDINARY_API_SECRET` es secreto). En Console › Settings › Security hay que activar «Allow delivery
-of PDF and ZIP files»: sin eso, en el plan gratuito la subida funciona pero la descarga de PDF y ZIP falla. Opcional:
+Settings › API Keys, solo en el `.env` (`CLOUDINARY_API_SECRET` es secreto). En una cuenta nueva, en Console › Settings › Security hay que
+activar «Allow delivery of PDF and ZIP files»: sin eso, en el plan gratuito la subida funciona pero la descarga de PDF y
+ZIP falla (en la cuenta del proyecto ya está activado). El plan Free acepta archivos `raw` de hasta 10 MB: por eso el
+tope de material es 10 MB. Opcional:
 la app y pytest arrancan sin ellas (subir material responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
