@@ -173,8 +173,8 @@ la máquina del developer y en el CI la fuente puede ser otra, así que el PDF p
 `verificar_url_base`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
-`relationship()`), más `identidad/service.py` y `schemas.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario` y `Yo`)
-`identidad/service.py` también da `nombre_completo`; `matricula/service.py` (`es_estudiante` y `estudiante_de`);
+`relationship()`), más `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`) y `schemas.py`
+(`Yo`); `matricula/service.py` (`es_estudiante` y `estudiante_de`);
 `constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/base.html`, `constancias/service.py`
 (`emitir_documento`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
