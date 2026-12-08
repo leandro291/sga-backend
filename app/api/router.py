@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -9,6 +9,14 @@ from app.api.deps import SesionBD, requiere_rol
 from app.modules.constancias import service as constancias
 from app.modules.constancias.schemas import Verificacion
 from app.modules.identidad.schemas import Yo
+from app.modules.programacion import service as programacion
+from app.modules.programacion.exceptions import (
+    ArchivoInvalido,
+    MaterialDuplicado,
+    SinPermiso,
+    SubidaFallida,
+)
+from app.modules.programacion.schemas import MaterialSubido
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -47,3 +55,48 @@ async def verificar(codigo: str, session: SesionBD) -> Verificacion:
     if verificacion is None:
         raise HTTPException(404, "No existe un documento con ese código.")
     return verificacion
+
+
+@api_router.post(
+    "/secciones/{seccion_id}/material",
+    response_model=MaterialSubido,
+    status_code=201,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente, o la sección no existe o no es suya."},
+        409: {"description": "Ya hay un material con ese título o un sílabo."},
+        422: {"description": "Formato no permitido, vacío o de más de 50 MB."},
+        502: {"description": "No se pudo subir el archivo. Inténtalo de nuevo."},
+    },
+)
+async def subir_material(
+    seccion_id: int,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+    tipo: Annotated[Literal["silabo", "archivo"], Form()],
+    archivo: UploadFile,
+    semana: Annotated[int | None, Form(ge=1, le=16)] = None,
+    titulo: Annotated[str | None, Form(min_length=1, max_length=120)] = None,
+) -> MaterialSubido:
+    """El docente sube el sílabo (solo PDF) o un archivo de una semana de su sección."""
+    try:
+        return await programacion.subir_material(
+            session,
+            persona_id=docente.persona_id,
+            seccion_id=seccion_id,
+            tipo=tipo,
+            semana=semana,
+            titulo=titulo,
+            nombre=archivo.filename or "",
+            archivo=archivo.file,
+        )
+    except SinPermiso as e:
+        raise HTTPException(403, "No tienes permiso para entrar aquí.") from e
+    except MaterialDuplicado as e:
+        raise HTTPException(409, str(e)) from e
+    except ArchivoInvalido as e:
+        raise HTTPException(422, str(e)) from e
+    except SubidaFallida as e:
+        raise HTTPException(
+            502, "No se pudo subir el archivo. Inténtalo de nuevo."
+        ) from e
