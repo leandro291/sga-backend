@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     demo_correo_docente: str | None = None
     # Página del front que verifica un documento; el QR lleva a `{esta}/{código}`.
     verificar_url_base: str = "http://localhost:5173/verificar"
+    # `cloudinary://<api_key>:<api_secret>@<cloud_name>`; lo usa `app.core.archivos`.
+    cloudinary_url: str | None = None
 
 
 settings = Settings()  # pyright: ignore[reportCallIssue]  # database_url llega del entorno
