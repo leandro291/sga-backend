@@ -197,7 +197,7 @@ NO_PERMITIDO = "Formato no permitido. Usa PDF, PPTX, DOCX, XLSX o ZIP."
         ("virus.exe", b"MZ", NO_PERMITIDO),
         ("falso.pdf", b"no soy un PDF", NO_PERMITIDO),
         ("vacio.pdf", b"", "El archivo está vacío."),
-        ("grande.pdf", PDF.ljust(52_428_801, b"0"), "El archivo pesa más de 50 MB."),
+        ("grande.pdf", PDF.ljust(10_485_761, b"0"), "El archivo pesa más de 10 MB."),
     ],
 )
 async def test_archivo_invalido_responde_422_sin_subir(

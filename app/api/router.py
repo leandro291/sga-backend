@@ -65,7 +65,7 @@ async def verificar(codigo: str, session: SesionBD) -> Verificacion:
         401: {"description": "Inicia sesión para continuar."},
         403: {"description": "No es docente, o la sección no existe o no es suya."},
         409: {"description": "Ya hay un material con ese título o un sílabo."},
-        422: {"description": "Formato no permitido, vacío o de más de 50 MB."},
+        422: {"description": "Formato no permitido, vacío o de más de 10 MB."},
         502: {"description": "No se pudo subir el archivo. Inténtalo de nuevo."},
     },
 )
