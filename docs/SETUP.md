@@ -10,8 +10,12 @@ Cómo está hecho: [ARCHITECTURE.md](ARCHITECTURE.md). Qué hace el sistema: [SY
 |---|---|---|
 | Python | 3.13 (fijado con `uv python pin`) | uv lo instala si falta |
 | uv | la última estable | entorno, dependencias y comandos |
-| Docker + Docker Compose | recientes | PostgreSQL local y, más adelante, la imagen con WeasyPrint |
+| Docker + Docker Compose | recientes | PostgreSQL local y la imagen de la API (§7) |
 | Git + GitHub CLI (`gh`) | recientes | ramas y PR |
+| Pango y HarfBuzz | las de la distribución | WeasyPrint las carga al importarse; sin ellas, `import weasyprint` falla y pytest se cae |
+
+En Debian o Ubuntu: `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0` (el PDF usa la fuente
+sans-serif del sistema). En otro sistema, la guía de instalación de WeasyPrint.
 
 ## 2. Crear el proyecto (una sola vez)
 
@@ -45,11 +49,11 @@ Instalado hoy:
 ```bash
 uv add pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic
 uv add clerk-backend-api   # 7.2.0: verificación local del token y API de usuarios
+uv add weasyprint jinja2 segno   # 70.0, 3.1.6 y 1.6.6: PDF y QR (necesitan Pango, §1)
 uv add --dev pytest httpx ruff pyright import-linter
 ```
 
-Cuando se necesite (aún no instalado): `uv add weasyprint jinja2 segno` (constancias)
-y `uv add xlsxwriter` (Excel de horario y notas). El seed no usa Faker: solo `random` de la biblioteca estándar.
+Cuando se necesite (aún no instalado): `uv add xlsxwriter` (Excel de horario y notas). El seed no usa Faker: solo `random` de la biblioteca estándar.
 
 ## 4. Arquitectura de carpetas
 
@@ -141,7 +145,11 @@ CLERK_JWT_KEY=
 CLERK_AUTHORIZED_PARTIES=http://localhost:5173
 DEMO_CORREO_ESTUDIANTE=
 DEMO_CORREO_DOCENTE=
+VERIFICAR_URL_BASE=http://localhost:5173/verificar
 ```
+
+`VERIFICAR_URL_BASE` es la página pública del front que verifica un documento: el QR del PDF lleva a
+`{VERIFICAR_URL_BASE}/{código}`. Opcional; al desplegar, se cambia por la URL pública del front.
 
 `FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía
 o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
@@ -169,6 +177,7 @@ Toda línea del `.env` debe ser un campo de `Settings`: una variable desconocida
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
 | `uv run pyright` | tipos |
 | `uv run lint-imports` | verifica los límites entre capas y módulos |
+| `docker build -t sga-backend .` | construye la imagen de la API (Python 3.13, Pango, HarfBuzz y DejaVu); `.dockerignore` deja fuera `.env`, `.venv` y `tests`. Para correrla: `docker run -p 8000:8000 --env-file .env sga-backend` (con un `DATABASE_URL` alcanzable desde el contenedor) |
 
 **Clerk: pasos manuales (una vez).** En el Dashboard de la instancia de desarrollo `app_3N9VmMDn1ZDtAEE2jGBCGAOCDaB`:
 
@@ -193,6 +202,7 @@ el correo ya es de otra cuenta), muestra el error y termina con código 1.
 - Un test mínimo por comportamiento nuevo: el más pequeño que falla si la lógica se rompe.
 - `httpx.AsyncClient` con `ASGITransport(app=app)` y `@pytest.mark.anyio`, contra PostgreSQL real.
 - La autenticación se reemplaza en pruebas con `app.dependency_overrides`.
+- pytest importa con `--import-mode=importlib` (`pyproject.toml`): dos carpetas pueden tener un `test_service.py`.
 - pytest usa la base de `DATABASE_URL` con `_test` al final del nombre (`sga` → `sga_test`): `tests/conftest.py` cambia
   la URL antes de importar `app.core.db`, fija `FECHA_DEMO` en 2026-12-03 y migra a `head`. Si el engine no apunta a una
   base `_test`, pytest se detiene sin tocar nada. Las pruebas del seed lo corren por su cuenta, porque vacía toda la base.
@@ -214,5 +224,5 @@ async def test_mi_horario_sin_token_responde_401():
 
 - `main` = producción, `develop` = desarrollo (por defecto). Cada cambio en `feature/<tema>` desde `develop`, PR a `develop`.
 - Commits con Conventional Commits en español: `feat: agrega endpoint de horario`.
-- CI (GitHub Actions): el workflow está en `.github/workflows/ci.yml`; en cada PR corre ruff (check y format --check), pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con un PostgreSQL de servicio cuya base se llama `sga_test` (`POSTGRES_DB` y `DATABASE_URL`).
+- CI (GitHub Actions): el workflow está en `.github/workflows/ci.yml`; en cada PR instala las librerías del sistema de WeasyPrint (`libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core`) y corre ruff (check y format --check), pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con un PostgreSQL de servicio cuya base se llama `sga_test` (`POSTGRES_DB` y `DATABASE_URL`).
 - El flujo de trabajo con agentes (spec → developer → reviewer) está en `CLAUDE.md` de la carpeta `Proyecto-SGA`.

@@ -202,7 +202,9 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 
 **Verificación pública (`/verificar/{código}`)**
 1. Quien escanea el QR abre la página pública del front, sin sesión.
-2. El front consulta al backend con el código (endpoint público de solo lectura, por definir en su contrato).
+2. El front consulta `GET /api/v1/verificar/{código}`: público (sin Clerk) y de solo lectura. Responde `200` con
+   `{"titular": "Alejandra Quispe Huamán", "emitido_en": "2026-12-03T10:15:00-05:00"}` o `404` con
+   `{"detail": "No existe un documento con ese código."}`, también si el código está mal escrito.
 3. Se muestra si el documento existe, de quién es y cuándo se emitió, sin más datos personales.
 
 ## 8. Hoja de ruta
@@ -227,8 +229,6 @@ Sigue las listas del tablero SGA-PW.
 | Futuro | lo de «Fuera del MVP (futuro)»: panel de administración, roles de coordinación, secretaría y administración, trámites, reportes, rectificación y retiro, matrícula extemporánea, número de matrículas por curso, corrección de notas, habilitar una unidad vencida, cambio de rol, admisión, titulación, tutoría, prácticas, investigación, integraciones y app móvil |
 
 ## 9. Pendiente
-
-- Contrato del endpoint público de verificación.
 
 **Decidido: mapa rol → permisos** (tarjeta 0.6). En el MVP, el permiso es el propio rol: cada endpoint declara
 `requiere_rol("estudiante")` o `requiere_rol("docente")`. El estudiante ve sus pantallas y solo lo suyo; el docente, sus
