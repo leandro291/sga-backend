@@ -1,7 +1,7 @@
 # refactor: lee Cloudinary de tres variables en vez de CLOUDINARY_URL
 
 - **Fecha:** 2026-12-08
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/16
 - **Spec:** 2026-12-08-cloudinary-variables.md
 
 ## Qué cambió
