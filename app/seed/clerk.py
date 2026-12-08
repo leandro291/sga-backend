@@ -61,10 +61,14 @@ async def main() -> None:
     if not settings.clerk_secret_key:
         raise SystemExit("Falta CLERK_SECRET_KEY en el .env: no se tocó nada.")
     for rol, correo in correos.items():
+        if not correo:
+            raise SystemExit(f"Falta DEMO_CORREO_{rol.upper()} en el .env: no se tocó.")
         if not correo.endswith(DOMINIO):
             raise SystemExit(
                 f"DEMO_CORREO_{rol.upper()} debe terminar en {DOMINIO}: no se tocó."
             )
+    if correos["estudiante"] == correos["docente"]:
+        raise SystemExit("Los dos DEMO_CORREO_* deben ser distintos: no se tocó nada.")
 
     try:
         async with (
