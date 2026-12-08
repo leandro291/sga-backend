@@ -16,7 +16,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run 
 ```
 
 ## Arquitectura y no obvio
-- `main | seed` → `api` → `modules` → `core` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`; hoy `models`, más `service` en `identidad` y `matricula`): `docs/ARCHITECTURE.md`.
+- `main | seed` → `api` → `modules` → `core` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`; hoy `models`, más `service` en `identidad`, `matricula` y `auditoria`): `docs/ARCHITECTURE.md`.
 - import-linter: capas y módulos activos; `app.main` y `app.seed` no se importan entre sí (`docs/ARCHITECTURE.md` §4). Las FK en texto no las ve: van solo al mismo módulo o a uno de abajo.
 - `GET /api/v1/salud` responde 200 o 503 con el mismo cuerpo.
 - Auth: `requiere_rol(...)` (`app/api/deps.py`) en cada endpoint; el token se verifica sin red con `CLERK_JWT_KEY`. En pruebas, `app.dependency_overrides[claims_del_token]` y la fixture `sesion_demo` (`docs/ARCHITECTURE.md` §6).
