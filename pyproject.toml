@@ -44,6 +44,8 @@ typeCheckingMode = "standard"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+# Permite archivos de prueba con el mismo nombre en carpetas distintas (test_service.py).
+addopts = ["--import-mode=importlib"]
 
 [tool.importlinter]
 root_package = "app"
