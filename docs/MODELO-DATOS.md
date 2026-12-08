@@ -501,9 +501,10 @@ devuelve la subida:
 | `cloudinary_public_id` | `public_id` | cambia al renombrar o mover el archivo |
 | `cloudinary_resource_type` | `resource_type` | image, video o raw |
 | `cloudinary_version` | `version` | marca de tiempo Unix: `bigint` |
-| `formato` | `format` | puede faltar en `raw` |
+| `formato` | — | la extensión validada por el backend: Cloudinary no da `format` en `raw` |
 | `bytes` | `bytes` | tope de 50 MB |
 
-`secure_url` no se guarda: el SDK la rearma desde `public_id` (guardarla duplicaría un dato). Al instalar Cloudinary,
-`.env.example` lleva solo el nombre `CLOUDINARY_URL`. Si los archivos deben ser privados (`type=authenticated` con
-URL firmada) se decide entonces; no cambia las columnas.
+Los archivos son privados: se suben como `resource_type="raw"` y `type="authenticated"`, con `public_id =
+material/<token_hex(8)>.<ext>` (el prefijo los agrupa en la consola). `secure_url` no se guarda: el backend firma la
+URL desde `public_id` y la entrega solo a quien tiene permiso (guardarla duplicaría un dato). `.env.example` lleva
+solo el nombre `CLOUDINARY_URL`. Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
