@@ -27,13 +27,14 @@ async def emitir_documento(session: AsyncSession, matricula_id: int) -> str:
         )
         .on_conflict_do_nothing(index_elements=["matricula_id"])
     )
-    codigo = await session.scalar(
-        select(Documento.codigo_verificacion).where(
-            Documento.matricula_id == matricula_id
+    # Se acaba de insertar o ya existía: `scalar_one` falla claro si no.
+    return (
+        await session.execute(
+            select(Documento.codigo_verificacion).where(
+                Documento.matricula_id == matricula_id
+            )
         )
-    )
-    assert codigo is not None  # se acaba de insertar o ya existía
-    return codigo
+    ).scalar_one()
 
 
 async def verificar(session: AsyncSession, codigo: str) -> Verificacion | None:
