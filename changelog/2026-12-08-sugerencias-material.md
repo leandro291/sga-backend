@@ -1,7 +1,7 @@
 # chore: aplica sugerencias del reviewer en material
 
 - **Fecha:** 2026-12-08
-- **PR:** pendiente
+- **PR:** [#18](https://github.com/leandro291/sga-backend/pull/18)
 - **Spec:** 2026-12-08-sugerencias-material.md
 
 ## Qué cambió
