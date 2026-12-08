@@ -1,7 +1,7 @@
 # feat: sube el sílabo y el material a Cloudinary
 
 - **Fecha:** 2026-12-08
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/14
 - **Spec:** 2026-12-08-cloudinary.md (tarjeta 0.13)
 
 ## Qué cambió
