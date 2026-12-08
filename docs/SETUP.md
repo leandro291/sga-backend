@@ -40,14 +40,15 @@ Se añaden cuando la primera feature las necesite (YAGNI). Lista decidida:
 | dev: `pytest`, `httpx` | pruebas contra la app (con `AsyncClient`) |
 | dev: `ruff`, `pyright`, `import-linter` | lint y formato, tipos, límites entre módulos |
 
-Instalado hoy (esqueleto):
+Instalado hoy:
 
 ```bash
 uv add pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic
+uv add clerk-backend-api   # 7.2.0: verificación local del token y API de usuarios
 uv add --dev pytest httpx ruff pyright import-linter
 ```
 
-Cuando se necesite (aún no instalado): `uv add clerk-backend-api` (Clerk), `uv add weasyprint jinja2 segno` (constancias)
+Cuando se necesite (aún no instalado): `uv add weasyprint jinja2 segno` (constancias)
 y `uv add xlsxwriter` (Excel de horario y notas). El seed no usa Faker: solo `random` de la biblioteca estándar.
 
 ## 4. Arquitectura de carpetas
@@ -133,18 +134,24 @@ Las relaciones se cargan de forma explícita (`selectinload`): no hay carga pere
 
 ```
 DATABASE_URL=postgresql+asyncpg://sga:sga@localhost:5432/sga
+CORS_ORIGINS=http://localhost:5173
+FECHA_DEMO=2026-12-03
 CLERK_SECRET_KEY=
 CLERK_JWT_KEY=
 CLERK_AUTHORIZED_PARTIES=http://localhost:5173
-CORS_ORIGINS=http://localhost:5173
-FECHA_DEMO=2026-12-03
+DEMO_CORREO_ESTUDIANTE=
+DEMO_CORREO_DOCENTE=
 ```
 
 `FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía
 o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
 
-**Clerk**: `authenticate_request_async` con `jwt_key` (verifica sin red) y `authorized_parties`. El claim
-`external_id` del token identifica a la persona en nuestra BD; si falta, `403`. Detalle en [ARCHITECTURE.md](ARCHITECTURE.md).
+**Clerk**: `verify_token_async` con `jwt_key` (la PEM de `CLERK_JWT_KEY`, verifica sin red) y `authorized_parties`
+(`CLERK_AUTHORIZED_PARTIES`, separados por comas). El claim `external_id` del token identifica a la persona en
+nuestra BD; si falta, `403`. `CLERK_SECRET_KEY` solo la usa el comando de las cuentas de demo; nunca va en git.
+Todas son opcionales: la app y pytest arrancan sin ellas (sin `CLERK_JWT_KEY`, una petición con token responde `500`).
+Toda línea del `.env` debe ser un campo de `Settings`: una variable desconocida impide arrancar. Detalle en
+[ARCHITECTURE.md](ARCHITECTURE.md) §6.
 
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
 
@@ -156,11 +163,30 @@ o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo c
 | `uv run fastapi dev` | API con recarga en http://localhost:8000 (docs en `/docs`) |
 | `uv run alembic upgrade head` | aplica migraciones |
 | `uv run python -m app.seed` | **vacía** la BD de `DATABASE_URL` (ya migrada) y la llena con datos ficticios, en una transacción; los `id` salen iguales cada vez; imprime las filas por tabla |
+| `uv run python -m app.seed.clerk` | crea en Clerk (si faltan) las cuentas de Alejandra Quispe y del Dr. Villanueva y las enlaza (`usuario` y `usuario_rol`); se puede repetir sin duplicar; **hay que volver a correrlo después de cada `app.seed`** |
 | `docker compose exec db createdb -U sga sga_test` | crea la base de pruebas, una sola vez |
 | `uv run pytest` | pruebas sobre `sga_test` (la migra sola; no toca `sga`) |
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
 | `uv run pyright` | tipos |
 | `uv run lint-imports` | verifica los límites entre capas y módulos |
+
+**Clerk: pasos manuales (una vez).** En el Dashboard de la instancia de desarrollo `app_3N9VmMDn1ZDtAEE2jGBCGAOCDaB`:
+
+1. **User & authentication → Access mode**: **Invite-only** (`restricted`).
+2. **User & authentication**: activar «Sign-in with email» con «Email verification code» (las cuentas de demo no
+   tienen contraseña).
+3. **Sessions → Customize session token**: `{"external_id": "{{user.external_id}}"}` y guardar.
+4. **Settings**: comprobar que **Test mode** está activo (en desarrollo viene activo).
+5. **API keys**: en el `.env` (nunca en git), la Secret key va a `CLERK_SECRET_KEY` y «Show JWT public key → PEM Public
+   Key» va a `CLERK_JWT_KEY`, en una sola línea. `CLERK_AUTHORIZED_PARTIES` queda en `http://localhost:5173`.
+6. En el `.env`, `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (deben terminar en `@unac.edu.pe` y ser distintos:
+   Clerk exige un correo por cuenta). Con un buzón propio, dos alias (`nombre+estudiante@unac.edu.pe`,
+   `nombre+docente@unac.edu.pe`); sin buzón, direcciones `+clerk_test` (`demo+clerk_test@unac.edu.pe`), que en Test
+   mode no reciben correo y entran con el código `424242`. Luego, `uv run python -m app.seed.clerk`.
+
+El comando se detiene sin tocar nada si falta `CLERK_SECRET_KEY` o un correo, o si un correo no es `@unac.edu.pe`. Por
+cada cuenta imprime la persona, el correo, el `clerk_user_id` y si la creó o ya existía. Si Clerk la rechaza (p. ej.,
+el correo ya es de otra cuenta), muestra el error y termina con código 1.
 
 ## 8. Pruebas
 

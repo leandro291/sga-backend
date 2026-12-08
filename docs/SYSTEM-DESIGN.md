@@ -181,8 +181,8 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 ## 7. Flujos
 
 **Inicio de sesión (Clerk)**
-1. La persona existe en la BD (por el seed) y el backend crea su usuario en Clerk con su `external_id`.
-2. Ingresa por invitación en el front, con los flujos de Clerk (incluida la recuperación de acceso, RF-01).
+1. La persona existe en la BD (por el seed) y el backend crea su usuario en Clerk con su `external_id` (`app.seed.clerk`).
+2. Entra en el front con un código que le llega al correo, sin invitación, con los flujos de Clerk (incluida la recuperación de acceso, RF-01).
 3. El front envía el token de sesión en `Authorization: Bearer`; el backend lo verifica (si falta `external_id`, `403`).
 4. Con `external_id` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
    si no, `403` (regla 9).
@@ -228,8 +228,13 @@ Sigue las listas del tablero SGA-PW.
 
 ## 9. Pendiente
 
-- Mapa rol → permisos y cómo llega al front (el front solo oculta; el backend decide).
 - Contrato del endpoint público de verificación.
+
+**Decidido: mapa rol → permisos** (tarjeta 0.6). En el MVP, el permiso es el propio rol: cada endpoint declara
+`requiere_rol("estudiante")` o `requiere_rol("docente")`. El estudiante ve sus pantallas y solo lo suyo; el docente, sus
+pantallas y solo sus secciones (la pertenencia la valida cada servicio). El front recibe los roles en `GET /api/v1/yo`
+y solo los usa para ocultar menús; el backend decide. Una tabla de permisos hará falta cuando un tercer rol comparta
+parte de ellos (coordinación, futuro).
 
 **Decidido, futuro:** el número de matrículas por curso (cuántas veces se puede llevar uno) queda fuera del MVP.
 

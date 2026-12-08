@@ -7,6 +7,7 @@ API del SGA (intranet académica): Python 3.13, FastAPI, SQLAlchemy async y Post
 ```bash
 docker compose up -d && uv run alembic upgrade head   # PostgreSQL 18 y migraciones
 uv run python -m app.seed                             # VACÍA la BD y la llena con datos ficticios
+uv run python -m app.seed.clerk                       # cuentas de demo en Clerk; repetir tras cada app.seed
 docker compose exec db createdb -U sga sga_test       # una vez: la base de pytest
 uv run fastapi dev                                    # API en :8000 (docs en /docs)
 uv run pytest tests/api/test_salud.py::test_salud_con_bd_caida_responde_503   # una sola prueba
@@ -15,9 +16,10 @@ uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run 
 ```
 
 ## Arquitectura y no obvio
-- `main | seed` → `api` → `modules` → `core` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`; hoy solo `models`): `docs/ARCHITECTURE.md`.
+- `main | seed` → `api` → `modules` → `core` (módulo = `router`, `service`, `models`, `schemas`, `exceptions`; hoy `models`, más `service` en `identidad` y `matricula`): `docs/ARCHITECTURE.md`.
 - import-linter: capas y módulos activos; `app.main` y `app.seed` no se importan entre sí (`docs/ARCHITECTURE.md` §4). Las FK en texto no las ve: van solo al mismo módulo o a uno de abajo.
 - `GET /api/v1/salud` responde 200 o 503 con el mismo cuerpo.
+- Auth: `requiere_rol(...)` (`app/api/deps.py`) en cada endpoint; el token se verifica sin red con `CLERK_JWT_KEY`. En pruebas, `app.dependency_overrides[claims_del_token]` y la fixture `sesion_demo` (`docs/ARCHITECTURE.md` §6).
 - `pytest` usa `sga_test` (la base de `DATABASE_URL` con `_test`), la migra sola y se niega a correr si el engine no apunta a una base `_test`; si el 5432 está ocupado, cambia el puerto publicado y la URL en `.env`.
 - «Hoy» se lee solo con `hoy()` (`app/core/fecha.py`): `FECHA_DEMO` o la fecha de Lima. El seed exige que caiga en 2026B; pytest la fija en 2026-12-03.
 - Ruff excluye los `*.md`. `.env` está ignorado; solo se versiona `.env.example`.

@@ -1,10 +1,13 @@
+from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import delete, select
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 
@@ -37,3 +40,24 @@ def base_de_pruebas() -> None:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.fixture
+async def sesion_demo() -> AsyncIterator[AsyncSession]:
+    """Sesión sobre el seed cargado (lo carga si falta), sin ningún `usuario`."""
+    from app.core.db import engine, session_factory
+    from app.modules.identidad.models import Usuario, UsuarioRol
+    from app.modules.matricula.models import Estudiante
+    from app.seed import datos, sembrar
+
+    # Otros tests pueden dejar conexiones de un bucle ya cerrado: se descartan.
+    await engine.dispose(close=False)
+    async with session_factory() as session:
+        alejandra = select(Estudiante).where(Estudiante.codigo == datos.ALEJANDRA)
+        if await session.scalar(alejandra) is None:
+            await sembrar(session)
+        await session.execute(delete(UsuarioRol))
+        await session.execute(delete(Usuario))
+        await session.commit()
+        yield session
+    await engine.dispose()  # el siguiente test corre en otro bucle de eventos

@@ -243,3 +243,16 @@ async def test_los_datos_cumplen_las_reglas_y_el_lienzo(sesion: AsyncSession):
     """)
         )
     ).one() == (22, 14)
+
+
+async def test_seed_clerk_con_correos_iguales_no_toca_nada(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app.core.config import settings
+    from app.seed import clerk
+
+    monkeypatch.setattr(settings, "clerk_secret_key", "sk_test_falsa")
+    monkeypatch.setattr(settings, "demo_correo_estudiante", "a@unac.edu.pe")
+    monkeypatch.setattr(settings, "demo_correo_docente", "a@unac.edu.pe")
+    with pytest.raises(SystemExit, match="distintos"):
+        await clerk.main()
