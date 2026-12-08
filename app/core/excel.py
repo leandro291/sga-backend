@@ -9,7 +9,9 @@ from openpyxl.utils import get_column_letter
 
 
 def generar_xlsx(
-    hoja: str, columnas: Sequence[str], filas: Iterable[Sequence[object]]
+    hoja: str,
+    columnas: Sequence[str],
+    filas: Iterable[Sequence[str | int | float | None]],
 ) -> bytes:
     """Devuelve un .xlsx de una hoja: fila 1 = `columnas`; desde la 2, `filas`.
 
@@ -26,9 +28,7 @@ def generar_xlsx(
     negrita = Font(bold=True)
     for r, fila in enumerate([columnas, *filas], start=1):
         for c, valor in enumerate(fila, start=1):
-            # Los stubs no aceptan `object`; openpyxl lanza ValueError si no sabe
-            # escribir el tipo.
-            celda = ws.cell(r, c, valor)  # pyright: ignore[reportCallIssue, reportArgumentType]
+            celda = ws.cell(r, c, valor)
             if isinstance(valor, str):
                 celda.data_type = "s"
             if r == 1:
