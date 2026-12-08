@@ -12,6 +12,7 @@ from app.api.deps import claims_del_token
 from app.core.config import settings
 from app.main import app
 from app.modules.auditoria.models import Auditoria
+from app.modules.identidad.models import Usuario
 from app.modules.identidad.service import enlazar_usuario
 from app.modules.programacion.models import Material, Seccion
 from app.seed.clerk import organizacion_raiz, personas_demo
@@ -172,7 +173,13 @@ async def test_subir_registra_auditoria(
     )
     assert auditoria is not None
     assert auditoria.accion == "crear"
-    assert auditoria.usuario_id is not None
+    villanueva = await sesion_demo.scalar(
+        select(Usuario.id).where(
+            Usuario.persona_id == int(escena.docente["external_id"])
+        )
+    )
+    assert villanueva is not None
+    assert auditoria.usuario_id == villanueva
     assert auditoria.cambios["titulo"] == {"antes": None, "despues": ARCHIVO["titulo"]}
 
 
@@ -208,6 +215,23 @@ async def test_archivo_invalido_responde_422_sin_subir(
     mensaje: str,
 ):
     r = await _subir(escena.suya, escena.docente, ARCHIVO, nombre, contenido)
+    assert r.status_code == 422
+    assert r.json() == {"detail": mensaje}
+    assert falso.subidas == []
+
+
+@pytest.mark.parametrize(
+    ("datos", "mensaje"),
+    [
+        ({"tipo": "archivo", "semana": "3"}, "Escribe un título."),
+        ({"tipo": "archivo", "semana": "3", "titulo": "   "}, "Escribe un título."),
+        ({"tipo": "archivo", "titulo": "Guía"}, "Elige una semana."),
+    ],
+)
+async def test_archivo_sin_titulo_o_semana_responde_422(
+    escena: Escena, falso: CloudinaryFalso, datos: dict[str, str], mensaje: str
+):
+    r = await _subir(escena.suya, escena.docente, datos)
     assert r.status_code == 422
     assert r.json() == {"detail": mensaje}
     assert falso.subidas == []

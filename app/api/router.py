@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api.deps import SesionBD, requiere_rol
+from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.modules.constancias import service as constancias
 from app.modules.constancias.schemas import Verificacion
 from app.modules.identidad.schemas import Yo
@@ -91,7 +91,7 @@ async def subir_material(
             archivo=archivo.file,
         )
     except SinPermiso as e:
-        raise HTTPException(403, "No tienes permiso para entrar aquí.") from e
+        raise prohibido() from e
     except MaterialDuplicado as e:
         raise HTTPException(409, str(e)) from e
     except ArchivoInvalido as e:
