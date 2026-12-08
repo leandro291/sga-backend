@@ -177,7 +177,7 @@ Toda línea del `.env` debe ser un campo de `Settings`: una variable desconocida
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
 | `uv run pyright` | tipos |
 | `uv run lint-imports` | verifica los límites entre capas y módulos |
-| `docker build -t sga-backend .` | construye la imagen de la API (Python 3.13, Pango, HarfBuzz y DejaVu); `.dockerignore` deja fuera `.env`, `.venv` y `tests`. Para correrla: `docker run -p 8000:8000 --env-file .env sga-backend` (con un `DATABASE_URL` alcanzable desde el contenedor) |
+| `docker build -t sga-backend .` | construye la imagen de la API (Python 3.13, Pango, HarfBuzz y DejaVu); `.dockerignore` deja fuera `.env`, `.env.*` salvo `.env.example`, `.venv` y `tests`. Para correrla: `docker run -p 8000:8000 --env-file .env sga-backend` (con un `DATABASE_URL` alcanzable desde el contenedor) |
 
 **Clerk: pasos manuales (una vez).** En el Dashboard de la instancia de desarrollo `app_3N9VmMDn1ZDtAEE2jGBCGAOCDaB`:
 
