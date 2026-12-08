@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     # Día que la demo toma como «hoy»; vacío = la fecha real (usa `app.core.fecha.hoy`).
     fecha_demo: date | None = None
-    # Clerk: la Secret key solo la usa `app.seed.clerk`; la PEM verifica el token sin red.
+    # Clerk: la Secret key solo la usa `app.seed.clerk`; la PEM verifica sin red.
     clerk_secret_key: str | None = None
     clerk_jwt_key: str | None = None
     # Valores aceptados del claim `azp`, separados por coma.
