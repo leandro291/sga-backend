@@ -161,12 +161,14 @@ El reconocimiento de mérito usa WeasyPrint igual que la constancia, pero sin QR
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante` y `demo_correo_docente`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA` y `hoy()`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
-`relationship()`), más `identidad/service.py` y `schemas.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario` y `Yo`)
-`matricula/service.py` (`es_estudiante`) y `auditoria/service.py` (`registrar`); `migrations/` con la migración inicial de las 31 tablas vigentes de
+`relationship()`), más `identidad/service.py` y `schemas.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario` y `Yo`),
+`matricula/service.py` (`es_estudiante`) y `auditoria/service.py` (`registrar`); `migrations/` con la migración inicial
+de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
 `personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
 `_test`, migración y la sesión `sesion_demo`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
-`tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`, `tests/core/test_fecha.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
+`tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`, `tests/core/test_fecha.py`,
+`tests/seed/test_seed.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `.github/workflows/ci.yml` (en cada PR: ruff, pyright,
 lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
