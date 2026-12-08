@@ -1,7 +1,7 @@
 # feat: agrega el servicio de auditoría
 
 - **Fecha:** 2026-12-08
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/11
 - **Spec:** 2026-12-08-auditoria.md (tarjeta 0.10)
 
 ## Qué cambió
