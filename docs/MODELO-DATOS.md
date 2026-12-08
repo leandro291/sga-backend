@@ -384,7 +384,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `horario.tipo` ∈ {T, P, L}; `dia` entre 1 (lunes) y 7; `hora_fin` > `hora_inicio`.
 - `tema_semana.semana`, `material.semana` y `asistencia.semana` entre 1 y 16.
 - `material.tipo` ∈ {silabo, archivo, enlace, grabacion}; `cloudinary_resource_type` ∈ {image, video, raw};
-  `bytes` ≤ 52 428 800 (50 MB).
+  `bytes` ≤ 10 485 760 (10 MB).
 - `estudiante.codigo`: 10 dígitos.
 - `matricula.estado` ∈ {borrador, completado}.
 - Fase futura: `matricula.tipo` ∈ {regular, extemporanea} (RF-17); `detalle_matricula.estado` ∈ {matriculado,
@@ -502,7 +502,7 @@ devuelve la subida:
 | `cloudinary_resource_type` | `resource_type` | image, video o raw |
 | `cloudinary_version` | `version` | marca de tiempo Unix: `bigint` |
 | `formato` | — | la extensión validada por el backend: Cloudinary no da `format` en `raw` |
-| `bytes` | `bytes` | tope de 50 MB |
+| `bytes` | `bytes` | tope de 10 MB |
 
 Los archivos son privados: se suben como `resource_type="raw"` y `type="authenticated"`, con `public_id =
 material/<token_hex(8)>.<ext>` (el prefijo los agrupa en la consola). `secure_url` no se guarda: el backend firma la

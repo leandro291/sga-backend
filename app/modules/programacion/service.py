@@ -25,7 +25,7 @@ TipoMaterial = Literal["silabo", "archivo"]
 
 _log = logging.getLogger(__name__)
 
-_TOPE_BYTES = 52_428_800  # 50 MB, igual que el CHECK de `material`
+_TOPE_BYTES = 10_485_760  # 10 MB, igual que el CHECK de `material`
 _FORMATOS: dict[TipoMaterial, set[str]] = {
     "silabo": {"pdf"},
     "archivo": {"pdf", "pptx", "docx", "xlsx", "zip"},
@@ -54,7 +54,7 @@ def _validar_archivo(tipo: TipoMaterial, nombre: str, archivo: IO[bytes]) -> str
     if tamano == 0:
         raise ArchivoInvalido("El archivo está vacío.")
     if tamano > _TOPE_BYTES:
-        raise ArchivoInvalido("El archivo pesa más de 50 MB.")
+        raise ArchivoInvalido("El archivo pesa más de 10 MB.")
     # La extensión se falsifica: PDF empieza con %PDF-; PPTX, DOCX, XLSX y ZIP son ZIP.
     firma = b"%PDF-" if formato == "pdf" else b"PK\x03\x04"
     cabecera = archivo.read(len(firma))

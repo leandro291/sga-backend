@@ -26,6 +26,13 @@ from app.core.config import settings
             "VALUES (1, 'fin_unidad', 'Fin de la U1', '2026-04-11', '2026-04-11')",
             "ck_evento_calendario_unidad_numero_solo_fin_unidad",
         ),
+        (
+            "INSERT INTO material (seccion_id, semana, tipo, titulo, "
+            "cloudinary_asset_id, cloudinary_public_id, cloudinary_resource_type, "
+            "cloudinary_version, formato, bytes) VALUES (1, 1, 'archivo', 'Grande', "
+            "'a', 'p', 'raw', 1, 'pdf', 10485761)",
+            "ck_material_bytes_max_10_mb",
+        ),
     ],
 )
 async def test_check_rechaza_fila_invalida(insert: str, check: str):
