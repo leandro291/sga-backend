@@ -1,0 +1,6 @@
+.env
+.venv
+tests
+.git
+**/__pycache__
+.*_cache
