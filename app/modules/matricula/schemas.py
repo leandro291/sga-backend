@@ -132,6 +132,12 @@ class SiguienteMatricula(BaseModel):
     estado: EstadoMatricula | None
 
 
+class DeudaEstudiante(BaseModel):
+    """Si el estudiante tiene deuda pendiente (dato fijo del seed, sin monto)."""
+
+    deuda_pendiente: bool
+
+
 class InicioEstudiante(BaseModel):
     """Lo que pinta la portada del estudiante. `periodo` y `matricula` son `null`
     sin periodo en curso (y `matricula` también sin matrícula en él); `siguiente`,

@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import date
 from pathlib import Path
 
@@ -113,6 +113,36 @@ async def completada_2027a_alejandra(sesion_demo: AsyncSession) -> AsyncIterator
         )
     ).scalar_one()
     await sesion_demo.execute(fila.values(estado="borrador"))
+    await sesion_demo.commit()
+
+
+@pytest.fixture
+async def fijar_deuda(
+    sesion_demo: AsyncSession,
+) -> AsyncIterator[Callable[[str, bool], Awaitable[None]]]:
+    """`await fijar_deuda(codigo, valor)` fija la deuda de un estudiante; al terminar,
+    devuelve la que tenía cada uno."""
+    from app.modules.matricula.models import Estudiante
+
+    originales: dict[str, bool] = {}
+
+    async def fijar(codigo: str, valor: bool) -> None:
+        por_codigo = Estudiante.codigo == codigo
+        if codigo not in originales:
+            consulta = select(Estudiante.deuda_pendiente).where(por_codigo)
+            originales[codigo] = (await sesion_demo.execute(consulta)).scalar_one()
+        await sesion_demo.execute(
+            update(Estudiante).where(por_codigo).values(deuda_pendiente=valor)
+        )
+        await sesion_demo.commit()
+
+    yield fijar
+    for codigo, valor in originales.items():
+        await sesion_demo.execute(
+            update(Estudiante)
+            .where(Estudiante.codigo == codigo)
+            .values(deuda_pendiente=valor)
+        )
     await sesion_demo.commit()
 
 
