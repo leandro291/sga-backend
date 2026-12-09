@@ -1,5 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import time
 from itertools import combinations
 from typing import cast
 
@@ -8,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from app.core.fecha import ahora
+from app.core.fecha import ahora, hoy
 from app.modules.auditoria import service as auditoria
 from app.modules.estructura_academica import service as estructura_academica
 from app.modules.identidad import service as identidad
@@ -463,3 +464,79 @@ async def completar(session: AsyncSession, persona_id: int) -> schemas.Matricula
     )
     await session.commit()
     return await ver_matricula(session, persona_id)
+
+
+def _estado_clase(inicio: time, fin: time, hora: time) -> schemas.EstadoClase:
+    if fin <= hora:
+        return "terminada"
+    return "ahora" if inicio <= hora else "pendiente"
+
+
+async def inicio_estudiante(
+    session: AsyncSession, persona_id: int
+) -> schemas.InicioEstudiante:
+    """La portada del estudiante: sus clases de hoy, su matrícula del periodo en curso,
+    su deuda y el plazo de la siguiente matrícula. Solo lee: no escribe nada."""
+    estudiante = await session.get_one(Estudiante, persona_id)
+    fecha, hora = hoy(), ahora().time()
+    actual = await programacion.periodo_actual(session)
+    matricula = await _matricula_de(session, persona_id, actual.id) if actual else None
+    detalles = await _detalles(session, matricula)
+
+    clases: list[schemas.ClaseDeHoy] = []
+    if matricula is not None and matricula.estado == "completado":
+        programadas = await programacion.clases_del_dia(
+            session,
+            list(detalles),
+            [g for _, g in detalles.values() if g is not None],
+            fecha.isoweekday(),
+        )
+        aulas = await estructura_academica.nombres_de_aulas(
+            session, [c.aula_id for c in programadas]
+        )
+        cursos = await planes_estudio.nombres_de_cursos(
+            session, [c.curso_id for c in programadas]
+        )
+        clases = [
+            schemas.ClaseDeHoy(
+                curso=cursos[c.curso_id],
+                tipo=c.tipo,
+                inicio=c.inicio,
+                fin=c.fin,
+                aula=aulas[c.aula_id],
+                seccion=c.seccion,
+                grupo=c.grupo,
+                estado=_estado_clase(c.inicio, c.fin, hora),
+            )
+            for c in programadas
+        ]
+
+    siguiente = await programacion.periodo_de_matricula(session)
+    de_siguiente = (
+        await _matricula_de(session, persona_id, siguiente.id) if siguiente else None
+    )
+    return schemas.InicioEstudiante(
+        fecha=fecha,
+        hora=hora,
+        periodo=actual.codigo if actual else None,
+        clases=clases,
+        matricula=schemas.MatriculaActual(
+            numero=matricula.numero,
+            estado=cast(schemas.EstadoMatricula, matricula.estado),
+            cursos=len(detalles),
+            plan=await planes_estudio.nombre_plan(session, estudiante.plan_id),
+        )
+        if matricula
+        else None,
+        deuda_pendiente=estudiante.deuda_pendiente,
+        siguiente=schemas.SiguienteMatricula(
+            periodo=siguiente.codigo,
+            plazo_inicio=siguiente.plazo_inicio,
+            plazo_fin=siguiente.plazo_fin,
+            estado=cast(
+                schemas.EstadoMatricula | None, de_siguiente and de_siguiente.estado
+            ),
+        )
+        if siguiente
+        else None,
+    )
