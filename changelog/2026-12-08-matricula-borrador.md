@@ -25,6 +25,7 @@
   errores, alumno sin matrícula y permisos) y una por servicio nuevo en `tests/modules/`.
 - `ARCHITECTURE.md` §1 y §9, `CLAUDE.md` y `SYSTEM-DESIGN.md` §7 (qué se lista, plazo que no bloquea, libres/cupo,
   elección de sección y grupo) y §9 (grupos de 2027A y su cupo).
+- `MODELO-DATOS.md`: la fila de `grupo` nombra los grupos del seed (90G y 02P en 2026B; 90G a 92G en 2027A).
 
 ## Por qué
 Primera mitad de RF-16 y RF-20 (tarjeta 3.1): el estudiante ve los cursos que puede matricular, elige sección y grupo
