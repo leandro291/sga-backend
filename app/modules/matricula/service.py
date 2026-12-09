@@ -4,6 +4,7 @@ from itertools import combinations
 from typing import cast
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -13,7 +14,9 @@ from app.modules.identidad import service as identidad
 from app.modules.matricula import schemas
 from app.modules.matricula.exceptions import (
     MatriculaCompletada,
+    MatriculaConcurrente,
     SeccionInvalida,
+    SinCupo,
     SinPeriodo,
 )
 from app.modules.matricula.models import (
@@ -57,13 +60,13 @@ async def _periodo(session: AsyncSession) -> PeriodoMatricula:
 
 
 async def _matricula_de(
-    session: AsyncSession, persona_id: int, periodo_id: int
+    session: AsyncSession, persona_id: int, periodo_id: int, *, bloquear: bool = False
 ) -> Matricula | None:
-    return await session.scalar(
-        select(Matricula).where(
-            Matricula.estudiante_id == persona_id, Matricula.periodo_id == periodo_id
-        )
+    """Con `bloquear`, la fila queda bloqueada hasta el fin de la transacción."""
+    consulta = select(Matricula).where(
+        Matricula.estudiante_id == persona_id, Matricula.periodo_id == periodo_id
     )
+    return await session.scalar(consulta.with_for_update() if bloquear else consulta)
 
 
 async def _detalles(
@@ -285,20 +288,14 @@ def _pares(elegidas: dict[int, int | None]) -> list[list[int | None]]:
     return [[seccion, elegidas[seccion]] for seccion in sorted(elegidas)]
 
 
-async def guardar_borrador(
-    session: AsyncSession, persona_id: int, secciones: list[schemas.Eleccion]
-) -> schemas.Matricula:
-    """Reemplaza las secciones y grupos del borrador (lo crea si falta) y lo audita.
+def _revisar_forma(
+    por_curso: dict[int, list[SeccionOfertada]], secciones: list[schemas.Eleccion]
+) -> dict[int, SeccionOfertada]:
+    """Revisa la forma de las elecciones (sin cupos) y devuelve las secciones ofertadas.
 
-    Solo valida la forma: secciones ofertadas a sus cursos listados, una por curso, y
-    el grupo de la sección si la sección tiene grupos (si no, `None`).
+    Secciones ofertadas a sus cursos listados (con sus prerrequisitos y su plan de
+    ingreso), una por curso, y el grupo de la sección si tiene grupos (si no, `None`).
     """
-    periodo = await _periodo(session)
-    estudiante = await session.get_one(Estudiante, persona_id)
-    matricula = await _matricula_de(session, persona_id, periodo.id)
-    if matricula is not None and matricula.estado == "completado":
-        raise MatriculaCompletada
-    _, _, por_curso = await _oferta(session, estudiante, periodo.id)
     ofertadas = {s.id: s for lista in por_curso.values() for s in lista}
     if any(e.seccion not in ofertadas for e in secciones):
         raise SeccionInvalida("Esa sección no está disponible para ti.")
@@ -310,60 +307,103 @@ async def guardar_borrador(
             raise SeccionInvalida("Elige un grupo de laboratorio o práctica.")
         if e.grupo is not None and e.grupo not in grupos:
             raise SeccionInvalida("Ese grupo no es de esa sección.")
+    return ofertadas
+
+
+async def _revisar_cupos(
+    session: AsyncSession,
+    ofertadas: dict[int, SeccionOfertada],
+    pedidas: dict[int, int | None],
+    entran: list[int],
+) -> None:
+    """Bloquea las secciones que `entran` (o cambian de grupo), cuenta sus ocupados y
+    lanza `SinCupo` si la sección o el grupo elegido ya está lleno."""
+    await programacion.bloquear_secciones(session, entran)
+    ocupadas = await _ocupados(session, DetalleMatricula.seccion_id, entran)
+    if any(ocupadas.get(s, 0) >= ofertadas[s].cupo for s in entran):
+        raise SinCupo("Esa sección ya no tiene cupo.")
+    grupos = {g: s for s in entran if (g := pedidas[s]) is not None}
+    ocupados = await _ocupados(session, DetalleMatriculaGrupo.grupo_id, list(grupos))
+    cupos = {g.id: g.cupo for s in grupos.values() for g in ofertadas[s].grupos}
+    if any(ocupados.get(g, 0) >= cupos[g] for g in grupos):
+        raise SinCupo("Ese grupo ya no tiene cupo.")
+
+
+async def guardar_borrador(
+    session: AsyncSession, persona_id: int, secciones: list[schemas.Eleccion]
+) -> schemas.Matricula:
+    """Reemplaza las secciones y grupos del borrador (lo crea si falta) y lo audita.
+
+    Valida la forma (`_revisar_forma`) y que las secciones y grupos que entran tengan
+    cupo: bloquea la matrícula y esas secciones, así dos a la vez no pasan el cupo.
+    """
+    periodo = await _periodo(session)
+    estudiante = await session.get_one(Estudiante, persona_id)
+    matricula = await _matricula_de(session, persona_id, periodo.id, bloquear=True)
+    if matricula is not None and matricula.estado == "completado":
+        raise MatriculaCompletada
+    _, _, por_curso = await _oferta(session, estudiante, periodo.id)
+    ofertadas = _revisar_forma(por_curso, secciones)
 
     pedidas = {e.seccion: e.grupo for e in secciones}
     detalles = await _detalles(session, matricula)
     guardadas = {seccion: grupo for seccion, (_, grupo) in detalles.items()}
     if matricula is not None and guardadas == pedidas:
         return await ver_matricula(session, persona_id)
-    accion = "actualizar"
-    if matricula is None:
-        accion = "crear"
-        matricula = await _crear(session, estudiante, periodo.id)
-
     salen = guardadas.keys() - pedidas.keys()
     cambian = {
         s for s in guardadas.keys() & pedidas.keys() if guardadas[s] != pedidas[s]
     }
-    viejos = [detalles[s][0] for s in salen | cambian]
-    if viejos:
-        await session.execute(
-            delete(DetalleMatriculaGrupo).where(
-                DetalleMatriculaGrupo.detalle_id.in_(viejos)
+    entran = sorted(pedidas.keys() - guardadas.keys())
+    if entran or cambian:
+        await _revisar_cupos(session, ofertadas, pedidas, sorted(set(entran) | cambian))
+
+    try:
+        accion = "actualizar"
+        if matricula is None:
+            accion = "crear"
+            matricula = await _crear(session, estudiante, periodo.id)
+        viejos = [detalles[s][0] for s in salen | cambian]
+        if viejos:
+            await session.execute(
+                delete(DetalleMatriculaGrupo).where(
+                    DetalleMatriculaGrupo.detalle_id.in_(viejos)
+                )
             )
-        )
-    if salen:
-        await session.execute(
-            delete(DetalleMatricula).where(
-                DetalleMatricula.id.in_([detalles[s][0] for s in salen])
+        if salen:
+            await session.execute(
+                delete(DetalleMatricula).where(
+                    DetalleMatricula.id.in_([detalles[s][0] for s in salen])
+                )
             )
+        nuevos = [
+            DetalleMatricula(matricula_id=matricula.id, seccion_id=s) for s in entran
+        ]
+        session.add_all(nuevos)
+        await session.flush()
+        detalle_de = {s: d for s, (d, _) in detalles.items()} | {
+            d.seccion_id: d.id for d in nuevos
+        }
+        session.add_all(
+            DetalleMatriculaGrupo(detalle_id=detalle_de[s], grupo_id=grupo)
+            for s in sorted(cambian | set(entran))
+            if (grupo := pedidas[s]) is not None
         )
-    nuevos = [
-        DetalleMatricula(matricula_id=matricula.id, seccion_id=s)
-        for s in sorted(pedidas.keys() - guardadas.keys())
-    ]
-    session.add_all(nuevos)
-    await session.flush()
-    detalle_de = {s: d for s, (d, _) in detalles.items()} | {
-        d.seccion_id: d.id for d in nuevos
-    }
-    session.add_all(
-        DetalleMatriculaGrupo(detalle_id=detalle_de[s], grupo_id=grupo)
-        for s in sorted(cambian | {d.seccion_id for d in nuevos})
-        if (grupo := pedidas[s]) is not None
-    )
-    await auditoria.registrar(
-        session,
-        usuario_id=await identidad.usuario_id_de(session, persona_id),
-        accion=accion,
-        tabla=Matricula.__tablename__,
-        registro_id=matricula.id,
-        cambios={
-            "secciones": {
-                "antes": _pares(guardadas) if accion == "actualizar" else None,
-                "despues": _pares(pedidas),
-            }
-        },
-    )
-    await session.commit()
+        await auditoria.registrar(
+            session,
+            usuario_id=await identidad.usuario_id_de(session, persona_id),
+            accion=accion,
+            tabla=Matricula.__tablename__,
+            registro_id=matricula.id,
+            cambios={
+                "secciones": {
+                    "antes": _pares(guardadas) if accion == "actualizar" else None,
+                    "despues": _pares(pedidas),
+                }
+            },
+        )
+        await session.commit()
+    except IntegrityError as e:
+        await session.rollback()
+        raise MatriculaConcurrente from e
     return await ver_matricula(session, persona_id)

@@ -8,3 +8,11 @@ class MatriculaCompletada(Exception):
 
 class SeccionInvalida(Exception):
     """Una sección que no se puede elegir; el mensaje dice por qué."""
+
+
+class SinCupo(Exception):
+    """La sección o el grupo elegido ya está lleno; el mensaje dice cuál."""
+
+
+class MatriculaConcurrente(Exception):
+    """Otra matrícula chocó con esta al guardar (número o estudiante y periodo)."""

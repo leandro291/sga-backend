@@ -12,7 +12,9 @@ from app.modules.identidad.schemas import Yo
 from app.modules.matricula import service as matricula
 from app.modules.matricula.exceptions import (
     MatriculaCompletada,
+    MatriculaConcurrente,
     SeccionInvalida,
+    SinCupo,
     SinPeriodo,
 )
 from app.modules.matricula.schemas import Borrador, Matricula
@@ -110,6 +112,7 @@ async def subir_material(
 
 
 _SIN_PERIODO = "No hay un periodo de matrícula."
+_CONCURRENTE = "Otra matrícula se guardó a la vez; inténtalo de nuevo."
 _ERRORES_MATRICULA: dict[int | str, dict[str, str]] = {
     401: {"description": "Inicia sesión para continuar."},
     403: {"description": "No es estudiante."},
@@ -134,7 +137,10 @@ async def ver_matricula(
     response_model=Matricula,
     responses={
         **_ERRORES_MATRICULA,
-        409: {"description": "La matrícula ya está completada."},
+        409: {
+            "description": "La matrícula ya está completada, una sección o un grupo "
+            "ya no tiene cupo, u otra matrícula se guardó a la vez."
+        },
         422: {
             "description": "Sección no disponible, dos de un mismo curso o grupo "
             "que no es de su sección o que falta."
@@ -155,5 +161,9 @@ async def guardar_borrador(
         raise HTTPException(404, _SIN_PERIODO) from e
     except MatriculaCompletada as e:
         raise HTTPException(409, "La matrícula ya está completada.") from e
+    except SinCupo as e:
+        raise HTTPException(409, str(e)) from e
+    except MatriculaConcurrente as e:
+        raise HTTPException(409, _CONCURRENTE) from e
     except SeccionInvalida as e:
         raise HTTPException(422, str(e)) from e

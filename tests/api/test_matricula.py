@@ -1,9 +1,12 @@
+import asyncio
+import json
 from collections.abc import AsyncIterator
 from typing import Any, NamedTuple
 
 import pytest
+from fastapi import Request
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
@@ -11,14 +14,15 @@ from app.main import app
 from app.modules.auditoria.models import Auditoria
 from app.modules.identidad.models import Usuario
 from app.modules.identidad.service import enlazar_usuario
+from app.modules.matricula import service
 from app.modules.matricula.models import (
     DetalleMatricula,
     DetalleMatriculaGrupo,
     Estudiante,
     Matricula,
 )
-from app.modules.planes_estudio.models import Curso, PlanEstudios
-from app.modules.programacion.models import Periodo, Seccion
+from app.modules.planes_estudio.models import Curso, PlanEstudios, Prerrequisito
+from app.modules.programacion.models import Grupo, Periodo, Seccion
 from app.seed import datos
 from app.seed.clerk import organizacion_raiz, personas_demo
 
@@ -71,10 +75,26 @@ async def _borrar_detalles(session: AsyncSession, matriculas: Any) -> None:
     )
 
 
+async def _valores(session: AsyncSession, clave: Any, valor: Any) -> dict[Any, Any]:
+    return {k: v for k, v in await session.execute(select(clave, valor))}
+
+
+async def _restaurar(
+    session: AsyncSession, clave: Any, valor: Any, original: dict[Any, Any]
+) -> None:
+    """Devuelve `valor` a lo que tenía en `original` (por `clave`) donde cambió."""
+    for k, v in (await _valores(session, clave, valor)).items():
+        if original[k] != v:
+            await session.execute(
+                update(clave.class_).where(clave == k).values({valor.key: original[k]})
+            )
+
+
 @pytest.fixture
 async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
-    """Enlaza las cuentas y, al terminar, restaura el borrador 2027A de Alejandra,
-    los estados de sus matrículas y borra las matrículas y la auditoría nuevas."""
+    """Enlaza las cuentas y, al terminar, restaura el borrador 2027A de Alejandra, los
+    estados y fechas de las matrículas, las deudas, los máximos de créditos, los cupos
+    y los correquisitos, y borra las matrículas y la auditoría nuevas."""
     personas = await personas_demo(sesion_demo)
     raiz = await organizacion_raiz(sesion_demo)
     alejandra, villanueva = personas["estudiante"], personas["docente"]
@@ -95,6 +115,23 @@ async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
     original = await _detalles(sesion_demo, borrador)
     ultima_matricula = await sesion_demo.scalar(select(func.max(Matricula.id)))
     ultima_auditoria = await sesion_demo.scalar(select(func.max(Auditoria.id))) or 0
+    columnas = (
+        (Matricula.id, Matricula.estado),
+        (Matricula.id, Matricula.completada_en),
+        (Estudiante.persona_id, Estudiante.deuda_pendiente),
+        (Periodo.id, Periodo.max_creditos),
+        (Seccion.id, Seccion.cupo),
+        (Grupo.id, Grupo.cupo),
+    )
+    originales = [await _valores(sesion_demo, c, v) for c, v in columnas]
+    correquisitos = [
+        tuple(fila)
+        for fila in await sesion_demo.execute(
+            select(Prerrequisito.curso_id, Prerrequisito.requisito_id).where(
+                Prerrequisito.tipo == "correquisito"
+            )
+        )
+    ]
 
     yield Escena(
         {"sub": "user_a", "external_id": str(alejandra.id)},
@@ -104,13 +141,20 @@ async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
         anterior,
     )
 
-    for matricula_id, estado in ((borrador, "borrador"), (anterior, "completado")):
-        await sesion_demo.execute(
-            update(Matricula).where(Matricula.id == matricula_id).values(estado=estado)
-        )
+    await sesion_demo.rollback()  # lo que dejó un test a medias
     nuevas = select(Matricula.id).where(Matricula.id > ultima_matricula)
     await _borrar_detalles(sesion_demo, nuevas)
     await sesion_demo.execute(delete(Matricula).where(Matricula.id > ultima_matricula))
+    for (clave, valor), previo in zip(columnas, originales, strict=True):
+        await _restaurar(sesion_demo, clave, valor, previo)
+    await sesion_demo.execute(
+        delete(Prerrequisito).where(
+            Prerrequisito.tipo == "correquisito",
+            tuple_(Prerrequisito.curso_id, Prerrequisito.requisito_id).not_in(
+                correquisitos
+            ),
+        )
+    )
     if await _detalles(sesion_demo, borrador) != original:
         await _borrar_detalles(sesion_demo, [borrador])
         for seccion_id, grupos in original.items():
@@ -469,6 +513,120 @@ async def test_estudiante_sin_matricula_la_crea_al_guardar(
         )
     )
     assert cambios == {"secciones": {"antes": None, "despues": []}}
+
+
+def _claims_de_la_cabecera(request: Request) -> dict[str, str]:
+    """Para dos alumnos a la vez: cada petición dice quién es en `x-claims`."""
+    return json.loads(request.headers["x-claims"])
+
+
+async def _cupo(session: AsyncSession, tabla: Any, id_: Any, cupo: int) -> None:
+    await session.execute(update(tabla).where(tabla.id == id_).values(cupo=cupo))
+    await session.commit()
+
+
+async def _ocupados(session: AsyncSession, seccion_id: Any) -> int:
+    return (
+        await session.scalar(
+            select(func.count()).where(DetalleMatricula.seccion_id == seccion_id)
+        )
+    ) or 0
+
+
+async def test_put_sin_cupo_de_seccion(sesion_demo: AsyncSession, escena: Escena):
+    m = (await _pedir(escena.alejandra)).json()
+    isee605 = _par(m, "ISEE605", "01S", "90G")
+    assert (await _pedir(escena.otro, [isee605])).status_code == 200
+    await _cupo(sesion_demo, Seccion, isee605["seccion"], 1)
+    elegidas = [*_elegidas(m), isee605]
+
+    r = await _pedir(escena.alejandra, elegidas)
+
+    assert (r.status_code, r.json()) == (
+        409,
+        {"detail": "Esa sección ya no tiene cupo."},
+    )
+    despues = (await _pedir(escena.alejandra)).json()
+    assert _pares(_elegidas(despues)) == _pares(_elegidas(m))
+
+
+async def test_put_sin_cupo_de_grupo(sesion_demo: AsyncSession, escena: Escena):
+    m = (await _pedir(escena.alejandra)).json()
+    resto = [e for e in _elegidas(m) if e != _curso(m, "ISEE601")["elegida"]]
+    g91 = _par(m, "ISEE601", "01S", "91G")
+    assert (await _pedir(escena.otro, [g91])).status_code == 200
+    await _cupo(sesion_demo, Grupo, g91["grupo"], 1)
+
+    r = await _pedir(escena.alejandra, [*resto, g91])
+    assert (r.status_code, r.json()) == (409, {"detail": "Ese grupo ya no tiene cupo."})
+
+    # Con su grupo actual (90G) lleno, cambiarse a otro con lugar sí se puede.
+    g90 = _curso(m, "ISEE601")["elegida"]["grupo"]
+    await _cupo(sesion_demo, Grupo, g90, 1)
+    await _cupo(sesion_demo, Grupo, g91["grupo"], 2)
+    assert (await _pedir(escena.alejandra, [*resto, g91])).status_code == 200
+
+
+async def test_dos_put_a_la_vez_no_pasan_el_cupo(
+    sesion_demo: AsyncSession, escena: Escena
+):
+    m = (await _pedir(escena.alejandra)).json()
+    isee605 = _par(m, "ISEE605", "01S", "90G")
+    await _cupo(sesion_demo, Seccion, isee605["seccion"], 1)
+
+    app.dependency_overrides[claims_del_token] = _claims_de_la_cabecera
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as ac:
+            respuestas = await asyncio.gather(
+                *(
+                    ac.put(
+                        "/api/v1/matricula",
+                        json={"secciones": [isee605]},
+                        headers={"x-claims": json.dumps(quien)},
+                    )
+                    for quien in (escena.alejandra, escena.otro)
+                )
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert sorted(r.status_code for r in respuestas) == [200, 409]
+    assert await _ocupados(sesion_demo, isee605["seccion"]) == 1
+
+
+async def test_put_con_numero_repetido_responde_409(
+    sesion_demo: AsyncSession, escena: Escena, monkeypatch: pytest.MonkeyPatch
+):
+    async def crear_repetido(
+        session: AsyncSession, estudiante: Estudiante, periodo_id: int
+    ):
+        matricula = Matricula(
+            numero=datos.NUMEROS_ALEJANDRA["2027A"],
+            estudiante_id=estudiante.persona_id,
+            periodo_id=periodo_id,
+            estado="borrador",
+            ciclo=6,
+            completada_en=None,
+        )
+        session.add(matricula)
+        await session.flush()
+        return matricula
+
+    monkeypatch.setattr(service, "_crear", crear_repetido)
+
+    r = await _pedir(escena.otro, [])
+
+    assert (r.status_code, r.json()) == (
+        409,
+        {"detail": "Otra matrícula se guardó a la vez; inténtalo de nuevo."},
+    )
+    borradores = select(func.count()).where(
+        Matricula.estudiante_id == int(escena.otro["external_id"]),
+        Matricula.estado == "borrador",
+    )
+    assert await sesion_demo.scalar(borradores) == 0
 
 
 async def test_permisos(escena: Escena):

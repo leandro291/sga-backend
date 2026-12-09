@@ -303,3 +303,14 @@ async def cursos_de_secciones(session: AsyncSession, ids: list[int]) -> set[int]
             select(Seccion.curso_id).where(Seccion.id.in_(ids)).distinct()
         )
     )
+
+
+async def bloquear_secciones(session: AsyncSession, ids: list[int]) -> None:
+    """Bloquea esas secciones (por `id`) hasta el fin de la transacción: quien cuenta
+    sus cupos después de esto no se cruza con otro que también los cuenta."""
+    await session.execute(
+        select(Seccion.id)
+        .where(Seccion.id.in_(ids))
+        .order_by(Seccion.id)
+        .with_for_update()
+    )
