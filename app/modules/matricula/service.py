@@ -1,13 +1,24 @@
 from collections import defaultdict
 from typing import cast
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.auditoria import service as auditoria
 from app.modules.estructura_academica import service as estructura_academica
+from app.modules.identidad import service as identidad
 from app.modules.matricula import schemas
-from app.modules.matricula.exceptions import SinPeriodo
-from app.modules.matricula.models import DetalleMatricula, Estudiante, Matricula
+from app.modules.matricula.exceptions import (
+    MatriculaCompletada,
+    SeccionInvalida,
+    SinPeriodo,
+)
+from app.modules.matricula.models import (
+    DetalleMatricula,
+    DetalleMatriculaGrupo,
+    Estudiante,
+    Matricula,
+)
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.planes_estudio.service import CursoDelPlan
 from app.modules.programacion import service as programacion
@@ -142,3 +153,95 @@ async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matri
             for c in pendientes
         ],
     )
+
+
+async def _crear(
+    session: AsyncSession, estudiante: Estudiante, periodo_id: int
+) -> Matricula:
+    """Borrador nuevo: el número sigue al mayor; el ciclo cuenta desde el ingreso."""
+    mayor = await session.scalar(select(func.max(Matricula.numero)))
+    numero = int(mayor.removeprefix("52-")) + 1 if mayor else 1
+    ciclo = await programacion.periodos_entre(
+        session, estudiante.periodo_ingreso_id, periodo_id
+    )
+    matricula = Matricula(
+        numero=f"52-{numero:07d}",
+        estudiante_id=estudiante.persona_id,
+        periodo_id=periodo_id,
+        estado="borrador",
+        ciclo=ciclo + 1,
+        completada_en=None,
+    )
+    session.add(matricula)
+    await session.flush()
+    return matricula
+
+
+async def guardar_borrador(
+    session: AsyncSession, persona_id: int, secciones: list[int]
+) -> schemas.Matricula:
+    """Reemplaza las secciones del borrador (lo crea si falta) y lo audita.
+
+    Solo valida la forma: secciones ofertadas a sus cursos habilitados, una por curso.
+    Cada sección entra con todos sus grupos.
+    """
+    periodo = await _periodo(session)
+    estudiante = await session.get_one(Estudiante, persona_id)
+    matricula = await _matricula_de(session, persona_id, periodo.id)
+    if matricula is not None and matricula.estado == "completado":
+        raise MatriculaCompletada
+    _, _, por_curso = await _oferta(session, estudiante, periodo.id)
+    ofertadas = {s.id: s for lista in por_curso.values() for s in lista}
+    pedidas = set(secciones)
+    if not pedidas <= ofertadas.keys():
+        raise SeccionInvalida("Esa sección no está disponible para ti.")
+    if len({ofertadas[i].curso_id for i in pedidas}) < len(pedidas):
+        raise SeccionInvalida("Elige una sola sección por curso.")
+
+    guardadas = await _secciones_de(session, matricula)
+    if matricula is not None and guardadas == pedidas:
+        return await ver_matricula(session, persona_id)
+    accion = "actualizar"
+    if matricula is None:
+        accion = "crear"
+        matricula = await _crear(session, estudiante, periodo.id)
+
+    salen = guardadas - pedidas
+    if salen:
+        de_salida = (
+            DetalleMatricula.matricula_id == matricula.id,
+            DetalleMatricula.seccion_id.in_(salen),
+        )
+        detalles = select(DetalleMatricula.id).where(*de_salida)
+        await session.execute(
+            delete(DetalleMatriculaGrupo).where(
+                DetalleMatriculaGrupo.detalle_id.in_(detalles)
+            )
+        )
+        await session.execute(delete(DetalleMatricula).where(*de_salida))
+    nuevos = [
+        DetalleMatricula(matricula_id=matricula.id, seccion_id=i)
+        for i in sorted(pedidas - guardadas)
+    ]
+    session.add_all(nuevos)
+    await session.flush()
+    session.add_all(
+        DetalleMatriculaGrupo(detalle_id=d.id, grupo_id=g)
+        for d in nuevos
+        for g in ofertadas[d.seccion_id].grupos
+    )
+    await auditoria.registrar(
+        session,
+        usuario_id=await identidad.usuario_id_de(session, persona_id),
+        accion=accion,
+        tabla=Matricula.__tablename__,
+        registro_id=matricula.id,
+        cambios={
+            "secciones": {
+                "antes": sorted(guardadas) if accion == "actualizar" else None,
+                "despues": sorted(pedidas),
+            }
+        },
+    )
+    await session.commit()
+    return await ver_matricula(session, persona_id)
