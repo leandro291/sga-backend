@@ -23,6 +23,9 @@
 - Pruebas: validación de Alejandra, cruces de teoría y del grupo elegido, una por regla del `POST`, bloqueo,
   cupo al guardar, dos `PUT` a la vez, número repetido y permisos; la fixture `escena` restaura deuda, máximo de
   créditos, cupos, fechas y correquisitos.
+- Corrección de la revisión: el `PUT` solo revisa el cupo de la sección en las altas nuevas; quien cambia de grupo dentro de
+  una sección llena (con él dentro) ya no recibe `409`, y solo se revisa el cupo del grupo nuevo. `completar` lanza un error
+  explícito en vez de un `assert`.
 - `SYSTEM-DESIGN.md` §7 (validación en la respuesta, cupo reservado, «Matricular» y la regla de bloqueo),
   `ARCHITECTURE.md` §9 y `CLAUDE.md`.
 

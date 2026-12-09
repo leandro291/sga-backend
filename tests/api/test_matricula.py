@@ -573,6 +573,23 @@ async def test_put_sin_cupo_de_grupo(sesion_demo: AsyncSession, escena: Escena):
     assert (await _pedir(escena.alejandra, [*resto, g91])).status_code == 200
 
 
+async def test_put_cambia_de_grupo_con_su_seccion_llena(
+    sesion_demo: AsyncSession, escena: Escena
+):
+    m = (await _pedir(escena.alejandra)).json()
+    resto = [e for e in _elegidas(m) if e != _curso(m, "ISEE601")["elegida"]]
+    g91 = _par(m, "ISEE601", "01S", "91G")
+    # Alejandra ocupa el último cupo de la sección: igual puede cambiar de grupo.
+    await _cupo(
+        sesion_demo,
+        Seccion,
+        g91["seccion"],
+        await _ocupados(sesion_demo, g91["seccion"]),
+    )
+
+    assert (await _pedir(escena.alejandra, [*resto, g91])).status_code == 200
+
+
 async def test_dos_put_a_la_vez_no_pasan_el_cupo(
     sesion_demo: AsyncSession, escena: Escena
 ):

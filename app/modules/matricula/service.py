@@ -317,14 +317,16 @@ async def _revisar_cupos(
     ofertadas: dict[int, SeccionOfertada],
     pedidas: dict[int, int | None],
     entran: list[int],
+    cambian: list[int],
 ) -> None:
-    """Bloquea las secciones que `entran` (o cambian de grupo), cuenta sus ocupados y
-    lanza `SinCupo` si la sección o el grupo elegido ya está lleno."""
-    await programacion.bloquear_secciones(session, entran)
+    """Bloquea las secciones que `entran` o `cambian` de grupo, cuenta sus ocupados y
+    lanza `SinCupo` si la sección (solo las que entran: las que cambian ya tienen al
+    alumno dentro) o el grupo elegido ya está lleno."""
+    await programacion.bloquear_secciones(session, sorted(entran + cambian))
     ocupadas = await _ocupados(session, DetalleMatricula.seccion_id, entran)
     if any(ocupadas.get(s, 0) >= ofertadas[s].cupo for s in entran):
         raise SinCupo("Esa sección ya no tiene cupo.")
-    grupos = {g: s for s in entran if (g := pedidas[s]) is not None}
+    grupos = {g: s for s in entran + cambian if (g := pedidas[s]) is not None}
     ocupados = await _ocupados(session, DetalleMatriculaGrupo.grupo_id, list(grupos))
     cupos = {g.id: g.cupo for s in grupos.values() for g in ofertadas[s].grupos}
     if any(ocupados.get(g, 0) >= cupos[g] for g in grupos):
@@ -358,7 +360,7 @@ async def guardar_borrador(
     }
     entran = sorted(pedidas.keys() - guardadas.keys())
     if entran or cambian:
-        await _revisar_cupos(session, ofertadas, pedidas, sorted(set(entran) | cambian))
+        await _revisar_cupos(session, ofertadas, pedidas, entran, sorted(cambian))
 
     try:
         accion = "actualizar"
@@ -447,7 +449,8 @@ async def completar(session: AsyncSession, persona_id: int) -> schemas.Matricula
     actual = await ver_matricula(session, persona_id)
     if motivos := _motivos(actual):
         raise NoSePuedeMatricular(f"No puedes matricularte: {'; '.join(motivos)}")
-    assert matricula is not None  # con 0 créditos ya se rechazó arriba
+    if matricula is None:  # sin matrícula son 0 créditos
+        raise NoSePuedeMatricular("No puedes matricularte: elige al menos un curso")
     matricula.estado = "completado"
     matricula.completada_en = ahora()
     await auditoria.registrar(
