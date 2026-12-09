@@ -237,6 +237,8 @@ async def periodo_por_codigo(
     session: AsyncSession, codigo: str
 ) -> PeriodoEnCurso | None:
     """El periodo con ese código (`2027A`), sea pasado, en curso o futuro; o `None`."""
+    if "\x00" in codigo:  # Postgres rechaza el NUL: 500 en vez de 404
+        return None
     periodo = (
         await session.execute(
             select(Periodo.id, Periodo.codigo).where(Periodo.codigo == codigo)

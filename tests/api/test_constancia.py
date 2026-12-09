@@ -60,6 +60,11 @@ async def test_periodo_inexistente_responde_404(cuentas: Any):
     assert (r.status_code, r.json()) == (404, _SIN_CONSTANCIA)
 
 
+async def test_periodo_con_byte_nulo_responde_404(cuentas: Any):
+    r = await _constancia(cuentas[0], "2026B%00")
+    assert (r.status_code, r.json()) == (404, _SIN_CONSTANCIA)
+
+
 async def test_permisos(cuentas: Any):
     assert (await _constancia(cuentas[1])).status_code == 403
     assert (await _constancia(None)).status_code == 401
