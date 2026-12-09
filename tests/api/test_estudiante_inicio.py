@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 from typing import Any
 
@@ -12,6 +13,8 @@ from app.modules.matricula import service
 from app.seed import datos
 
 pytestmark = pytest.mark.anyio
+
+FijarDeuda = Callable[[str, bool], Awaitable[None]]
 
 
 @pytest.fixture(autouse=True)
@@ -54,7 +57,8 @@ async def test_clases_del_jueves_con_su_estado(cuentas: Any):
     assert inicio["clases"][1]["aula"] == "Aula 302"
 
 
-async def test_matricula_deuda_y_siguiente(cuentas: Any):
+async def test_matricula_deuda_y_siguiente(cuentas: Any, fijar_deuda: FijarDeuda):
+    await fijar_deuda(datos.ALEJANDRA, True)
     inicio = (await _inicio(cuentas[0])).json()
     assert inicio["matricula"] == {
         "numero": datos.NUMEROS_ALEJANDRA["2026B"],
@@ -69,6 +73,11 @@ async def test_matricula_deuda_y_siguiente(cuentas: Any):
         "plazo_fin": "2027-03-26",
         "estado": "borrador",
     }
+
+
+async def test_sin_deuda(cuentas: Any, fijar_deuda: FijarDeuda):
+    await fijar_deuda(datos.ALEJANDRA, False)
+    assert (await _inicio(cuentas[0])).json()["deuda_pendiente"] is False
 
 
 async def test_domingo_sin_clases_con_matricula(

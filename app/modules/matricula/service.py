@@ -473,6 +473,14 @@ def _estado_clase(inicio: time, fin: time, hora: time) -> schemas.EstadoClase:
     return "ahora" if inicio <= hora else "pendiente"
 
 
+async def deuda_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> schemas.DeudaEstudiante:
+    """Si el estudiante tiene deuda pendiente. Solo lee."""
+    estudiante = await session.get_one(Estudiante, persona_id)
+    return schemas.DeudaEstudiante(deuda_pendiente=estudiante.deuda_pendiente)
+
+
 async def inicio_estudiante(
     session: AsyncSession, persona_id: int
 ) -> schemas.InicioEstudiante:

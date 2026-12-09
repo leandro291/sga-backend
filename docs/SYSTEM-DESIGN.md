@@ -30,11 +30,12 @@ correos `@unac.edu.pe` inventados.
 módulo de backend, tabla ni endpoints propios; se reconsidera si dejan de serlo.
 - **Anuncios y notificaciones:** textos fijos de ejemplo que pinta el front. No reaccionan a notas ni vencimientos
   reales, y «Mi último trámite» del inicio también es texto fijo; así se simplifican RF-43 y RF-44.
-- **Deuda y pagos simulados:** la deuda es un dato fijo de cada estudiante (pagada o pendiente) que pone el seed. El
-  servicio de matrícula lo lee para bloquear (RF-16, RF-35, regla 3) y el front lo muestra. Una deuda solo en el
-  front no bloquearía nada y la validación va siempre en el backend; un dato del estudiante lo cumple sin módulo
-  ni modelo propio. La excepción autorizada de la regla 3 se simula cambiando ese dato en el seed. No hay pasarela
-  ni conciliación; Stripe en modo prueba (orden de pago y «Verificar pago») queda como nota, no descartado.
+- **Deuda y pagos simulados:** la deuda es un dato fijo de cada estudiante (pagada o pendiente) que pone el seed (9 de
+  90 con deuda; Alejandra no debe). El servicio de matrícula lo lee para bloquear (RF-16, RF-35, regla 3) y el front
+  lo muestra, con `GET /api/v1/estudiante/deuda`. Una deuda solo en el front no bloquearía nada y la validación va
+  siempre en el backend; un dato del estudiante lo cumple sin módulo ni modelo propio. La excepción autorizada de la
+  regla 3 se simula cambiando ese dato en el seed. No hay pasarela ni conciliación; Stripe en modo prueba (orden de
+  pago y «Verificar pago») queda como nota, no descartado.
 
 ## 2. Roles
 
@@ -123,7 +124,7 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
 1. Sin prerrequisitos aprobados no hay matrícula en el curso.
 2. El total de créditos matriculados no supera el máximo del periodo: **22 créditos** (`periodo.max_creditos`, que
    carga el seed).
-3. No hay matrícula con deuda pendiente, salvo excepción autorizada (se simula cambiando el dato en el seed).
+3. No hay matrícula con deuda pendiente, salvo excepción autorizada (se simula cambiando el dato en la base: `docs/SETUP.md`, «Ver el caso con deuda»).
 4. Una sección no supera su cupo; los grupos tienen cupo propio.
 5. Sin cruces de horario del estudiante, del docente ni del aula. La app valida solo los del estudiante; los del docente y del aula los evita el seed, porque sin panel nadie crea horarios.
 6. Tras el cierre del acta, las notas no se cambian desde la app; la corrección con autorización y auditoría es futura.
@@ -238,6 +239,14 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 3. WeasyPrint genera el PDF fuera del bucle async y se entrega. Detalle técnico: [ARCHITECTURE.md](ARCHITECTURE.md).
 4. El reconocimiento de mérito no se guarda: se genera en PDF al pedirlo, sin QR, y su N.º de registro se calcula.
 
+**Deuda (RF-35)**
+1. `GET /api/v1/estudiante/deuda` (solo estudiante) responde `200` `{"deuda_pendiente": true | false}`: el dato fijo del
+   estudiante, sin monto, periodo ni matrícula; `401` sin token y `403` si no es estudiante. Solo lee.
+2. El seed deja con deuda a 9 de 90 estudiantes (uno de cada diez, p. ej. María José Chávez, 2415210309); Alejandra Quispe
+   (2415210318) no debe. Los montos, conceptos y fechas de la ventana «Deudas y pagos» son un ejemplo fijo del front.
+3. «Verificar pago» es parte del PR hermano del frontend (aún no existe aquí) y no paga: el front vuelve a pedir la
+   matrícula y muestra lo que el back valida.
+
 **Verificación pública (`/verificar/{código}`)**
 1. Quien escanea el QR abre la página pública del front, sin sesión.
 2. El front consulta `GET /api/v1/verificar/{código}`: público (sin Clerk) y de solo lectura. Responde `200` con
@@ -293,10 +302,6 @@ Incluye a Alejandra Quispe Huamán (2415210318) y al Dr. Jorge Villanueva. Corre
 **Pendiente: desbloquear una matrícula completada.** Hoy no hay forma de hacerlo desde la app (regla de **Bloqueo** en
 §7, «Matrícula (RF-16, RF-20)», punto 3). Lo hará personal administrativo, rol futuro, después del MVP. Mientras tanto, para
 repetir una demo hay que correr el seed otra vez.
-
-**Pendiente: la deuda de Alejandra en el seed.** Alejandra Quispe Huamán tiene deuda pendiente, así que no puede
-matricularse (regla 3) hasta la 3.5, deudas y pagos. Para ver el caso exitoso hay que usar un estudiante sin deuda o
-quitarla en la base; las pruebas la quitan en su fixture `escena`.
 
 **Pendiente: tope de créditos en el `PUT`.** `PUT /api/v1/matricula` acepta una lista que pasa del máximo de créditos:
 hoy solo la pantalla impide marcar un curso que pase de 22 y `completar` lo rechaza (regla 2). Que el `PUT` también

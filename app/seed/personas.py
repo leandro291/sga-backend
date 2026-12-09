@@ -140,7 +140,7 @@ async def cargar(
             plan_id=est.planes[a.plan],
             sede_id=est.sede_id,
             periodo_ingreso_id=est.periodos[a.cohorte].id,
-            deuda_pendiente=a.codigo == datos.ALEJANDRA or i % datos.DEUDA_CADA == 3,
+            deuda_pendiente=i % datos.DEUDA_CADA == 3,
         )
         for i, a in enumerate(alumnos)
     )

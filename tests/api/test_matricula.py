@@ -79,6 +79,16 @@ async def _valores(session: AsyncSession, clave: Any, valor: Any) -> dict[Any, A
     return {k: v for k, v in await session.execute(select(clave, valor))}
 
 
+async def _deuda(session: AsyncSession, valor: bool, *claims: dict[str, str]) -> None:
+    ids = [int(c["external_id"]) for c in claims]
+    await session.execute(
+        update(Estudiante)
+        .where(Estudiante.persona_id.in_(ids))
+        .values(deuda_pendiente=valor)
+    )
+    await session.commit()
+
+
 async def _restaurar(
     session: AsyncSession, clave: Any, valor: Any, original: dict[Any, Any]
 ) -> None:
@@ -92,9 +102,10 @@ async def _restaurar(
 
 @pytest.fixture
 async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
-    """Enlaza las cuentas y, al terminar, restaura el borrador 2027A de Alejandra, los
-    estados y fechas de las matrículas, las deudas, los máximos de créditos, los cupos
-    y los correquisitos, y borra las matrículas y la auditoría nuevas."""
+    """Enlaza las cuentas, deja a Alejandra sin deuda y, al terminar, restaura el
+    borrador 2027A de Alejandra, los estados y fechas de las matrículas, las deudas,
+    los máximos de créditos, los cupos y los correquisitos, y borra las matrículas y la
+    auditoría nuevas."""
     personas = await personas_demo(sesion_demo)
     raiz = await organizacion_raiz(sesion_demo)
     alejandra, villanueva = personas["estudiante"], personas["docente"]
@@ -113,6 +124,7 @@ async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
     borrador = await _id_de(sesion_demo, datos.NUMEROS_ALEJANDRA["2027A"])
     anterior = await _id_de(sesion_demo, datos.NUMEROS_ALEJANDRA["2026B"])
     original = await _detalles(sesion_demo, borrador)
+    alejandra_claims = {"sub": "user_a", "external_id": str(alejandra.id)}
     ultima_matricula = await sesion_demo.scalar(select(func.max(Matricula.id)))
     ultima_auditoria = await sesion_demo.scalar(select(func.max(Auditoria.id))) or 0
     columnas = (
@@ -124,6 +136,7 @@ async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
         (Grupo.id, Grupo.cupo),
     )
     originales = [await _valores(sesion_demo, c, v) for c, v in columnas]
+    await _deuda(sesion_demo, False, alejandra_claims)
     correquisitos = [
         tuple(fila)
         for fila in await sesion_demo.execute(
@@ -134,7 +147,7 @@ async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
     ]
 
     yield Escena(
-        {"sub": "user_a", "external_id": str(alejandra.id)},
+        alejandra_claims,
         {"sub": "user_d", "external_id": str(villanueva.id)},
         {"sub": "user_o", "external_id": str(otro)},
         borrador,
@@ -243,7 +256,7 @@ async def test_lista_de_alejandra(escena: Escena):
         "plazo_fin": "2027-03-26",
         "plan": "Plan de estudios 2023",
         "sede": "Callao",
-        "deuda_pendiente": True,
+        "deuda_pendiente": False,
         "max_creditos": 22,
         "numero": "52-1068204",
         "estado": "borrador",
@@ -652,16 +665,6 @@ async def test_put_con_numero_repetido_responde_409(
     assert await sesion_demo.scalar(borradores) == 0
 
 
-async def _sin_deuda(session: AsyncSession, *claims: dict[str, str]) -> None:
-    ids = [int(c["external_id"]) for c in claims]
-    await session.execute(
-        update(Estudiante)
-        .where(Estudiante.persona_id.in_(ids))
-        .values(deuda_pendiente=False)
-    )
-    await session.commit()
-
-
 async def _rechazo(r: Response, motivos: str, estado: int = 422) -> None:
     assert (r.status_code, r.json()) == (
         estado,
@@ -669,14 +672,16 @@ async def _rechazo(r: Response, motivos: str, estado: int = 422) -> None:
     )
 
 
-async def test_matricular_con_deuda_se_rechaza(escena: Escena):
+async def test_matricular_con_deuda_se_rechaza(
+    sesion_demo: AsyncSession, escena: Escena
+):
+    await _deuda(sesion_demo, True, escena.alejandra)
     r = await _pedir(escena.alejandra, completar=True)
 
     await _rechazo(r, "tienes una deuda pendiente")
 
 
 async def test_matricular_audita_y_bloquea(sesion_demo: AsyncSession, escena: Escena):
-    await _sin_deuda(sesion_demo, escena.alejandra)
     antes = await _detalles(sesion_demo, escena.borrador)
 
     r = await _pedir(escena.alejandra, completar=True)
@@ -708,7 +713,7 @@ async def test_matricular_audita_y_bloquea(sesion_demo: AsyncSession, escena: Es
 async def test_matricular_pasa_el_maximo_de_creditos(
     sesion_demo: AsyncSession, escena: Escena
 ):
-    await _sin_deuda(sesion_demo, escena.alejandra, escena.otro)
+    await _deuda(sesion_demo, False, escena.otro)
     await sesion_demo.execute(update(Periodo).values(max_creditos=12))
     await sesion_demo.commit()
 
@@ -721,7 +726,6 @@ async def test_matricular_pasa_el_maximo_de_creditos(
 
 
 async def test_matricular_con_cruce(sesion_demo: AsyncSession, escena: Escena):
-    await _sin_deuda(sesion_demo, escena.alejandra)
     m = (await _pedir(escena.alejandra)).json()
     cruzados = [_par(m, "ISEE602", "01S", "90G"), _par(m, "ISEE603", "01S", "90G")]
     assert (await _pedir(escena.alejandra, cruzados)).status_code == 200
@@ -732,7 +736,6 @@ async def test_matricular_con_cruce(sesion_demo: AsyncSession, escena: Escena):
 
 
 async def test_matricular_sin_cupo(sesion_demo: AsyncSession, escena: Escena):
-    await _sin_deuda(sesion_demo, escena.alejandra)
     m = (await _pedir(escena.alejandra)).json()
     isee604 = _par(m, "ISEE604", "01S", "90G")
     assert (await _pedir(escena.otro, [isee604])).status_code == 200
@@ -746,7 +749,6 @@ async def test_matricular_sin_cupo(sesion_demo: AsyncSession, escena: Escena):
 async def test_matricular_con_correquisito_faltante(
     sesion_demo: AsyncSession, escena: Escena
 ):
-    await _sin_deuda(sesion_demo, escena.alejandra)
     plan = select(PlanEstudios.id).where(PlanEstudios.nombre == "Plan de estudios 2023")
     codigos = await sesion_demo.execute(
         select(Curso.codigo, Curso.id).where(
