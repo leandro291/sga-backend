@@ -226,8 +226,15 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 4. Los anuncios (RF-43), los accesos directos (RF-45) y «Mi último trámite» son texto fijo del front: no pasan por el endpoint.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
-1. El estudiante la pide de su matrícula completada y el servicio crea el `Documento` con un código de verificación único; cada descarga reutiliza ese código.
-2. Se arma el HTML con una plantilla y los datos, más un QR que apunta a `/verificar/{código}`.
+1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
+   su matrícula `completado` de **cualquier periodo** (pasado, en curso o futuro). Periodo inexistente, sin matrícula o en
+   borrador responde `404` «No tienes una matrícula completada en ese periodo.». Es un `GET` idempotente aunque
+   la primera vez crea el `Documento` (código de verificación único, y una entrada de auditoría `crear`); cada descarga
+   reutiliza ese código. Responde `Content-Disposition: inline; filename="Constancia_Matricula_{periodo}_{número}.pdf"`.
+2. `matricula.service.datos_constancia` reúne los cursos (código, nombre, créditos, sección y grupo, y su horario por día
+   y hora, sin aula), el total de créditos, el código de estudiante, el plan y la sede; `constancias.service.constancia_pdf`
+   le suma el titular y la fecha de emisión (hora de Lima), arma el HTML con la plantilla `constancia.html` y un QR que
+   apunta a `/verificar/{código}`, y escribe el código también en texto por si el QR no se lee. Una hoja A4.
 3. WeasyPrint genera el PDF fuera del bucle async y se entrega. Detalle técnico: [ARCHITECTURE.md](ARCHITECTURE.md).
 4. El reconocimiento de mérito no se guarda: se genera en PDF al pedirlo, sin QR, y su N.º de registro se calcula.
 

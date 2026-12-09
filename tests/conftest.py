@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -75,3 +75,72 @@ async def matricula_2026b_alejandra(sesion_demo: AsyncSession) -> int:
             select(Matricula.id).where(Matricula.numero == numero)
         )
     ).scalar_one()
+
+
+@pytest.fixture
+async def en_borrador(
+    sesion_demo: AsyncSession, matricula_2026b_alejandra: int
+) -> AsyncIterator[None]:
+    """La matrícula 2026B de Alejandra en borrador; al terminar, la devuelve."""
+    from app.modules.matricula.models import Matricula
+
+    original = await sesion_demo.scalar(
+        select(Matricula.estado).where(Matricula.id == matricula_2026b_alejandra)
+    )
+    antes = update(Matricula).where(Matricula.id == matricula_2026b_alejandra)
+    await sesion_demo.execute(antes.values(estado="borrador"))
+    await sesion_demo.commit()
+    yield
+    await sesion_demo.execute(antes.values(estado=original))
+    await sesion_demo.commit()
+
+
+@pytest.fixture
+async def completada_2027a_alejandra(sesion_demo: AsyncSession) -> AsyncIterator[int]:
+    """La matrícula 2027A de Alejandra (borrador en el seed) completada; al terminar, la
+    devuelve a borrador. Da su `id`."""
+    from app.modules.matricula.models import Matricula
+    from app.seed import datos
+
+    fila = update(Matricula).where(Matricula.numero == datos.NUMEROS_ALEJANDRA["2027A"])
+    await sesion_demo.execute(fila.values(estado="completado"))
+    await sesion_demo.commit()
+    yield (
+        await sesion_demo.execute(
+            select(Matricula.id).where(
+                Matricula.numero == datos.NUMEROS_ALEJANDRA["2027A"]
+            )
+        )
+    ).scalar_one()
+    await sesion_demo.execute(fila.values(estado="borrador"))
+    await sesion_demo.commit()
+
+
+@pytest.fixture
+async def cuentas(sesion_demo: AsyncSession) -> tuple[dict[str, str], dict[str, str]]:
+    """Enlaza a Alejandra y al docente; devuelve sus claims."""
+    from app.modules.identidad.service import enlazar_usuario
+    from app.seed.clerk import organizacion_raiz, personas_demo
+
+    personas = await personas_demo(sesion_demo)
+    raiz = await organizacion_raiz(sesion_demo)
+    alejandra, villanueva = personas["estudiante"], personas["docente"]
+    await enlazar_usuario(sesion_demo, alejandra.id, "user_a", "estudiante", raiz)
+    await enlazar_usuario(sesion_demo, villanueva.id, "user_d", "docente", raiz)
+    await sesion_demo.commit()
+    return (
+        {"sub": "user_a", "external_id": str(alejandra.id)},
+        {"sub": "user_d", "external_id": str(villanueva.id)},
+    )
+
+
+@pytest.fixture
+async def documentos_limpios(sesion_demo: AsyncSession) -> AsyncIterator[None]:
+    """Al terminar, borra los `documento` y su auditoría que dejó el test."""
+    from app.modules.auditoria.models import Auditoria
+    from app.modules.constancias.models import Documento
+
+    yield
+    await sesion_demo.execute(delete(Documento))
+    await sesion_demo.execute(delete(Auditoria).where(Auditoria.tabla == "documento"))
+    await sesion_demo.commit()

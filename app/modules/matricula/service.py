@@ -20,6 +20,7 @@ from app.modules.matricula.exceptions import (
     NoSePuedeMatricular,
     SeccionInvalida,
     SinCupo,
+    SinMatriculaCompletada,
     SinPeriodo,
 )
 from app.modules.matricula.models import (
@@ -539,4 +540,55 @@ async def inicio_estudiante(
         )
         if siguiente
         else None,
+    )
+
+
+async def datos_constancia(
+    session: AsyncSession, persona_id: int, periodo: str
+) -> schemas.DatosConstancia:
+    """Los cursos, créditos y horario de la matrícula completada de ese periodo.
+
+    Lanza `SinMatriculaCompletada` si el periodo no existe o no hay matrícula, o está en
+    borrador. Solo lee: no escribe nada.
+    """
+    actual = await programacion.periodo_por_codigo(session, periodo)
+    matricula = await _matricula_de(session, persona_id, actual.id) if actual else None
+    if actual is None or matricula is None or matricula.estado != "completado":
+        raise SinMatriculaCompletada
+    estudiante = await session.get_one(Estudiante, persona_id)
+    elegidas = await _detalles(session, matricula)
+    curso_ids = await programacion.cursos_de_secciones(session, list(elegidas))
+    secciones = {
+        s.curso_id: s
+        for s in await programacion.secciones_de(session, actual.id, list(curso_ids))
+        if s.id in elegidas
+    }
+    cursos: list[schemas.CursoConstancia] = []
+    for c in await planes_estudio.cursos_del_plan(session, estudiante.plan_id):
+        if c.id not in secciones:
+            continue
+        s = secciones[c.id]
+        grupo = next((g for g in s.grupos if g.id == elegidas[s.id][1]), None)
+        cursos.append(
+            schemas.CursoConstancia(
+                codigo=c.codigo,
+                nombre=c.nombre,
+                creditos=c.creditos,
+                seccion=s.codigo,
+                grupo=grupo.codigo if grupo else None,
+                bloques=sorted(
+                    s.bloques + (grupo.bloques if grupo else []),
+                    key=lambda b: (b.dia, b.inicio),
+                ),
+            )
+        )
+    return schemas.DatosConstancia(
+        matricula_id=matricula.id,
+        numero=matricula.numero,
+        periodo=actual.codigo,
+        codigo_estudiante=estudiante.codigo,
+        plan=await planes_estudio.nombre_plan(session, estudiante.plan_id),
+        sede=await estructura_academica.nombre_sede(session, estudiante.sede_id),
+        cursos=cursos,
+        total_creditos=sum(c.creditos for c in cursos),
     )

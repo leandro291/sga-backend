@@ -144,3 +144,29 @@ class InicioEstudiante(BaseModel):
     matricula: MatriculaActual | None
     deuda_pendiente: bool
     siguiente: SiguienteMatricula | None
+
+
+class CursoConstancia(BaseModel):
+    """Un curso de la constancia; `bloques` son los de la sección y los de su grupo,
+    por día y hora."""
+
+    codigo: str
+    nombre: str
+    creditos: int
+    seccion: str
+    grupo: str | None
+    bloques: list[Bloque]
+
+
+class DatosConstancia(BaseModel):
+    """Lo de la constancia que sabe `matricula`; el nombre del titular lo pone
+    `constancias`."""
+
+    matricula_id: int
+    numero: str
+    periodo: str
+    codigo_estudiante: str
+    plan: str
+    sede: str
+    cursos: list[CursoConstancia]
+    total_creditos: int

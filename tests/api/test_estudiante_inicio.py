@@ -1,38 +1,17 @@
-from collections.abc import AsyncIterator
 from datetime import date, datetime
 from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
 from app.core.config import settings
 from app.core.fecha import LIMA
 from app.main import app
-from app.modules.identidad.service import enlazar_usuario
 from app.modules.matricula import service
-from app.modules.matricula.models import Matricula
 from app.seed import datos
-from app.seed.clerk import organizacion_raiz, personas_demo
 
 pytestmark = pytest.mark.anyio
-
-
-@pytest.fixture
-async def cuentas(sesion_demo: AsyncSession) -> tuple[dict[str, str], dict[str, str]]:
-    """Enlaza a Alejandra y al docente; devuelve sus claims."""
-    personas = await personas_demo(sesion_demo)
-    raiz = await organizacion_raiz(sesion_demo)
-    alejandra, villanueva = personas["estudiante"], personas["docente"]
-    await enlazar_usuario(sesion_demo, alejandra.id, "user_a", "estudiante", raiz)
-    await enlazar_usuario(sesion_demo, villanueva.id, "user_d", "docente", raiz)
-    await sesion_demo.commit()
-    return (
-        {"sub": "user_a", "external_id": str(alejandra.id)},
-        {"sub": "user_d", "external_id": str(villanueva.id)},
-    )
 
 
 @pytest.fixture(autouse=True)
@@ -110,22 +89,6 @@ async def test_sin_periodo_en_curso(cuentas: Any, monkeypatch: pytest.MonkeyPatc
         [],
     )
     assert inicio["siguiente"]["periodo"] == "2027A"
-
-
-@pytest.fixture
-async def en_borrador(
-    sesion_demo: AsyncSession, matricula_2026b_alejandra: int
-) -> AsyncIterator[None]:
-    """La matrícula 2026B de Alejandra en borrador; al terminar, la devuelve."""
-    original = await sesion_demo.scalar(
-        select(Matricula.estado).where(Matricula.id == matricula_2026b_alejandra)
-    )
-    antes = update(Matricula).where(Matricula.id == matricula_2026b_alejandra)
-    await sesion_demo.execute(antes.values(estado="borrador"))
-    await sesion_demo.commit()
-    yield
-    await sesion_demo.execute(antes.values(estado=original))
-    await sesion_demo.commit()
 
 
 async def test_matricula_en_borrador_no_da_horario(cuentas: Any, en_borrador: None):
