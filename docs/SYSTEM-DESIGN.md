@@ -270,3 +270,15 @@ todos aprueban (notas de 11 a 20).
 **Decidido: volumen del seed.** 1 facultad, 1 escuela (Ingeniería de Sistemas) y 1 sede (Callao). Planes 2019, 2023 y
 2026, de unos 66 cursos cada uno. Periodos de 2024B a 2027A. Unos 12 docentes y unos 90 estudiantes; cupo de 22 por sección.
 Incluye a Alejandra Quispe Huamán (2415210318) y al Dr. Jorge Villanueva. Correos `@unac.edu.pe` ficticios.
+
+**Pendiente: desbloquear una matrícula completada.** Hoy no hay forma de hacerlo desde la app (regla de **Bloqueo** en
+§7, «Matrícula (RF-16, RF-20)», punto 3). Lo hará personal administrativo, rol futuro, después del MVP. Mientras tanto, para
+repetir una demo hay que correr el seed otra vez.
+
+**Pendiente: la deuda de Alejandra en el seed.** Alejandra Quispe Huamán tiene deuda pendiente, así que no puede
+matricularse (regla 3) hasta la 3.5, deudas y pagos. Para ver el caso exitoso hay que usar un estudiante sin deuda o
+quitarla en la base; las pruebas la quitan en su fixture `escena`.
+
+**Pendiente: tope de créditos en el `PUT`.** `PUT /api/v1/matricula` acepta una lista que pasa del máximo de créditos:
+hoy solo la pantalla impide marcar un curso que pase de 22 y `completar` lo rechaza (regla 2). Que el `PUT` también
+lo rechace cambia el contrato y va por spec.

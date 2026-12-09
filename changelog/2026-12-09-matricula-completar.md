@@ -30,6 +30,7 @@
   solo se cuenta en las que entran.
 - `SYSTEM-DESIGN.md` §7 (validación en la respuesta, cupo reservado, «Matricular» y la regla de bloqueo),
   `ARCHITECTURE.md` §9 y `CLAUDE.md`.
+- Pendientes anotados en `SYSTEM-DESIGN.md` §9: desbloquear una matrícula completada, la deuda de Alejandra en el seed y el tope de créditos del `PUT`.
 
 ## Por qué
 Segunda mitad de RF-16 y RF-20, más RF-35 (tarjeta 3.2): el estudiante ve si su borrador cumple las reglas y se
