@@ -52,16 +52,16 @@ async def test_periodos_entre(sesion_demo: AsyncSession):
     assert await periodos_entre(sesion_demo, hasta, hasta) == 0
 
 
-async def test_secciones_de_trae_grupos_y_bloques(sesion_demo: AsyncSession):
+async def test_secciones_de_separa_los_bloques_de_cada_grupo(sesion_demo: AsyncSession):
     curso = await _isee601(sesion_demo)
     periodo = await _periodo(sesion_demo, "2027A")
     s01, s02 = await secciones_de(sesion_demo, periodo, [curso])
     assert (s01.codigo, s02.codigo) == ("01S", "02S")
-    assert len(s01.grupos) == 1
-    # La teoría es de la sección; el laboratorio, de su grupo 90G.
-    assert s01.bloques == [
-        Bloque(tipo="T", dia=1, inicio=time(8, 0), fin=time(9, 40)),
-        Bloque(tipo="L", dia=3, inicio=time(13, 50), fin=time(17, 10)),
+    # La teoría es de la sección; el laboratorio, de cada grupo.
+    assert s01.bloques == [Bloque(tipo="T", dia=1, inicio=time(8, 0), fin=time(9, 40))]
+    assert [(g.codigo, g.bloques) for g in s01.grupos] == [
+        ("90G", [Bloque(tipo="L", dia=3, inicio=time(13, 50), fin=time(17, 10))]),
+        ("91G", [Bloque(tipo="L", dia=4, inicio=time(13, 50), fin=time(17, 10))]),
     ]
 
 

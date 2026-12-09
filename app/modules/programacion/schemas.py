@@ -34,12 +34,21 @@ class Bloque(BaseModel):
     fin: time
 
 
+class GrupoOfertado(BaseModel):
+    """Un grupo de laboratorio o práctica con sus propios bloques."""
+
+    id: int
+    codigo: str
+    cupo: int
+    bloques: list[Bloque]
+
+
 class SeccionOfertada(BaseModel):
-    """Una sección del periodo con sus grupos y los bloques de ella y de sus grupos."""
+    """Una sección del periodo: sus bloques (sin los de sus grupos) y sus grupos."""
 
     id: int
     curso_id: int
     codigo: str
     cupo: int
-    grupos: list[int]
+    grupos: list[GrupoOfertado]
     bloques: list[Bloque]

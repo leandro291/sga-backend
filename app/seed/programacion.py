@@ -47,7 +47,7 @@ class SeccionSeed:
     codigo: str
     cohorte: str | None
     bloque: int  # bloque de alumnos de su cohorte (secciones que comparten alumnos)
-    grupos: list[int]
+    grupos: dict[str, int]  # código → id
     bloques: list[BloqueSeed]
     fija: datos.SeccionFija | None
     inscritos: int = 0
@@ -104,6 +104,11 @@ class _Ocupacion:
     )
 
 
+def _grupo(tipo: str) -> str | None:
+    """El laboratorio va al grupo 90G; la teoría y la práctica, a la sección."""
+    return datos.GRUPO_LABORATORIO if tipo == "L" else None
+
+
 def _piezas_del_curso(curso: Curso) -> list[_Pieza]:
     piezas = []
     for tipo, horas in (
@@ -112,8 +117,7 @@ def _piezas_del_curso(curso: Curso) -> list[_Pieza]:
         ("L", curso.horas_laboratorio),
     ):
         if horas:
-            grupo = datos.GRUPO_LABORATORIO if tipo == "L" else None
-            piezas.append(_Pieza(tipo, 2 if horas >= 3 else 1, grupo=grupo))
+            piezas.append(_Pieza(tipo, 2 if horas >= 3 else 1, grupo=_grupo(tipo)))
     return piezas
 
 
@@ -133,9 +137,9 @@ def _ofertas(est: Estructura, per: Personas) -> list[_Plan]:
                         largo,
                         dia,
                         franja,
-                        grupo=datos.GRUPO_LABORATORIO if tipo == "L" else None,
+                        grupo=propio[0] if propio else _grupo(tipo),
                     )
-                    for tipo, dia, franja, largo in bloques
+                    for tipo, dia, franja, largo, *propio in bloques
                 ]
                 planes.append(
                     _Plan("2027A", por_codigo[curso], codigo, None, 0, None, piezas)
@@ -296,19 +300,19 @@ async def cargar(
     session.add_all(secciones)
     await session.flush()
 
-    grupos: list[tuple[int, str]] = []  # (índice del plan, código)
+    grupos: list[tuple[int, str, int]] = []  # (índice del plan, código, cupo)
     for i, p in enumerate(planes):
         codigos = dict.fromkeys(z.grupo for z in p.piezas if z.grupo)
-        grupos += [(i, c) for c in codigos]
+        grupos += [(i, c, math.ceil(datos.CUPO / len(codigos))) for c in codigos]
     filas_grupo = [
-        Grupo(seccion_id=secciones[i].id, codigo=c, cupo=datos.CUPO) for i, c in grupos
+        Grupo(seccion_id=secciones[i].id, codigo=c, cupo=cupo) for i, c, cupo in grupos
     ]
     session.add_all(filas_grupo)
     await session.flush()
-    id_grupo = {(i, c): g.id for (i, c), g in zip(grupos, filas_grupo, strict=True)}
-    grupos_de: dict[int, list[int]] = defaultdict(list)
-    for (i, _), g in id_grupo.items():
-        grupos_de[i].append(g)
+    id_grupo = {(i, c): g.id for (i, c, _), g in zip(grupos, filas_grupo, strict=True)}
+    grupos_de: dict[int, dict[str, int]] = defaultdict(dict)
+    for (i, c), g in id_grupo.items():
+        grupos_de[i][c] = g
 
     horarios: list[tuple[int, _Pieza, Horario]] = []
     for i, p in enumerate(planes):

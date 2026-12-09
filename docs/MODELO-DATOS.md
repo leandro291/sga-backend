@@ -347,7 +347,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 | `periodo` | `programacion` | RF-10, regla 2 |
 | `evento_calendario` | `programacion` | RF-10; matrícula del 15 al 26 de marzo, fin del registro de la Unidad 4 |
 | `seccion` | `programacion` | RF-11, RF-12, RF-37, RF-38, regla 4 |
-| `grupo` | `programacion` | RF-11, regla 4; grupos 90G y 02P |
+| `grupo` | `programacion` | RF-11, regla 4; 2026B: 90G (laboratorio) y 02P (práctica); 2027A: 90G a 92G, de laboratorio o de práctica |
 | `horario` | `programacion` | RF-12, regla 5 |
 | `tema_semana` | `programacion` | RF-37; temas por semana del lienzo |
 | `material` | `programacion` | RF-37, RF-38; «Sílabo y material» |

@@ -3,6 +3,7 @@ from typing import cast
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from app.modules.auditoria import service as auditoria
 from app.modules.estructura_academica import service as estructura_academica
@@ -52,25 +53,43 @@ async def _matricula_de(
     )
 
 
-async def _secciones_de(session: AsyncSession, matricula: Matricula | None) -> set[int]:
+async def _detalles(
+    session: AsyncSession, matricula: Matricula | None
+) -> dict[int, tuple[int, int | None]]:
+    """Sección → (detalle, grupo elegido) de cada detalle de la matrícula."""
     if matricula is None:
-        return set()
-    return set(
-        await session.scalars(
-            select(DetalleMatricula.seccion_id).where(
-                DetalleMatricula.matricula_id == matricula.id
-            )
+        return {}
+    filas = await session.execute(
+        select(
+            DetalleMatricula.seccion_id,
+            DetalleMatricula.id,
+            DetalleMatriculaGrupo.grupo_id,
         )
+        .outerjoin(
+            DetalleMatriculaGrupo,
+            DetalleMatriculaGrupo.detalle_id == DetalleMatricula.id,
+        )
+        .where(DetalleMatricula.matricula_id == matricula.id)
     )
+    return {
+        seccion_id: (detalle_id, grupo_id) for seccion_id, detalle_id, grupo_id in filas
+    }
+
+
+async def _ciclo(session: AsyncSession, estudiante: Estudiante, periodo_id: int) -> int:
+    """El ciclo que el estudiante matricula: periodos desde su ingreso, más uno."""
+    desde = estudiante.periodo_ingreso_id
+    return await programacion.periodos_entre(session, desde, periodo_id) + 1
 
 
 async def _oferta(
     session: AsyncSession, estudiante: Estudiante, periodo_id: int
 ) -> tuple[list[CursoDelPlan], set[int], dict[int, list[SeccionOfertada]]]:
-    """Cursos del plan sin aprobar, cursos aprobados y secciones de cada habilitado.
+    """Cursos que puede matricular, cursos aprobados y secciones de cada curso.
 
-    Aprobado = de una matrícula completada de otro periodo; habilitado = con todos sus
-    prerrequisitos aprobados.
+    Aprobado = de una matrícula completada de otro periodo. Se lista un curso sin
+    aprobar, con todos sus prerrequisitos aprobados, de su ciclo o anterior (o
+    electivo de cualquier ciclo) y con al menos una sección en el periodo.
     """
     completadas = (
         select(DetalleMatricula.seccion_id)
@@ -84,18 +103,30 @@ async def _oferta(
     aprobados = await programacion.cursos_de_secciones(
         session, list(await session.scalars(completadas))
     )
-    pendientes = [
+    ciclo = await _ciclo(session, estudiante, periodo_id)
+    candidatos = [
         c
         for c in await planes_estudio.cursos_del_plan(session, estudiante.plan_id)
         if c.id not in aprobados
-    ]
-    habilitados = [
-        c.id for c in pendientes if all(r.id in aprobados for r in c.requisitos)
+        and all(r.id in aprobados for r in c.requisitos)
+        and (c.ciclo <= ciclo or c.condicion == "electivo")
     ]
     por_curso: dict[int, list[SeccionOfertada]] = defaultdict(list)
-    for seccion in await programacion.secciones_de(session, periodo_id, habilitados):
+    for seccion in await programacion.secciones_de(
+        session, periodo_id, [c.id for c in candidatos]
+    ):
         por_curso[seccion.curso_id].append(seccion)
-    return pendientes, aprobados, por_curso
+    return [c for c in candidatos if c.id in por_curso], aprobados, por_curso
+
+
+async def _ocupados(
+    session: AsyncSession, columna: InstrumentedAttribute[int], ids: list[int]
+) -> dict[int, int]:
+    """Cuántas filas de matrícula (borrador o completada) tiene cada id de `columna`."""
+    filas = await session.execute(
+        select(columna, func.count()).where(columna.in_(ids)).group_by(columna)
+    )
+    return {i: n for i, n in filas}
 
 
 async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matricula:
@@ -103,15 +134,21 @@ async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matri
     periodo = await _periodo(session)
     estudiante = await session.get_one(Estudiante, persona_id)
     matricula = await _matricula_de(session, persona_id, periodo.id)
-    pendientes, aprobados, por_curso = await _oferta(session, estudiante, periodo.id)
-    ofertadas = [s.id for secciones in por_curso.values() for s in secciones]
-    contados = await session.execute(
-        select(DetalleMatricula.seccion_id, func.count())
-        .where(DetalleMatricula.seccion_id.in_(ofertadas))
-        .group_by(DetalleMatricula.seccion_id)
+    cursos, aprobados, por_curso = await _oferta(session, estudiante, periodo.id)
+    ofertadas = [s for secciones in por_curso.values() for s in secciones]
+    de_seccion = await _ocupados(
+        session, DetalleMatricula.seccion_id, [s.id for s in ofertadas]
     )
-    ocupados = {seccion_id: n for seccion_id, n in contados}
-    elegidas = await _secciones_de(session, matricula)
+    de_grupo = await _ocupados(
+        session,
+        DetalleMatriculaGrupo.grupo_id,
+        [g.id for s in ofertadas for g in s.grupos],
+    )
+    elegidas = await _detalles(session, matricula)
+
+    def libres(cupo: int, ocupados: int) -> int:
+        return max(cupo - ocupados, 0)
+
     return schemas.Matricula(
         periodo=periodo.codigo,
         plazo_inicio=periodo.plazo_inicio,
@@ -132,20 +169,36 @@ async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matri
                     schemas.RequisitoCurso(codigo=r.codigo, aprobado=r.id in aprobados)
                     for r in c.requisitos
                 ],
-                habilitado=all(r.id in aprobados for r in c.requisitos),
-                elegida=next((s.id for s in por_curso[c.id] if s.id in elegidas), None),
+                elegida=next(
+                    (
+                        schemas.Eleccion(seccion=s.id, grupo=elegidas[s.id][1])
+                        for s in por_curso[c.id]
+                        if s.id in elegidas
+                    ),
+                    None,
+                ),
                 secciones=[
                     schemas.SeccionDisponible(
                         id=s.id,
                         codigo=s.codigo,
-                        ocupados=ocupados.get(s.id, 0),
+                        libres=libres(s.cupo, de_seccion.get(s.id, 0)),
                         cupo=s.cupo,
                         bloques=s.bloques,
+                        grupos=[
+                            schemas.GrupoDisponible(
+                                id=g.id,
+                                codigo=g.codigo,
+                                libres=libres(g.cupo, de_grupo.get(g.id, 0)),
+                                cupo=g.cupo,
+                                bloques=g.bloques,
+                            )
+                            for g in s.grupos
+                        ],
                     )
                     for s in por_curso[c.id]
                 ],
             )
-            for c in pendientes
+            for c in cursos
         ],
     )
 
@@ -156,15 +209,12 @@ async def _crear(
     """Borrador nuevo: el número sigue al mayor; el ciclo cuenta desde el ingreso."""
     mayor = await session.scalar(select(func.max(Matricula.numero)))
     numero = int(mayor.removeprefix("52-")) + 1 if mayor else 1
-    ciclo = await programacion.periodos_entre(
-        session, estudiante.periodo_ingreso_id, periodo_id
-    )
     matricula = Matricula(
         numero=f"52-{numero:07d}",
         estudiante_id=estudiante.persona_id,
         periodo_id=periodo_id,
         estado="borrador",
-        ciclo=ciclo + 1,
+        ciclo=await _ciclo(session, estudiante, periodo_id),
         completada_en=None,
     )
     session.add(matricula)
@@ -172,13 +222,18 @@ async def _crear(
     return matricula
 
 
-async def guardar_borrador(
-    session: AsyncSession, persona_id: int, secciones: list[int]
-) -> schemas.Matricula:
-    """Reemplaza las secciones del borrador (lo crea si falta) y lo audita.
+def _pares(elegidas: dict[int, int | None]) -> list[list[int | None]]:
+    """`[seccion, grupo]` ordenados por sección, para la auditoría."""
+    return [[seccion, elegidas[seccion]] for seccion in sorted(elegidas)]
 
-    Solo valida la forma: secciones ofertadas a sus cursos habilitados, una por curso.
-    Cada sección entra con todos sus grupos.
+
+async def guardar_borrador(
+    session: AsyncSession, persona_id: int, secciones: list[schemas.Eleccion]
+) -> schemas.Matricula:
+    """Reemplaza las secciones y grupos del borrador (lo crea si falta) y lo audita.
+
+    Solo valida la forma: secciones ofertadas a sus cursos listados, una por curso, y
+    el grupo de la sección si la sección tiene grupos (si no, `None`).
     """
     periodo = await _periodo(session)
     estudiante = await session.get_one(Estudiante, persona_id)
@@ -187,13 +242,20 @@ async def guardar_borrador(
         raise MatriculaCompletada
     _, _, por_curso = await _oferta(session, estudiante, periodo.id)
     ofertadas = {s.id: s for lista in por_curso.values() for s in lista}
-    pedidas = set(secciones)
-    if not pedidas <= ofertadas.keys():
+    if any(e.seccion not in ofertadas for e in secciones):
         raise SeccionInvalida("Esa sección no está disponible para ti.")
-    if len({ofertadas[i].curso_id for i in pedidas}) < len(pedidas):
+    if len({ofertadas[e.seccion].curso_id for e in secciones}) < len(secciones):
         raise SeccionInvalida("Elige una sola sección por curso.")
+    for e in secciones:
+        grupos = {g.id for g in ofertadas[e.seccion].grupos}
+        if e.grupo is None and grupos:
+            raise SeccionInvalida("Elige un grupo de laboratorio o práctica.")
+        if e.grupo is not None and e.grupo not in grupos:
+            raise SeccionInvalida("Ese grupo no es de esa sección.")
 
-    guardadas = await _secciones_de(session, matricula)
+    pedidas = {e.seccion: e.grupo for e in secciones}
+    detalles = await _detalles(session, matricula)
+    guardadas = {seccion: grupo for seccion, (_, grupo) in detalles.items()}
     if matricula is not None and guardadas == pedidas:
         return await ver_matricula(session, persona_id)
     accion = "actualizar"
@@ -201,29 +263,36 @@ async def guardar_borrador(
         accion = "crear"
         matricula = await _crear(session, estudiante, periodo.id)
 
-    salen = guardadas - pedidas
-    if salen:
-        de_salida = (
-            DetalleMatricula.matricula_id == matricula.id,
-            DetalleMatricula.seccion_id.in_(salen),
-        )
-        detalles = select(DetalleMatricula.id).where(*de_salida)
+    salen = guardadas.keys() - pedidas.keys()
+    cambian = {
+        s for s in guardadas.keys() & pedidas.keys() if guardadas[s] != pedidas[s]
+    }
+    viejos = [detalles[s][0] for s in salen | cambian]
+    if viejos:
         await session.execute(
             delete(DetalleMatriculaGrupo).where(
-                DetalleMatriculaGrupo.detalle_id.in_(detalles)
+                DetalleMatriculaGrupo.detalle_id.in_(viejos)
             )
         )
-        await session.execute(delete(DetalleMatricula).where(*de_salida))
+    if salen:
+        await session.execute(
+            delete(DetalleMatricula).where(
+                DetalleMatricula.id.in_([detalles[s][0] for s in salen])
+            )
+        )
     nuevos = [
-        DetalleMatricula(matricula_id=matricula.id, seccion_id=i)
-        for i in sorted(pedidas - guardadas)
+        DetalleMatricula(matricula_id=matricula.id, seccion_id=s)
+        for s in sorted(pedidas.keys() - guardadas.keys())
     ]
     session.add_all(nuevos)
     await session.flush()
+    detalle_de = {s: d for s, (d, _) in detalles.items()} | {
+        d.seccion_id: d.id for d in nuevos
+    }
     session.add_all(
-        DetalleMatriculaGrupo(detalle_id=d.id, grupo_id=g)
-        for d in nuevos
-        for g in ofertadas[d.seccion_id].grupos
+        DetalleMatriculaGrupo(detalle_id=detalle_de[s], grupo_id=grupo)
+        for s in sorted(cambian | {d.seccion_id for d in nuevos})
+        if (grupo := pedidas[s]) is not None
     )
     await auditoria.registrar(
         session,
@@ -233,8 +302,8 @@ async def guardar_borrador(
         registro_id=matricula.id,
         cambios={
             "secciones": {
-                "antes": sorted(guardadas) if accion == "actualizar" else None,
-                "despues": sorted(pedidas),
+                "antes": _pares(guardadas) if accion == "actualizar" else None,
+                "despues": _pares(pedidas),
             }
         },
     )

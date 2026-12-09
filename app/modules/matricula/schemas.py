@@ -9,12 +9,30 @@ Condicion = Literal["obligatorio", "electivo"]
 EstadoMatricula = Literal["borrador", "completado"]
 
 
-class SeccionDisponible(BaseModel):
+class GrupoDisponible(BaseModel):
     id: int
     codigo: str
-    ocupados: int
+    libres: int
     cupo: int
     bloques: list[Bloque]
+
+
+class SeccionDisponible(BaseModel):
+    """`bloques` son los de la sección; los de cada grupo van en su grupo."""
+
+    id: int
+    codigo: str
+    libres: int
+    cupo: int
+    bloques: list[Bloque]
+    grupos: list[GrupoDisponible]
+
+
+class Eleccion(BaseModel):
+    """Una sección y su grupo de laboratorio o práctica (`null` si no tiene grupos)."""
+
+    seccion: int
+    grupo: int | None
 
 
 class RequisitoCurso(BaseModel):
@@ -23,8 +41,7 @@ class RequisitoCurso(BaseModel):
 
 
 class CursoMatricula(BaseModel):
-    """Un curso del plan sin aprobar; `secciones` vacía si no está habilitado o no se
-    dicta en el periodo."""
+    """Un curso que el estudiante puede matricular, con sus secciones del periodo."""
 
     codigo: str
     nombre: str
@@ -32,8 +49,7 @@ class CursoMatricula(BaseModel):
     condicion: Condicion
     ciclo: int
     requisitos: list[RequisitoCurso]
-    habilitado: bool
-    elegida: int | None
+    elegida: Eleccion | None
     secciones: list[SeccionDisponible]
 
 
@@ -53,6 +69,6 @@ class Matricula(BaseModel):
 
 
 class Borrador(BaseModel):
-    """Las secciones elegidas, todas: reemplaza a las guardadas."""
+    """Las secciones elegidas con su grupo, todas: reemplazan a las guardadas."""
 
-    secciones: list[int]
+    secciones: list[Eleccion]
