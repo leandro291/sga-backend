@@ -544,14 +544,14 @@ async def inicio_estudiante(
 
 
 async def datos_constancia(
-    session: AsyncSession, persona_id: int
+    session: AsyncSession, persona_id: int, periodo: str
 ) -> schemas.DatosConstancia:
-    """Los cursos, créditos y horario de la matrícula completada del periodo en curso.
+    """Los cursos, créditos y horario de la matrícula completada de ese periodo.
 
-    Lanza `SinMatriculaCompletada` sin periodo en curso, sin matrícula o en borrador.
-    Solo lee: no escribe nada.
+    Lanza `SinMatriculaCompletada` si el periodo no existe o no hay matrícula, o está en
+    borrador. Solo lee: no escribe nada.
     """
-    actual = await programacion.periodo_actual(session)
+    actual = await programacion.periodo_por_codigo(session, periodo)
     matricula = await _matricula_de(session, persona_id, actual.id) if actual else None
     if actual is None or matricula is None or matricula.estado != "completado":
         raise SinMatriculaCompletada

@@ -23,4 +23,4 @@ class NoSePuedeMatricular(Exception):
 
 
 class SinMatriculaCompletada(Exception):
-    """Sin periodo en curso, sin matrícula o en borrador: no hay constancia."""
+    """Periodo inexistente, sin matrícula o en borrador: no hay constancia."""

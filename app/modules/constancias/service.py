@@ -79,13 +79,15 @@ def _linea(b: Bloque) -> str:
     return f"{_DIAS[b.dia - 1]} {b.inicio:%H:%M}–{b.fin:%H:%M} ({b.tipo})"
 
 
-async def constancia_pdf(session: AsyncSession, persona_id: int) -> tuple[bytes, str]:
-    """El PDF de la constancia de matrícula del periodo en curso y su nombre de archivo.
+async def constancia_pdf(
+    session: AsyncSession, persona_id: int, periodo: str
+) -> tuple[bytes, str]:
+    """El PDF de la constancia de matrícula de ese periodo y su archivo.
 
     Crea el `documento` la primera vez (y lo audita) y hace el `commit`. Lanza
-    `SinMatriculaCompletada` si no hay matrícula completada.
+    `SinMatriculaCompletada` si el periodo no existe o no hay matrícula completada.
     """
-    datos = await datos_constancia(session, persona_id)
+    datos = await datos_constancia(session, persona_id, periodo)
     documento = await emitir_documento(
         session, datos.matricula_id, usuario_id=await usuario_id_de(session, persona_id)
     )

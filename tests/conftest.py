@@ -96,6 +96,27 @@ async def en_borrador(
 
 
 @pytest.fixture
+async def completada_2027a_alejandra(sesion_demo: AsyncSession) -> AsyncIterator[int]:
+    """La matrícula 2027A de Alejandra (borrador en el seed) completada; al terminar, la
+    devuelve a borrador. Da su `id`."""
+    from app.modules.matricula.models import Matricula
+    from app.seed import datos
+
+    fila = update(Matricula).where(Matricula.numero == datos.NUMEROS_ALEJANDRA["2027A"])
+    await sesion_demo.execute(fila.values(estado="completado"))
+    await sesion_demo.commit()
+    yield (
+        await sesion_demo.execute(
+            select(Matricula.id).where(
+                Matricula.numero == datos.NUMEROS_ALEJANDRA["2027A"]
+            )
+        )
+    ).scalar_one()
+    await sesion_demo.execute(fila.values(estado="borrador"))
+    await sesion_demo.commit()
+
+
+@pytest.fixture
 async def cuentas(sesion_demo: AsyncSession) -> tuple[dict[str, str], dict[str, str]]:
     """Enlaza a Alejandra y al docente; devuelve sus claims."""
     from app.modules.identidad.service import enlazar_usuario

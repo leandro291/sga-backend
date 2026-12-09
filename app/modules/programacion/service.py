@@ -233,6 +233,18 @@ async def periodo_actual(session: AsyncSession) -> PeriodoEnCurso | None:
     return PeriodoEnCurso(id=periodo.id, codigo=periodo.codigo) if periodo else None
 
 
+async def periodo_por_codigo(
+    session: AsyncSession, codigo: str
+) -> PeriodoEnCurso | None:
+    """El periodo con ese código (`2027A`), sea pasado, en curso o futuro; o `None`."""
+    periodo = (
+        await session.execute(
+            select(Periodo.id, Periodo.codigo).where(Periodo.codigo == codigo)
+        )
+    ).first()
+    return PeriodoEnCurso(id=periodo.id, codigo=periodo.codigo) if periodo else None
+
+
 async def clases_del_dia(
     session: AsyncSession, seccion_ids: list[int], grupo_ids: list[int], dia: int
 ) -> list[ClaseProgramada]:
