@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.matricula.models import Estudiante
+from app.modules.planes_estudio.models import Prerrequisito
 from app.modules.planes_estudio.service import cursos_del_plan, nombre_plan
 from app.seed.clerk import personas_demo
 
@@ -21,6 +22,26 @@ async def test_cursos_del_plan_por_ciclo_con_prerrequisitos(sesion_demo: AsyncSe
     isee601 = next(c for c in cursos if c.codigo == "ISEE601")
     assert [r.codigo for r in isee601.requisitos] == ["ISEE503"]
     assert next(c for c in cursos if c.codigo == "ISEG101").requisitos == []
+
+
+async def test_cursos_del_plan_separa_los_correquisitos(sesion_demo: AsyncSession):
+    plan = await _plan_de_alejandra(sesion_demo)
+    ids = {c.codigo: c.id for c in await cursos_del_plan(sesion_demo, plan)}
+    relacion = Prerrequisito(
+        curso_id=ids["ISEE604"], requisito_id=ids["ISEE605"], tipo="correquisito"
+    )
+    sesion_demo.add(relacion)
+    await sesion_demo.commit()
+    try:
+        cursos = {c.codigo: c for c in await cursos_del_plan(sesion_demo, plan)}
+    finally:
+        await sesion_demo.delete(relacion)
+        await sesion_demo.commit()
+
+    assert [r.codigo for r in cursos["ISEE604"].correquisitos] == ["ISEE605"]
+    assert "ISEE605" not in [r.codigo for r in cursos["ISEE604"].requisitos]
+    assert [r.codigo for r in cursos["ISEE601"].requisitos] == ["ISEE503"]
+    assert cursos["ISEE601"].correquisitos == []
 
 
 async def test_nombre_plan(sesion_demo: AsyncSession):
