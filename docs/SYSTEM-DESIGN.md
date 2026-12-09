@@ -189,12 +189,15 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 
 **Matrícula (RF-16, RF-20)**
 1. El estudiante arma su matrícula (borrador) eligiendo secciones; es regular (RF-17 es futuro). Se matricula el
-   primer periodo que empieza después de hoy; el plazo (evento `matricula`) solo se muestra y no bloquea (P3). Se
-   listan **todos** los cursos de su plan que aún no aprobó, de los ciclos 1 a 10, por ciclo y código (P2); aprobado
-   = curso de una matrícula `completado` de otro periodo. Un curso está habilitado si aprobó todos sus
-   prerrequisitos; solo entonces muestra sus secciones del periodo. Al elegir una sección, el estudiante queda en
-   todos sus grupos, sin elegirlos (P4). Cada cambio guarda la lista completa (`PUT /api/v1/matricula`), que solo
-   valida la forma: secciones ofertadas a cursos habilitados, una por curso, y matrícula en borrador.
+   primer periodo que empieza después de hoy; el plazo (evento `matricula`) solo se muestra y no bloquea (P3). Solo
+   se listan, por ciclo y código, los cursos que puede matricular: sin aprobar, con todos sus prerrequisitos
+   aprobados, de su ciclo de matrícula o anterior (o electivos de cualquier ciclo) y con al menos una sección en el
+   periodo; aprobado = curso de una matrícula `completado` de otro periodo, y ciclo de matrícula = periodos desde su
+   ingreso, más uno. Cada sección y cada grupo muestran sus cupos libres y su cupo («libres/cupo»); ocupa un lugar
+   cualquier matrícula del periodo, borrador o completada. El estudiante elige la sección y, si la sección tiene
+   grupos de laboratorio o práctica, uno de ellos; se guarda solo ese grupo. Cada cambio guarda la lista completa de
+   pares sección y grupo (`PUT /api/v1/matricula`), que solo valida la forma: secciones ofertadas a cursos listados,
+   una por curso, grupo de su sección (obligatorio si la sección tiene grupos) y matrícula en borrador.
 2. Al confirmar (3.2), el servicio valida: prerrequisitos y correquisitos (regla 1), máximo de créditos (2), deuda
    pendiente (3, el dato fijo del estudiante), cupos de sección y grupo (4), cruces de horario (5) y plan de ingreso (7).
 3. Si algo falla, se rechaza con el motivo. Si todo pasa, la matrícula queda `completado`.
@@ -246,7 +249,10 @@ parte de ellos (coordinación, futuro).
 
 **Decidido: reglas de los datos ficticios** (tarjeta 0.5). Cada cohorte de ingreso abre en cada periodo las secciones de
 los cursos de su ciclo, tantas como alumnos/22 hacia arriba; la teoría y la práctica se dictan en la sección y el
-laboratorio, en un grupo `90G` de cupo 22. Docente, aula y alumno nunca tienen dos clases a la vez. La matrícula toma
+laboratorio, en un grupo `90G` de cupo 22. En 2027A, ISEE601 01S y ISEE603 01S suman grupos de laboratorio (91G y
+92G), ISEE602 01S e ISEE605 01S dictan la práctica en sus grupos 90G y 91G, y se abre el electivo ISEE8E1; el cupo de
+un grupo es 22 entre los grupos de su sección, hacia arriba (11 con 2, 8 con 3). Docente, aula y alumno nunca tienen
+dos clases a la vez. La matrícula toma
 los cursos del ciclo (o de uno anterior sin aprobar) con prerrequisitos aprobados, primero los que son requisito de
 otro curso, hasta 22 créditos y en secciones con cupo y sin cruces; lo que no entra queda pendiente. En periodos pasados
 todos aprueban (notas de 11 a 20).

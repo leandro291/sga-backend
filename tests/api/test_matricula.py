@@ -17,7 +17,8 @@ from app.modules.matricula.models import (
     Estudiante,
     Matricula,
 )
-from app.modules.programacion.models import Grupo, Periodo, Seccion
+from app.modules.planes_estudio.models import Curso, PlanEstudios
+from app.modules.programacion.models import Periodo, Seccion
 from app.seed import datos
 from app.seed.clerk import organizacion_raiz, personas_demo
 
@@ -123,8 +124,11 @@ async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
     await sesion_demo.commit()
 
 
+Par = dict[str, int | None]  # {"seccion": id, "grupo": id | None}
+
+
 async def _pedir(
-    claims: dict[str, str] | None, secciones: list[int] | None = None
+    claims: dict[str, str] | None, secciones: list[Par] | None = None
 ) -> Response:
     """GET o, con `secciones`, PUT /matricula; el token se reemplaza por `claims`."""
     if claims is not None:
@@ -151,6 +155,32 @@ async def _estado(session: AsyncSession, matricula_id: int, estado: str) -> None
     await session.commit()
 
 
+def _seccion(curso: dict[str, Any], codigo: str) -> dict[str, Any]:
+    return next(s for s in curso["secciones"] if s["codigo"] == codigo)
+
+
+def _grupo(seccion: dict[str, Any], codigo: str) -> int:
+    return next(g["id"] for g in seccion["grupos"] if g["codigo"] == codigo)
+
+
+def _elegidas(matricula: dict[str, Any]) -> list[Par]:
+    return [c["elegida"] for c in matricula["cursos"] if c["elegida"]]
+
+
+async def _auditorias(session: AsyncSession, matricula_id: int) -> list[Auditoria]:
+    return list(
+        await session.scalars(
+            select(Auditoria).where(
+                Auditoria.tabla == "matricula", Auditoria.registro_id == matricula_id
+            )
+        )
+    )
+
+
+def _pares(elegidas: list[Par]) -> list[list[int | None]]:
+    return sorted([e["seccion"], e["grupo"]] for e in elegidas)
+
+
 async def test_lista_de_alejandra(escena: Escena):
     r = await _pedir(escena.alejandra)
 
@@ -167,76 +197,105 @@ async def test_lista_de_alejandra(escena: Escena):
         "numero": "52-1068204",
         "estado": "borrador",
     }
-    cursos = m["cursos"]
-    orden = [(c["ciclo"], c["codigo"]) for c in cursos]
-    assert len(cursos) == 35
-    assert orden == sorted(orden)
-    assert (cursos[0]["codigo"], cursos[-1]["codigo"]) == ("ISEE304", "ISEE1005")
-    con_secciones = {c["codigo"] for c in cursos if c["secciones"]}
-    assert con_secciones == {f"ISEE60{i}" for i in range(1, 6)} | {"ISEE6E1"}
-    sin_secciones = {
-        c["codigo"] for c in cursos if c["habilitado"] and not c["secciones"]
-    }
-    assert sin_secciones == {
-        "ISEE304",
-        "ISEE406",
-        "ISEE706",
+    # Sin ISEE304 ni 406 (sin sección), ni 706 (de 7.º) ni 8E2 (sin sección).
+    assert [c["codigo"] for c in m["cursos"]] == [
+        "ISEE601",
+        "ISEE602",
+        "ISEE603",
+        "ISEE604",
+        "ISEE605",
+        "ISEE6E1",
         "ISEE8E1",
-        "ISEE8E2",
-        "ISEE904",
-        "ISEE905",
-        "ISEE1003",
-    }
-    assert sum(not c["habilitado"] for c in cursos) == 21
-    elegidos = {c["codigo"] for c in cursos if c["elegida"] is not None}
+    ]
+    elegidos = {c["codigo"] for c in m["cursos"] if c["elegida"] is not None}
     assert elegidos == {"ISEE601", "ISEE602", "ISEE603", "ISEE604"}
+
+
+async def test_libres_y_cupo_de_secciones_y_grupos(escena: Escena):
+    m = (await _pedir(escena.alejandra)).json()
+
     isee601 = _curso(m, "ISEE601")
-    assert [s["codigo"] for s in isee601["secciones"]] == ["01S", "02S"]
-    assert isee601["elegida"] == isee601["secciones"][0]["id"]
-    assert isee601["secciones"][0]["bloques"][0] == {
-        "tipo": "T",
-        "dia": 1,
-        "inicio": "08:00:00",
-        "fin": "09:40:00",
-    }
+    s01 = _seccion(isee601, "01S")
+    assert (s01["libres"], s01["cupo"]) == (21, 22)
+    assert s01["bloques"] == [
+        {"tipo": "T", "dia": 1, "inicio": "08:00:00", "fin": "09:40:00"}
+    ]
+    assert [(g["codigo"], g["libres"], g["cupo"]) for g in s01["grupos"]] == [
+        ("90G", 10, 11),
+        ("91G", 11, 11),
+    ]
+    assert isee601["elegida"] == {"seccion": s01["id"], "grupo": _grupo(s01, "90G")}
+
+    # Práctica: en ISEE602 01S va en sus grupos; en 02S, en la sección.
+    isee602 = _curso(m, "ISEE602")
+    p01, p02 = _seccion(isee602, "01S"), _seccion(isee602, "02S")
+    assert [b["tipo"] for b in p01["bloques"]] == ["T"]
+    assert [
+        (g["codigo"], g["libres"], g["cupo"], [b["tipo"] for b in g["bloques"]])
+        for g in p01["grupos"]
+    ] == [("90G", 11, 11, ["P"]), ("91G", 11, 11, ["P"])]
+    assert (p02["grupos"], [b["tipo"] for b in p02["bloques"]]) == ([], ["T", "P"])
+    assert isee602["elegida"] == {"seccion": p02["id"], "grupo": None}
 
 
-async def test_sin_prerrequisito_aprobado_no_esta_habilitado(
+async def test_no_lista_obligatorios_de_ciclos_siguientes(
+    sesion_demo: AsyncSession, escena: Escena
+):
+    # ISEE706 (7.º) tiene su prerrequisito aprobado; con sección, igual no sale.
+    seccion = Seccion(
+        periodo_id=select(Periodo.id)
+        .where(Periodo.codigo == "2027A")
+        .scalar_subquery(),
+        curso_id=select(Curso.id)
+        .join(PlanEstudios, PlanEstudios.id == Curso.plan_id)
+        .where(
+            Curso.codigo == "ISEE706", PlanEstudios.nombre == "Plan de estudios 2023"
+        )
+        .scalar_subquery(),
+        codigo="01S",
+        docente_id=select(func.min(Seccion.docente_id)).scalar_subquery(),
+        cupo=22,
+        enlace_clase=None,
+    )
+    sesion_demo.add(seccion)
+    await sesion_demo.commit()
+    try:
+        m = (await _pedir(escena.alejandra)).json()
+    finally:
+        await sesion_demo.delete(seccion)
+        await sesion_demo.commit()
+
+    assert "ISEE706" not in {c["codigo"] for c in m["cursos"]}
+
+
+async def test_sin_prerrequisito_aprobado_no_se_lista(
     sesion_demo: AsyncSession, escena: Escena
 ):
     await _estado(sesion_demo, escena.anterior, "borrador")
 
-    isee601 = _curso((await _pedir(escena.alejandra)).json(), "ISEE601")
+    m = (await _pedir(escena.alejandra)).json()
 
-    assert (isee601["habilitado"], isee601["secciones"]) == (False, [])
-    assert isee601["requisitos"] == [{"codigo": "ISEE503", "aprobado": False}]
+    assert [c["codigo"] for c in m["cursos"]] == ["ISEE6E1"]
 
 
-async def test_put_reemplaza_la_seccion_asigna_el_grupo_y_audita(
+async def test_put_reemplaza_la_seccion_con_su_grupo_y_audita(
     sesion_demo: AsyncSession, escena: Escena
 ):
     antes = (await _pedir(escena.alejandra)).json()
-    s01, s02 = (s["id"] for s in _curso(antes, "ISEE601")["secciones"])
-    elegidas = [c["elegida"] for c in antes["cursos"] if c["elegida"]]
-    nuevas = [s02 if s == s01 else s for s in elegidas]
+    s02 = _seccion(_curso(antes, "ISEE601"), "02S")
+    elegidas = _elegidas(antes)
+    nuevo: Par = {"seccion": s02["id"], "grupo": _grupo(s02, "90G")}
+    nuevas = [
+        nuevo if e == _curso(antes, "ISEE601")["elegida"] else e for e in elegidas
+    ]
 
     r = await _pedir(escena.alejandra, nuevas)
 
     assert r.status_code == 200
-    assert _curso(r.json(), "ISEE601")["elegida"] == s02
+    assert _curso(r.json(), "ISEE601")["elegida"] == nuevo
     detalles = await _detalles(sesion_demo, escena.borrador)
-    assert detalles.keys() == set(nuevas)
-    grupo_90g = await sesion_demo.scalar(
-        select(Grupo.id).where(Grupo.seccion_id == s02)
-    )
-    assert detalles[s02] == {grupo_90g}
-    auditorias = (
-        await sesion_demo.scalars(
-            select(Auditoria).where(
-                Auditoria.tabla == "matricula", Auditoria.registro_id == escena.borrador
-            )
-        )
-    ).all()
+    assert detalles == {e["seccion"]: {e["grupo"]} - {None} for e in nuevas}
+    auditorias = await _auditorias(sesion_demo, escena.borrador)
     assert len(auditorias) == 1
     usuario = select(Usuario.id).where(
         Usuario.persona_id == int(escena.alejandra["external_id"])
@@ -244,18 +303,66 @@ async def test_put_reemplaza_la_seccion_asigna_el_grupo_y_audita(
     assert auditorias[0].usuario_id == await sesion_demo.scalar(usuario)
     assert auditorias[0].accion == "actualizar"
     assert auditorias[0].cambios == {
-        "secciones": {"antes": sorted(elegidas), "despues": sorted(nuevas)}
+        "secciones": {"antes": _pares(elegidas), "despues": _pares(nuevas)}
     }
 
     # Sin cambios no se audita otra vez.
     assert (await _pedir(escena.alejandra, nuevas)).status_code == 200
-    contar = select(func.count()).where(Auditoria.registro_id == escena.borrador)
-    assert await sesion_demo.scalar(contar.where(Auditoria.tabla == "matricula")) == 1
+    assert len(await _auditorias(sesion_demo, escena.borrador)) == 1
+
+
+async def test_put_cambia_solo_el_grupo(sesion_demo: AsyncSession, escena: Escena):
+    antes = (await _pedir(escena.alejandra)).json()
+    s01 = _seccion(_curso(antes, "ISEE601"), "01S")
+    elegidas = _elegidas(antes)
+    nuevo: Par = {"seccion": s01["id"], "grupo": _grupo(s01, "91G")}
+    nuevas = [nuevo if e["seccion"] == s01["id"] else e for e in elegidas]
+
+    r = await _pedir(escena.alejandra, nuevas)
+
+    assert r.status_code == 200
+    despues = _seccion(_curso(r.json(), "ISEE601"), "01S")
+    assert [(g["codigo"], g["libres"]) for g in despues["grupos"]] == [
+        ("90G", 11),
+        ("91G", 10),
+    ]
+    assert (await _detalles(sesion_demo, escena.borrador))[s01["id"]] == {
+        nuevo["grupo"]
+    }
+    auditorias = await _auditorias(sesion_demo, escena.borrador)
+    assert [a.cambios for a in auditorias] == [
+        {"secciones": {"antes": _pares(elegidas), "despues": _pares(nuevas)}}
+    ]
+
+
+async def test_put_valida_el_grupo(escena: Escena):
+    m = (await _pedir(escena.alejandra)).json()
+    s01 = _seccion(_curso(m, "ISEE601"), "01S")
+    s02 = _seccion(_curso(m, "ISEE601"), "02S")
+    isee605 = _seccion(_curso(m, "ISEE605"), "01S")
+    isee602 = _seccion(_curso(m, "ISEE602"), "02S")
+    falta = {"detail": "Elige un grupo de laboratorio o práctica."}
+
+    r = await _pedir(
+        escena.alejandra, [{"seccion": s01["id"], "grupo": _grupo(s02, "90G")}]
+    )
+    assert (r.status_code, r.json()) == (
+        422,
+        {"detail": "Ese grupo no es de esa sección."},
+    )
+    for seccion in (s01, isee605):
+        r = await _pedir(escena.alejandra, [{"seccion": seccion["id"], "grupo": None}])
+        assert (r.status_code, r.json()) == (422, falta)
+    r = await _pedir(escena.alejandra, [{"seccion": isee602["id"], "grupo": None}])
+    assert r.status_code == 200
 
 
 async def test_put_invalido(sesion_demo: AsyncSession, escena: Escena):
-    antes = (await _pedir(escena.alejandra)).json()
-    s01, s02 = (s["id"] for s in _curso(antes, "ISEE601")["secciones"])
+    m = (await _pedir(escena.alejandra)).json()
+    s01 = _seccion(_curso(m, "ISEE601"), "01S")
+    s02 = _seccion(_curso(m, "ISEE601"), "02S")
+    par01: Par = {"seccion": s01["id"], "grupo": _grupo(s01, "90G")}
+    par02: Par = {"seccion": s02["id"], "grupo": _grupo(s02, "90G")}
     de_2026b = await sesion_demo.scalar(
         select(func.min(Seccion.id)).where(
             Seccion.periodo_id
@@ -265,20 +372,20 @@ async def test_put_invalido(sesion_demo: AsyncSession, escena: Escena):
     assert de_2026b is not None
     no_disponible = {"detail": "Esa sección no está disponible para ti."}
 
-    r = await _pedir(escena.alejandra, [de_2026b])
+    r = await _pedir(escena.alejandra, [{"seccion": de_2026b, "grupo": None}])
     assert (r.status_code, r.json()) == (422, no_disponible)
-    r = await _pedir(escena.alejandra, [s01, s02])
+    r = await _pedir(escena.alejandra, [par01, par02])
     assert (r.status_code, r.json()) == (
         422,
         {"detail": "Elige una sola sección por curso."},
     )
 
     await _estado(sesion_demo, escena.anterior, "borrador")  # ISEE601 sin habilitar
-    r = await _pedir(escena.alejandra, [s01])
+    r = await _pedir(escena.alejandra, [par01])
     assert (r.status_code, r.json()) == (422, no_disponible)
 
     await _estado(sesion_demo, escena.borrador, "completado")
-    r = await _pedir(escena.alejandra, [s01])
+    r = await _pedir(escena.alejandra, [par01])
     assert (r.status_code, r.json()) == (
         409,
         {"detail": "La matrícula ya está completada."},
