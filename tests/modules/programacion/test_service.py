@@ -4,11 +4,14 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.matricula.models import DetalleMatricula, DetalleMatriculaGrupo
 from app.modules.planes_estudio.models import Curso
 from app.modules.programacion.models import Periodo, Seccion
 from app.modules.programacion.schemas import Bloque
 from app.modules.programacion.service import (
+    clases_del_dia,
     cursos_de_secciones,
+    periodo_actual,
     periodo_de_matricula,
     periodos_entre,
     secciones_de,
@@ -88,3 +91,41 @@ async def test_cursos_de_secciones(sesion_demo: AsyncSession):
     periodo = await _periodo(sesion_demo, "2027A")
     ids = [s.id for s in await secciones_de(sesion_demo, periodo, [curso])]
     assert await cursos_de_secciones(sesion_demo, ids) == {curso}
+
+
+async def test_periodo_actual_contiene_a_hoy_o_es_none(
+    sesion_demo: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    actual = await periodo_actual(sesion_demo)  # hoy = 2026-12-03
+    assert actual is not None
+    assert actual.codigo == "2026B"
+    monkeypatch.setattr(
+        "app.modules.programacion.service.hoy", lambda: date(2027, 1, 10)
+    )
+    assert await periodo_actual(sesion_demo) is None
+
+
+async def test_clases_del_dia_de_la_matricula_de_alejandra(
+    sesion_demo: AsyncSession, matricula_2026b_alejandra: int
+):
+    secciones = list(
+        await sesion_demo.scalars(
+            select(DetalleMatricula.seccion_id).where(
+                DetalleMatricula.matricula_id == matricula_2026b_alejandra
+            )
+        )
+    )
+    grupos = list(
+        await sesion_demo.scalars(
+            select(DetalleMatriculaGrupo.grupo_id)
+            .join(
+                DetalleMatricula,
+                DetalleMatricula.id == DetalleMatriculaGrupo.detalle_id,
+            )
+            .where(DetalleMatricula.matricula_id == matricula_2026b_alejandra)
+        )
+    )
+    jueves = await clases_del_dia(sesion_demo, secciones, grupos, 4)
+    assert len(jueves) == 4
+    assert [c.inicio for c in jueves] == sorted(c.inicio for c in jueves)
+    assert await clases_del_dia(sesion_demo, secciones, grupos, 7) == []

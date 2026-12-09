@@ -28,6 +28,13 @@ class PeriodoMatricula(BaseModel):
     plazo_fin: date
 
 
+class PeriodoEnCurso(BaseModel):
+    """El periodo que contiene a `hoy()`."""
+
+    id: int
+    codigo: str
+
+
 class Bloque(BaseModel):
     tipo: Literal["T", "P", "L"]
     dia: int
@@ -53,3 +60,15 @@ class SeccionOfertada(BaseModel):
     cupo: int
     grupos: list[GrupoOfertado]
     bloques: list[Bloque]
+
+
+class ClaseProgramada(BaseModel):
+    """Un bloque de horario de un día, con su curso y su sección o grupo."""
+
+    curso_id: int
+    seccion: str
+    grupo: str | None
+    tipo: Literal["T", "P", "L"]
+    inicio: time
+    fin: time
+    aula_id: int
