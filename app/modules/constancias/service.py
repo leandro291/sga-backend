@@ -5,20 +5,23 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.fecha import LIMA, ahora
+from app.modules.auditoria import service as auditoria
 from app.modules.constancias.models import Documento
 from app.modules.constancias.schemas import Verificacion
 from app.modules.identidad.service import nombre_completo
 from app.modules.matricula.service import estudiante_de
 
 
-async def emitir_documento(session: AsyncSession, matricula_id: int) -> str:
-    """El código de verificación del documento de la matrícula; lo crea si falta.
+async def emitir_documento(
+    session: AsyncSession, matricula_id: int, *, usuario_id: int | None
+) -> Documento:
+    """El documento de la matrícula; lo crea (y lo audita) solo la primera vez.
 
     Se puede repetir: cada descarga reutiliza el código. No hace `commit`.
     """
     # ponytail: si el código al azar choca (1 en 2⁶⁴), el UNIQUE da IntegrityError (500)
     # y basta con volver a pedirlo; reintentar aquí solo si alguna vez pasa.
-    await session.execute(
+    nuevo = await session.scalar(
         insert(Documento)
         .values(
             matricula_id=matricula_id,
@@ -26,13 +29,27 @@ async def emitir_documento(session: AsyncSession, matricula_id: int) -> str:
             emitido_en=ahora(),
         )
         .on_conflict_do_nothing(index_elements=["matricula_id"])
+        .returning(Documento)
     )
-    # Se acaba de insertar o ya existía: `scalar_one` falla claro si no.
+    if nuevo is not None:
+        await auditoria.registrar(
+            session,
+            usuario_id=usuario_id,
+            accion="crear",
+            tabla=Documento.__tablename__,
+            registro_id=matricula_id,
+            cambios={
+                "codigo_verificacion": {
+                    "antes": None,
+                    "despues": nuevo.codigo_verificacion,
+                }
+            },
+        )
+        return nuevo
+    # Ya existía: `scalar_one` falla claro si no.
     return (
         await session.execute(
-            select(Documento.codigo_verificacion).where(
-                Documento.matricula_id == matricula_id
-            )
+            select(Documento).where(Documento.matricula_id == matricula_id)
         )
     ).scalar_one()
 
