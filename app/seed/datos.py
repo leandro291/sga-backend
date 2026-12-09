@@ -454,26 +454,39 @@ SECCIONES_2026B = (
     ),
 )
 
-# Matrícula: secciones de 2027A (curso, sección, bloques: tipo, día, franja, largo).
+# Matrícula: secciones de 2027A (curso, sección, bloques: tipo, día, franja, largo y,
+# opcional, el código del grupo; sin él, L va al 90G y P, a la sección). El cupo de un
+# grupo es CUPO entre los grupos de su sección, hacia arriba.
 # ISEE701 no tiene secciones (prerrequisito pendiente). El cupo manda: 22.
 SECCIONES_2027A = (
-    ("ISEE601", "01S", (("T", 0, 0, 1), ("L", 2, 3, 2))),
+    ("ISEE601", "01S", (("T", 0, 0, 1), ("L", 2, 3, 2), ("L", 3, 3, 2, "91G"))),
     ("ISEE601", "02S", (("T", 1, 3, 1), ("L", 4, 0, 2))),
-    ("ISEE602", "01S", (("T", 3, 0, 1), ("P", 3, 1, 1))),
+    ("ISEE602", "01S", (("T", 3, 0, 1), ("P", 3, 1, 1, "90G"), ("P", 3, 2, 1, "91G"))),
     ("ISEE602", "02S", (("T", 2, 0, 1), ("P", 2, 1, 1))),
-    ("ISEE603", "01S", (("T", 3, 0, 1), ("L", 4, 3, 2))),
+    (
+        "ISEE603",
+        "01S",
+        (
+            ("T", 3, 0, 1),
+            ("L", 4, 3, 2),
+            ("L", 1, 1, 2, "91G"),
+            ("L", 3, 5, 2, "92G"),
+        ),
+    ),
     ("ISEE603", "02S", (("T", 1, 0, 1), ("P", 1, 1, 1))),
     ("ISEE604", "01S", (("T", 1, 4, 1), ("L", 0, 3, 2))),
-    ("ISEE605", "01S", (("T", 4, 1, 1), ("P", 4, 2, 1))),
+    ("ISEE605", "01S", (("T", 4, 1, 1), ("P", 4, 2, 1, "90G"), ("P", 4, 3, 1, "91G"))),
     ("ISEE6E1", "01S", (("T", 5, 0, 2),)),
+    ("ISEE8E1", "01S", (("T", 3, 1, 1), ("L", 3, 2, 1))),
 )
 
-# Constancia de matrícula: borrador 2027A de Alejandra (N.º 52-1068204, ciclo 06).
+# Constancia de matrícula: borrador 2027A de Alejandra (N.º 52-1068204, ciclo 06):
+# curso, sección y grupo (None si la sección no tiene grupos).
 MATRICULA_2027A_ALEJANDRA = (
-    ("ISEE601", "01S"),
-    ("ISEE602", "02S"),
-    ("ISEE603", "01S"),
-    ("ISEE604", "01S"),
+    ("ISEE601", "01S", "90G"),
+    ("ISEE602", "02S", None),
+    ("ISEE603", "01S", "90G"),
+    ("ISEE604", "01S", "90G"),
 )
 NUMEROS_ALEJANDRA = {"2026B": "52-1041877", "2027A": "52-1068204"}
 COMPLETADA_ALEJANDRA_2026B = (date(2026, 8, 25), time(10, 30))

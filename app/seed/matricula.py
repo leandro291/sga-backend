@@ -122,7 +122,12 @@ async def cargar(
     de_2027a = {
         (s.curso.codigo, s.codigo): s for s in prog.secciones if s.periodo == "2027A"
     }
-    borrador = [de_2027a[k] for k in datos.MATRICULA_2027A_ALEJANDRA]
+    borrador = [de_2027a[(c, s)] for c, s, _ in datos.MATRICULA_2027A_ALEJANDRA]
+    # En 2027A se guarda solo el grupo elegido; en otros periodos, los de la sección.
+    elegido = {
+        de_2027a[(c, s)].id: [de_2027a[(c, s)].grupos[g]] if g else []
+        for c, s, g in datos.MATRICULA_2027A_ALEJANDRA
+    }
     for s in borrador:
         s.inscritos += 1
     matriculas.append(
@@ -149,7 +154,7 @@ async def cargar(
     session.add_all(
         DetalleMatriculaGrupo(detalle_id=d.id, grupo_id=g)
         for d, _, s in detalles
-        for g in s.grupos
+        for g in (elegido[s.id] if s.periodo == "2027A" else s.grupos.values())
     )
     await session.flush()
     return [Inscripcion(d.id, a, s) for d, a, s in detalles]

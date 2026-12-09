@@ -61,6 +61,7 @@ async def test_secciones_de_separa_los_bloques_de_cada_grupo(sesion_demo: AsyncS
     assert s01.bloques == [Bloque(tipo="T", dia=1, inicio=time(8, 0), fin=time(9, 40))]
     assert [(g.codigo, g.bloques) for g in s01.grupos] == [
         ("90G", [Bloque(tipo="L", dia=3, inicio=time(13, 50), fin=time(17, 10))]),
+        ("91G", [Bloque(tipo="L", dia=4, inicio=time(13, 50), fin=time(17, 10))]),
     ]
 
 
