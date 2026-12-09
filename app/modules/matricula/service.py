@@ -486,7 +486,7 @@ async def inicio_estudiante(
 
     clases: list[schemas.ClaseDeHoy] = []
     if matricula is not None and matricula.estado == "completado":
-        programadas = await programacion.clases_del_dia(
+        programadas = await programacion.clases_programadas(
             session,
             list(detalles),
             [g for _, g in detalles.values() if g is not None],

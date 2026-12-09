@@ -35,6 +35,25 @@ class PeriodoEnCurso(BaseModel):
     codigo: str
 
 
+class PeriodoProgramado(BaseModel):
+    """Un periodo con sus fechas de clases."""
+
+    id: int
+    codigo: str
+    inicio: date
+    fin: date
+
+
+class SeccionDictada(BaseModel):
+    """Una sección con quien la dicta y su aula virtual (`null` si no tiene)."""
+
+    id: int
+    curso_id: int
+    codigo: str
+    docente_id: int
+    enlace_clase: str | None
+
+
 class Bloque(BaseModel):
     tipo: Literal["T", "P", "L"]
     dia: int
@@ -63,12 +82,13 @@ class SeccionOfertada(BaseModel):
 
 
 class ClaseProgramada(BaseModel):
-    """Un bloque de horario de un día, con su curso y su sección o grupo."""
+    """Un bloque de horario, con su día (1 = lunes), su curso y su sección o grupo."""
 
     curso_id: int
     seccion: str
     grupo: str | None
     tipo: Literal["T", "P", "L"]
+    dia: int
     inicio: time
     fin: time
     aula_id: int
