@@ -225,6 +225,17 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 3. Sin periodo en curso (vacaciones) responde `200` con `periodo`, `matricula` y `clases` vacíos; `siguiente` sigue.
 4. Los anuncios (RF-43), los accesos directos (RF-45) y «Mi último trámite» son texto fijo del front: no pasan por el endpoint.
 
+**Mis Cursos (RF-12, RF-38)**
+1. `GET /api/v1/estudiante/cursos` (solo estudiante, sin parámetros: el alumno sale del token) entrega en una llamada
+   todos los periodos en que tiene una matrícula `completado`, del más nuevo al más viejo; un borrador no sale. Sin
+   ninguna, `200` con `periodos: []`.
+2. Cada periodo trae `codigo`, `inicio`, `fin` y su `estado`, que calcula el back con `hoy()`: `finalizado` si
+   `fin < hoy`, `por_iniciar` si `inicio > hoy` y, si no, `en_curso`.
+3. Sus cursos van por código, con nombre, sección, docente («Ing. Rosa Huamaní»: grado, nombres y apellido paterno),
+   `enlace_clase` (o `null`) y el horario de la semana, por día y hora: los bloques de la sección y los de su grupo,
+   cada uno con su aula y, si es del grupo, su código.
+4. El selector de periodo solo filtra en el front.
+
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
    su matrícula `completado` de **cualquier periodo** (pasado, en curso o futuro). Periodo inexistente, sin matrícula o en
