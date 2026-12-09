@@ -18,7 +18,7 @@ sga-backend/
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, subir material, `/matricula`, `/estudiante/inicio`
+│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, subir material, `/matricula`, `/estudiante/inicio`, `/estudiante/constancia`
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
 │   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), Cloudinary (`archivos.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
@@ -154,17 +154,19 @@ WeasyPrint 70.0, Jinja2 3.1.6 y Segno 1.6.6 (tarjeta 0.11). La constancia (3.3) 
 
 | Decisión | Motivo |
 |---|---|
-| Plantillas Jinja2 en `constancias/templates/` con `PackageLoader("app.modules.constancias")` y `select_autoescape()` | autoescape: un nombre con `<` no rompe el HTML. `base.html` (A4, márgenes, sans-serif del sistema, bloque `contenido` y el QR si se pasa) es la que extienden la 3.3 y la 9.3 |
+| Plantillas Jinja2 en `constancias/templates/` con `PackageLoader("app.modules.constancias")` y `select_autoescape()` | autoescape: un nombre con `<` no rompe el HTML. `base.html` (A4, márgenes, DejaVu Sans, bloque `contenido` y el QR si se pasa) es la que extienden la 3.3 (`constancia.html`) y la 9.3 |
 | QR con `segno.make_qr(url).svg_inline(scale=4)`, incrustado con `\|safe` | SVG nítido al imprimir y sin archivos temporales; `make_qr` nunca genera un Micro QR, que no todos los celulares leen |
 | URL del QR: `{VERIFICAR_URL_BASE}/{código}` (por defecto `http://localhost:5173/verificar`) | la página pública vive en el front y consulta `GET /api/v1/verificar/{código}`; al desplegar solo cambia la variable |
 | `generar_pdf(plantilla, **datos)` corre `HTML(string=html).write_pdf()` con `asyncio.to_thread` | WeasyPrint bloquea; sin destino, `write_pdf()` devuelve los bytes |
 | Código: `secrets.token_hex(8)` (16 hexadecimales, 64 bits al azar); unicidad por el `UNIQUE` de `documento` | imposible de adivinar por prueba y error; un choque (1 en 2⁶⁴) da `IntegrityError` (500) y basta con volver a pedirlo |
-| `emitir_documento` es idempotente: `INSERT … ON CONFLICT (matricula_id) DO NOTHING` y luego lee el código; no hace `commit` | cada descarga reutiliza el código y dos pedidos a la vez no fallan; el commit lo hace quien llama. `emitido_en` sale de `ahora()` |
+| `emitir_documento(session, matricula_id, *, usuario_id)` es idempotente: `INSERT … ON CONFLICT (matricula_id) DO NOTHING RETURNING` y, si no insertó, lee la fila; devuelve el `Documento`; no hace `commit`. Solo la primera vez llama a `auditoria.registrar` (`crear`, tabla `documento`, `registro_id` = la matrícula) | cada descarga reutiliza el código y dos pedidos a la vez no fallan; el commit lo hace quien llama. `emitido_en` sale de `ahora()`. El `RETURNING` dice si fue la primera vez, sin otra consulta |
+| `GET /api/v1/estudiante/constancia` (solo estudiante): `matricula.service.datos_constancia` (cursos, créditos y bloques; `SinMatriculaCompletada` → `404`) y `constancias.service.constancia_pdf` (titular, `emitir_documento`, QR, `generar_pdf` y `commit`; devuelve los bytes y el nombre `Constancia_Matricula_{periodo}_{número}.pdf`) | `matricula` no importa de `constancias`, que está arriba; el router no tiene reglas. La respuesta es `application/pdf` con `Content-Disposition: inline`; `/docs` la lista con `responses=` porque un `Response` directo no aparece solo |
 | `GET /api/v1/verificar/{código}` en `api/router.py`, **sin Clerk**: solo `titular` y `emitido_en` (hora de Lima); `404` si no existe o está mal escrito | quien escanea no tiene sesión; ningún otro dato personal. `constancias` pide el estudiante a `matricula.service.estudiante_de` y el nombre a `identidad.service.nombre_completo` |
 | `Dockerfile` de una etapa sobre `ghcr.io/astral-sh/uv:python3.13-trixie-slim` con `libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core`, `uv sync --locked --no-dev` y `fastapi run` | WeasyPrint necesita Pango y HarfBuzz; la imagen slim no trae fuentes. `.dockerignore` deja fuera `.env`, `.venv` y `tests`. Unos 594 MB en disco (139 MB comprimida). El CI no la construye: se construye a mano hasta que haya despliegue |
 
-La fuente del PDF es la sans-serif del sistema (DejaVu en Docker): Atkinson Hyperlegible Next se decide en la 3.3. En
-la máquina del developer y en el CI la fuente puede ser otra, así que el PDF puede verse distinto que en Docker.
+La fuente del PDF es DejaVu Sans (decidido en la 3.3; Atkinson Hyperlegible Next obligaría a guardar la fuente en el repo
+y probarla en Docker y CI, para una hoja que casi no se lee en pantalla). `base.html` pide `"DejaVu Sans", sans-serif`: si
+la máquina del developer no la tiene, usa la sans-serif del sistema y el PDF puede verse distinto que en Docker y en el CI.
 
 ## 8. Archivos (Cloudinary)
 
@@ -191,28 +193,28 @@ decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `clou
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
 (`GET /api/v1/salud`, `GET /api/v1/yo`, el público `GET /api/v1/verificar/{codigo}`,
-`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar` y `GET /api/v1/estudiante/inicio`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
+`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio` y `GET /api/v1/estudiante/constancia`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente`,
 `verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`), `app/core/excel.py` (`generar_xlsx`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
 `relationship()`), más `estructura_academica/service.py` (`nombre_sede`, `nombres_de_aulas`); `planes_estudio/service.py` (`cursos_del_plan`, `nombre_plan`, `nombres_de_cursos`); `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`, `usuario_id_de`) y `schemas.py`
-(`Yo`); `matricula/service.py` (`es_estudiante`, `estudiante_de`, `ver_matricula`, `guardar_borrador`, `completar` e `inicio_estudiante`), `schemas.py` (`Matricula`, `Borrador`, `InicioEstudiante`) y `exceptions.py`; `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`, `periodo_de_matricula`, `periodo_actual`, `clases_del_dia`, `periodos_entre`, `secciones_de`, `cursos_de_secciones`, `bloquear_secciones`), `schemas.py`
+(`Yo`); `matricula/service.py` (`es_estudiante`, `estudiante_de`, `ver_matricula`, `guardar_borrador`, `completar`, `inicio_estudiante` y `datos_constancia`), `schemas.py` (`Matricula`, `Borrador`, `InicioEstudiante`, `DatosConstancia`) y `exceptions.py`; `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`, `periodo_de_matricula`, `periodo_actual`, `clases_del_dia`, `periodos_entre`, `secciones_de`, `cursos_de_secciones`, `bloquear_secciones`), `schemas.py`
 (`MaterialSubido`, `PeriodoMatricula`, `PeriodoEnCurso`, `Bloque`, `ClaseProgramada`, `SeccionOfertada`) y `exceptions.py`;
-`constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/base.html`, `constancias/service.py`
-(`emitir_documento`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
+`constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/` (`base.html`, `constancia.html`), `constancias/service.py`
+(`emitir_documento`, `constancia_pdf`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md), la que baja el tope de `material.bytes` a 10 MB (`9083c8378926`) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
 `personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
-`_test`, migración, la sesión `sesion_demo` y `matricula_2026b_alejandra`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
-`tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/api/test_matricula.py`, `tests/api/test_estudiante_inicio.py`, `tests/modules/{estructura_academica,planes_estudio,programacion}/test_service.py`, `tests/modules/matricula/test_inicio.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
+`_test`, migración, la sesión `sesion_demo` y las fixtures `matricula_2026b_alejandra`, `en_borrador`, `cuentas` y `documentos_limpios`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
+`tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/api/test_matricula.py`, `tests/api/test_estudiante_inicio.py`, `tests/api/test_constancia.py`, `tests/modules/{estructura_academica,planes_estudio,programacion}/test_service.py`, `tests/modules/matricula/{test_inicio,test_constancia}.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
 `tests/modules/constancias/test_service.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `Dockerfile` y `.dockerignore`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
 DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `openpyxl`, `cloudinary` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
 **Viene:** el inicio de sesión en el front (0.7), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
-`relationship()`) con su primer endpoint, la constancia de matrícula con su descarga (3.3), el reconocimiento (9.3) y
+`relationship()`) con su primer endpoint, el reconocimiento (9.3) y
 la descarga en Excel del horario (4.2) y de las notas (6.2). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 10. Pendiente
