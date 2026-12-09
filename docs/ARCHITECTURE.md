@@ -18,7 +18,7 @@ sga-backend/
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, subir material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`
+│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, subir material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/deuda`
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
 │   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), Cloudinary (`archivos.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
@@ -193,7 +193,7 @@ decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `clou
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
 (`GET /api/v1/salud`, `GET /api/v1/yo`, el público `GET /api/v1/verificar/{codigo}`,
-`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio` y `GET /api/v1/matricula/{periodo}/constancia`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
+`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio`, `GET /api/v1/estudiante/deuda` y `GET /api/v1/matricula/{periodo}/constancia`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente`,
 `verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),

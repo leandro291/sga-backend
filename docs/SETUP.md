@@ -211,6 +211,18 @@ El comando se detiene sin tocar nada si falta `CLERK_SECRET_KEY` o un correo, o 
 cada cuenta imprime la persona, el correo, el `clerk_user_id` y si la creó o ya existía. Si Clerk la rechaza (p. ej.,
 el correo ya es de otra cuenta), muestra el error y termina con código 1.
 
+### Ver el caso con deuda
+
+Alejandra (2415210318) no tiene deuda en el seed. Para ver «bloqueada por deuda» con ella, en la base `sga`:
+
+```bash
+docker compose exec db psql -U sga -d sga -c "UPDATE estudiante SET deuda_pendiente = true WHERE codigo = '2415210318'"
+# volver: el mismo comando con false
+```
+
+Con el seed, 9 de 90 estudiantes deben (p. ej. María José Chávez, 2415210309), pero solo Alejandra y el Dr. Villanueva
+tienen cuenta de Clerk.
+
 ## 8. Pruebas
 
 - Un test mínimo por comportamiento nuevo: el más pequeño que falla si la lógica se rompe.
