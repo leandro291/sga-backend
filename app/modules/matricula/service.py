@@ -222,13 +222,18 @@ async def _crear(
     return matricula
 
 
-async def guardar_borrador(
-    session: AsyncSession, persona_id: int, secciones: list[int]
-) -> schemas.Matricula:
-    """Reemplaza las secciones del borrador (lo crea si falta) y lo audita.
+def _pares(elegidas: dict[int, int | None]) -> list[list[int | None]]:
+    """`[seccion, grupo]` ordenados por sección, para la auditoría."""
+    return [[seccion, elegidas[seccion]] for seccion in sorted(elegidas)]
 
-    Solo valida la forma: secciones ofertadas a sus cursos habilitados, una por curso.
-    Cada sección entra con todos sus grupos.
+
+async def guardar_borrador(
+    session: AsyncSession, persona_id: int, secciones: list[schemas.Eleccion]
+) -> schemas.Matricula:
+    """Reemplaza las secciones y grupos del borrador (lo crea si falta) y lo audita.
+
+    Solo valida la forma: secciones ofertadas a sus cursos listados, una por curso, y
+    el grupo de la sección si la sección tiene grupos (si no, `None`).
     """
     periodo = await _periodo(session)
     estudiante = await session.get_one(Estudiante, persona_id)
@@ -237,13 +242,20 @@ async def guardar_borrador(
         raise MatriculaCompletada
     _, _, por_curso = await _oferta(session, estudiante, periodo.id)
     ofertadas = {s.id: s for lista in por_curso.values() for s in lista}
-    pedidas = set(secciones)
-    if not pedidas <= ofertadas.keys():
+    if any(e.seccion not in ofertadas for e in secciones):
         raise SeccionInvalida("Esa sección no está disponible para ti.")
-    if len({ofertadas[i].curso_id for i in pedidas}) < len(pedidas):
+    if len({ofertadas[e.seccion].curso_id for e in secciones}) < len(secciones):
         raise SeccionInvalida("Elige una sola sección por curso.")
+    for e in secciones:
+        grupos = {g.id for g in ofertadas[e.seccion].grupos}
+        if e.grupo is None and grupos:
+            raise SeccionInvalida("Elige un grupo de laboratorio o práctica.")
+        if e.grupo is not None and e.grupo not in grupos:
+            raise SeccionInvalida("Ese grupo no es de esa sección.")
 
-    guardadas = set(await _detalles(session, matricula))
+    pedidas = {e.seccion: e.grupo for e in secciones}
+    detalles = await _detalles(session, matricula)
+    guardadas = {seccion: grupo for seccion, (_, grupo) in detalles.items()}
     if matricula is not None and guardadas == pedidas:
         return await ver_matricula(session, persona_id)
     accion = "actualizar"
@@ -251,29 +263,36 @@ async def guardar_borrador(
         accion = "crear"
         matricula = await _crear(session, estudiante, periodo.id)
 
-    salen = guardadas - pedidas
-    if salen:
-        de_salida = (
-            DetalleMatricula.matricula_id == matricula.id,
-            DetalleMatricula.seccion_id.in_(salen),
-        )
-        detalles = select(DetalleMatricula.id).where(*de_salida)
+    salen = guardadas.keys() - pedidas.keys()
+    cambian = {
+        s for s in guardadas.keys() & pedidas.keys() if guardadas[s] != pedidas[s]
+    }
+    viejos = [detalles[s][0] for s in salen | cambian]
+    if viejos:
         await session.execute(
             delete(DetalleMatriculaGrupo).where(
-                DetalleMatriculaGrupo.detalle_id.in_(detalles)
+                DetalleMatriculaGrupo.detalle_id.in_(viejos)
             )
         )
-        await session.execute(delete(DetalleMatricula).where(*de_salida))
+    if salen:
+        await session.execute(
+            delete(DetalleMatricula).where(
+                DetalleMatricula.id.in_([detalles[s][0] for s in salen])
+            )
+        )
     nuevos = [
-        DetalleMatricula(matricula_id=matricula.id, seccion_id=i)
-        for i in sorted(pedidas - guardadas)
+        DetalleMatricula(matricula_id=matricula.id, seccion_id=s)
+        for s in sorted(pedidas.keys() - guardadas.keys())
     ]
     session.add_all(nuevos)
     await session.flush()
+    detalle_de = {s: d for s, (d, _) in detalles.items()} | {
+        d.seccion_id: d.id for d in nuevos
+    }
     session.add_all(
-        DetalleMatriculaGrupo(detalle_id=d.id, grupo_id=g.id)
-        for d in nuevos
-        for g in ofertadas[d.seccion_id].grupos
+        DetalleMatriculaGrupo(detalle_id=detalle_de[s], grupo_id=grupo)
+        for s in sorted(cambian | {d.seccion_id for d in nuevos})
+        if (grupo := pedidas[s]) is not None
     )
     await auditoria.registrar(
         session,
@@ -283,8 +302,8 @@ async def guardar_borrador(
         registro_id=matricula.id,
         cambios={
             "secciones": {
-                "antes": sorted(guardadas) if accion == "actualizar" else None,
-                "despues": sorted(pedidas),
+                "antes": _pares(guardadas) if accion == "actualizar" else None,
+                "despues": _pares(pedidas),
             }
         },
     )

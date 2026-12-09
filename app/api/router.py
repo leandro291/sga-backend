@@ -122,7 +122,7 @@ async def ver_matricula(
     session: SesionBD,
     estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
 ) -> Matricula:
-    """La matrícula del próximo periodo: cursos del plan sin aprobar y sus secciones."""
+    """La matrícula del próximo periodo: cursos que puede matricular y sus secciones."""
     try:
         return await matricula.ver_matricula(session, estudiante.persona_id)
     except SinPeriodo as e:
@@ -135,7 +135,10 @@ async def ver_matricula(
     responses={
         **_ERRORES_MATRICULA,
         409: {"description": "La matrícula ya está completada."},
-        422: {"description": "Sección no disponible o dos de un mismo curso."},
+        422: {
+            "description": "Sección no disponible, dos de un mismo curso o grupo "
+            "que no es de su sección o que falta."
+        },
     },
 )
 async def guardar_borrador(
@@ -143,7 +146,7 @@ async def guardar_borrador(
     session: SesionBD,
     estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
 ) -> Matricula:
-    """Guarda las secciones elegidas (la lista completa) como borrador."""
+    """Guarda las secciones y grupos elegidos (la lista completa) como borrador."""
     try:
         return await matricula.guardar_borrador(
             session, estudiante.persona_id, borrador.secciones

@@ -69,6 +69,6 @@ class Matricula(BaseModel):
 
 
 class Borrador(BaseModel):
-    """Las secciones elegidas, todas: reemplaza a las guardadas."""
+    """Las secciones elegidas con su grupo, todas: reemplazan a las guardadas."""
 
-    secciones: list[int]
+    secciones: list[Eleccion]
