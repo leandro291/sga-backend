@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, time
 from typing import Literal
 
 from pydantic import BaseModel
@@ -53,6 +53,28 @@ class CursoMatricula(BaseModel):
     secciones: list[SeccionDisponible]
 
 
+class Cruce(BaseModel):
+    """Dos cursos elegidos con bloques que se pisan; `inicio` abre el cruce."""
+
+    cursos: list[str]
+    dia: int
+    inicio: time
+
+
+class CorrequisitoFaltante(BaseModel):
+    curso: str
+    requiere: str
+
+
+class Validacion(BaseModel):
+    """Lo que el borrador cumple hoy; una lista vacía = la regla se cumple."""
+
+    creditos: int
+    cruces: list[Cruce]
+    sin_cupo: list[str]
+    correquisitos: list[CorrequisitoFaltante]
+
+
 class Matricula(BaseModel):
     """La matrícula del estudiante en el periodo que se matricula; `numero` y `estado`
     son `null` hasta que guarda por primera vez."""
@@ -63,6 +85,8 @@ class Matricula(BaseModel):
     plan: str
     sede: str
     deuda_pendiente: bool
+    max_creditos: int
+    validacion: Validacion
     numero: str | None
     estado: EstadoMatricula | None
     cursos: list[CursoMatricula]

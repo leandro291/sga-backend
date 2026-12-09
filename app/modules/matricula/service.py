@@ -1,4 +1,6 @@
 from collections import defaultdict
+from dataclasses import dataclass
+from itertools import combinations
 from typing import cast
 
 from sqlalchemy import delete, func, select
@@ -23,7 +25,18 @@ from app.modules.matricula.models import (
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.planes_estudio.service import CursoDelPlan
 from app.modules.programacion import service as programacion
-from app.modules.programacion.schemas import PeriodoMatricula, SeccionOfertada
+from app.modules.programacion.schemas import Bloque, PeriodoMatricula, SeccionOfertada
+
+
+@dataclass(frozen=True)
+class _Elegido:
+    """Un curso elegido con lo que `_validar` necesita, ya resuelto."""
+
+    codigo: str
+    creditos: int
+    bloques: list[Bloque]  # los de su sección y solo los de su grupo elegido
+    sin_cupo: bool
+    correquisitos: list[str]  # los correquisitos que no están aprobados
 
 
 async def es_estudiante(session: AsyncSession, persona_id: int) -> bool:
@@ -129,6 +142,30 @@ async def _ocupados(
     return {i: n for i, n in filas}
 
 
+def _validar(elegidos: list[_Elegido]) -> schemas.Validacion:
+    """Créditos, cruces, cupos y correquisitos de los cursos elegidos (sin BD)."""
+    codigos = {e.codigo for e in elegidos}
+    return schemas.Validacion(
+        creditos=sum(e.creditos for e in elegidos),
+        cruces=[
+            schemas.Cruce(
+                cursos=[a.codigo, b.codigo], dia=x.dia, inicio=max(x.inicio, y.inicio)
+            )
+            for a, b in combinations(elegidos, 2)
+            for x in a.bloques
+            for y in b.bloques
+            if x.dia == y.dia and x.inicio < y.fin and y.inicio < x.fin
+        ],
+        sin_cupo=[e.codigo for e in elegidos if e.sin_cupo],
+        correquisitos=[
+            schemas.CorrequisitoFaltante(curso=e.codigo, requiere=r)
+            for e in elegidos
+            for r in e.correquisitos
+            if r not in codigos
+        ],
+    )
+
+
 async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matricula:
     """La matrícula del periodo que se matricula; no escribe nada."""
     periodo = await _periodo(session)
@@ -149,6 +186,25 @@ async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matri
     def libres(cupo: int, ocupados: int) -> int:
         return max(cupo - ocupados, 0)
 
+    elegidos: list[_Elegido] = []
+    for c in cursos:
+        for s in por_curso[c.id]:
+            if s.id not in elegidas:
+                continue
+            grupo = next((g for g in s.grupos if g.id == elegidas[s.id][1]), None)
+            elegidos.append(
+                _Elegido(
+                    codigo=c.codigo,
+                    creditos=c.creditos,
+                    bloques=s.bloques + (grupo.bloques if grupo else []),
+                    sin_cupo=de_seccion.get(s.id, 0) > s.cupo
+                    or (grupo is not None and de_grupo.get(grupo.id, 0) > grupo.cupo),
+                    correquisitos=[
+                        r.codigo for r in c.correquisitos if r.id not in aprobados
+                    ],
+                )
+            )
+
     return schemas.Matricula(
         periodo=periodo.codigo,
         plazo_inicio=periodo.plazo_inicio,
@@ -156,6 +212,8 @@ async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matri
         plan=await planes_estudio.nombre_plan(session, estudiante.plan_id),
         sede=await estructura_academica.nombre_sede(session, estudiante.sede_id),
         deuda_pendiente=estudiante.deuda_pendiente,
+        max_creditos=periodo.max_creditos,
+        validacion=_validar(elegidos),
         numero=matricula.numero if matricula else None,
         estado=cast(schemas.EstadoMatricula | None, matricula and matricula.estado),
         cursos=[

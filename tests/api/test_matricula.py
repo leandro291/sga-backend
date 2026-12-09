@@ -186,7 +186,7 @@ async def test_lista_de_alejandra(escena: Escena):
 
     assert r.status_code == 200
     m = r.json()
-    cabecera = {k: v for k, v in m.items() if k != "cursos"}
+    cabecera = {k: v for k, v in m.items() if k not in ("cursos", "validacion")}
     assert cabecera == {
         "periodo": "2027A",
         "plazo_inicio": "2027-03-15",
@@ -194,6 +194,7 @@ async def test_lista_de_alejandra(escena: Escena):
         "plan": "Plan de estudios 2023",
         "sede": "Callao",
         "deuda_pendiente": True,
+        "max_creditos": 22,
         "numero": "52-1068204",
         "estado": "borrador",
     }
@@ -209,6 +210,54 @@ async def test_lista_de_alejandra(escena: Escena):
     ]
     elegidos = {c["codigo"] for c in m["cursos"] if c["elegida"] is not None}
     assert elegidos == {"ISEE601", "ISEE602", "ISEE603", "ISEE604"}
+
+
+def _par(m: dict[str, Any], codigo: str, seccion: str, grupo: str | None) -> Par:
+    """El `{seccion, grupo}` de esa sección (y grupo) del curso, con sus ids."""
+    s = _seccion(_curso(m, codigo), seccion)
+    return {"seccion": s["id"], "grupo": _grupo(s, grupo) if grupo else None}
+
+
+async def test_validacion_de_alejandra(escena: Escena):
+    m = (await _pedir(escena.alejandra)).json()
+
+    assert m["validacion"] == {
+        "creditos": 16,
+        "cruces": [],
+        "sin_cupo": [],
+        "correquisitos": [],
+    }
+
+
+async def test_cruce_de_teoria(escena: Escena):
+    m = (await _pedir(escena.alejandra)).json()
+
+    r = await _pedir(
+        escena.alejandra,
+        [_par(m, "ISEE602", "01S", "90G"), _par(m, "ISEE603", "01S", "90G")],
+    )
+
+    assert r.status_code == 200
+    assert r.json()["validacion"]["cruces"] == [
+        {"cursos": ["ISEE602", "ISEE603"], "dia": 4, "inicio": "08:00:00"}
+    ]
+
+
+async def test_cruce_solo_del_grupo_elegido(escena: Escena):
+    m = (await _pedir(escena.alejandra)).json()
+    elegidas = [_par(m, "ISEE602", "01S", "90G"), _par(m, "ISEE8E1", "01S", "90G")]
+
+    r = await _pedir(escena.alejandra, elegidas)
+    assert r.status_code == 200
+    assert [(c["dia"], c["inicio"]) for c in r.json()["validacion"]["cruces"]] == [
+        (4, "09:40:00")
+    ]
+
+    elegidas[0] = _par(m, "ISEE602", "01S", "91G")
+    r = await _pedir(escena.alejandra, elegidas)
+    assert [(c["dia"], c["inicio"]) for c in r.json()["validacion"]["cruces"]] == [
+        (4, "11:20:00")
+    ]
 
 
 async def test_libres_y_cupo_de_secciones_y_grupos(escena: Escena):
