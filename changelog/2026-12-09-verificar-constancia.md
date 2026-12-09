@@ -1,7 +1,7 @@
 # feat: página pública de verificación de la constancia (backend)
 
 - **Fecha:** 2026-12-09
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/24
 - **Spec:** 2026-12-09-verificar-constancia.md
 
 ## Qué cambió
