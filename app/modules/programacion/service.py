@@ -4,12 +4,12 @@ import secrets
 from typing import IO, Literal
 
 from cloudinary.exceptions import Error as ErrorDeCloudinary
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import archivos
-from app.core.fecha import ahora
+from app.core.fecha import ahora, hoy
 from app.modules.auditoria import service as auditoria
 from app.modules.identidad import service as identidad
 from app.modules.programacion.exceptions import (
@@ -18,8 +18,20 @@ from app.modules.programacion.exceptions import (
     SinPermiso,
     SubidaFallida,
 )
-from app.modules.programacion.models import Material, Seccion
-from app.modules.programacion.schemas import MaterialSubido
+from app.modules.programacion.models import (
+    EventoCalendario,
+    Grupo,
+    Horario,
+    Material,
+    Periodo,
+    Seccion,
+)
+from app.modules.programacion.schemas import (
+    Bloque,
+    MaterialSubido,
+    PeriodoMatricula,
+    SeccionOfertada,
+)
 
 TipoMaterial = Literal["silabo", "archivo"]
 
@@ -170,3 +182,98 @@ async def _borrar_huerfano(public_id: str) -> None:
         await archivos.borrar(public_id)
     except ErrorDeCloudinary:
         _log.exception("Quedó un archivo huérfano en Cloudinary: %s", public_id)
+
+
+async def periodo_de_matricula(session: AsyncSession) -> PeriodoMatricula | None:
+    """El primer periodo que empieza después de `hoy()`, con su plazo de matrícula."""
+    fila = (
+        await session.execute(
+            select(
+                Periodo.id,
+                Periodo.codigo,
+                EventoCalendario.inicio,
+                EventoCalendario.fin,
+            )
+            .join(EventoCalendario, EventoCalendario.periodo_id == Periodo.id)
+            .where(Periodo.inicio > hoy(), EventoCalendario.tipo == "matricula")
+            .order_by(Periodo.inicio)
+            .limit(1)
+        )
+    ).first()
+    if fila is None:
+        return None
+    id_, codigo, inicio, fin = fila
+    return PeriodoMatricula(id=id_, codigo=codigo, plazo_inicio=inicio, plazo_fin=fin)
+
+
+async def periodos_entre(session: AsyncSession, desde_id: int, hasta_id: int) -> int:
+    """Cuántos periodos van de `desde` (incluido) a `hasta` (sin incluir)."""
+
+    def inicio(periodo_id: int):
+        return select(Periodo.inicio).where(Periodo.id == periodo_id).scalar_subquery()
+
+    return (
+        await session.scalar(
+            select(func.count()).where(
+                Periodo.inicio >= inicio(desde_id), Periodo.inicio < inicio(hasta_id)
+            )
+        )
+    ) or 0
+
+
+async def secciones_de(
+    session: AsyncSession, periodo_id: int, curso_ids: list[int]
+) -> list[SeccionOfertada]:
+    """Las secciones del periodo de esos cursos, por código, con grupos y bloques."""
+    secciones = (
+        await session.scalars(
+            select(Seccion)
+            .where(Seccion.periodo_id == periodo_id, Seccion.curso_id.in_(curso_ids))
+            .order_by(Seccion.curso_id, Seccion.codigo)
+        )
+    ).all()
+    ids = [s.id for s in secciones]
+    grupos = (
+        await session.execute(
+            select(Grupo.seccion_id, Grupo.id)
+            .where(Grupo.seccion_id.in_(ids))
+            .order_by(Grupo.codigo)
+        )
+    ).all()
+    # Un horario es de la sección o de uno de sus grupos.
+    de_seccion = func.coalesce(Horario.seccion_id, Grupo.seccion_id)
+    horarios = await session.execute(
+        select(
+            de_seccion, Horario.tipo, Horario.dia, Horario.hora_inicio, Horario.hora_fin
+        )
+        .outerjoin(Grupo, Grupo.id == Horario.grupo_id)
+        .where(de_seccion.in_(ids))
+        .order_by(Horario.dia, Horario.hora_inicio)
+    )
+    bloques: dict[int, list[Bloque]] = {i: [] for i in ids}
+    for seccion_id, tipo, dia, inicio, fin in horarios:
+        bloques[seccion_id].append(
+            Bloque.model_validate(
+                {"tipo": tipo, "dia": dia, "inicio": inicio, "fin": fin}
+            )
+        )
+    return [
+        SeccionOfertada(
+            id=s.id,
+            curso_id=s.curso_id,
+            codigo=s.codigo,
+            cupo=s.cupo,
+            grupos=[g for de, g in grupos if de == s.id],
+            bloques=bloques[s.id],
+        )
+        for s in secciones
+    ]
+
+
+async def cursos_de_secciones(session: AsyncSession, ids: list[int]) -> set[int]:
+    """Los `curso_id` de esas secciones."""
+    return set(
+        await session.scalars(
+            select(Seccion.curso_id).where(Seccion.id.in_(ids)).distinct()
+        )
+    )
