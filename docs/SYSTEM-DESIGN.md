@@ -198,8 +198,8 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    grupos de laboratorio o práctica, uno de ellos; se guarda solo ese grupo. Cada cambio guarda la lista completa de
    pares sección y grupo (`PUT /api/v1/matricula`), que valida la forma (secciones ofertadas a cursos listados, una
    por curso, grupo de su sección, obligatorio si la sección tiene grupos, y matrícula en borrador) y el cupo. Un
-   borrador reserva cupo de su sección y de su grupo: el `PUT` bloquea la matrícula y las secciones que entran
-   (`SELECT … FOR UPDATE`), cuenta los ocupados y responde `409` si la sección o el grupo está lleno, así dos a la vez no
+   borrador reserva cupo de su sección y de su grupo: el `PUT` bloquea la matrícula y las secciones que entran o
+   cambian de grupo (`SELECT … FOR UPDATE`; el cupo de la sección solo se cuenta en las que entran), cuenta los ocupados y responde `409` si la sección o el grupo está lleno, así dos a la vez no
    pasan el cupo; si dos matrículas nuevas chocan en el `UNIQUE`, también `409`.
 2. La validación viaja con la matrícula, en `validacion` y `max_creditos` de cada `GET` y `PUT`: créditos de los
    cursos elegidos, cruces (bloques de la sección y solo del grupo elegido que se pisan), cursos elegidos sin cupo
