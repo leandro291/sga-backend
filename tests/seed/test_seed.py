@@ -144,6 +144,14 @@ async def test_el_seed_corre_dos_veces_sin_duplicar(sesion: AsyncSession):
     assert await _uno(sesion, persona, c=ALEJANDRA) == id_primera
 
 
+async def test_alejandra_no_debe_y_9_de_90_si(sesion: AsyncSession):
+    await sembrar(sesion)
+    deuda = "SELECT deuda_pendiente FROM estudiante WHERE codigo = :c"
+    assert await _uno(sesion, deuda, c=ALEJANDRA) is False
+    con_deuda = "SELECT count(*) FROM estudiante WHERE deuda_pendiente"
+    assert await _uno(sesion, con_deuda) == 9
+
+
 async def test_nadie_es_estudiante_y_docente_y_cada_rol_tiene_su_fila(
     sesion: AsyncSession,
 ):
