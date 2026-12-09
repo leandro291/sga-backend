@@ -172,15 +172,21 @@ Par = dict[str, int | None]  # {"seccion": id, "grupo": id | None}
 
 
 async def _pedir(
-    claims: dict[str, str] | None, secciones: list[Par] | None = None
+    claims: dict[str, str] | None,
+    secciones: list[Par] | None = None,
+    *,
+    completar: bool = False,
 ) -> Response:
-    """GET o, con `secciones`, PUT /matricula; el token se reemplaza por `claims`."""
+    """GET o, con `secciones`, PUT /matricula (o POST /matricula/completar); el token
+    se reemplaza por `claims`."""
     if claims is not None:
         app.dependency_overrides[claims_del_token] = lambda: claims
     try:
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
         ) as ac:
+            if completar:
+                return await ac.post("/api/v1/matricula/completar")
             if secciones is None:
                 return await ac.get("/api/v1/matricula")
             return await ac.put("/api/v1/matricula", json={"secciones": secciones})
@@ -629,7 +635,135 @@ async def test_put_con_numero_repetido_responde_409(
     assert await sesion_demo.scalar(borradores) == 0
 
 
+async def _sin_deuda(session: AsyncSession, *claims: dict[str, str]) -> None:
+    ids = [int(c["external_id"]) for c in claims]
+    await session.execute(
+        update(Estudiante)
+        .where(Estudiante.persona_id.in_(ids))
+        .values(deuda_pendiente=False)
+    )
+    await session.commit()
+
+
+async def _rechazo(r: Response, motivos: str, estado: int = 422) -> None:
+    assert (r.status_code, r.json()) == (
+        estado,
+        {"detail": f"No puedes matricularte: {motivos}"},
+    )
+
+
+async def test_matricular_con_deuda_se_rechaza(escena: Escena):
+    r = await _pedir(escena.alejandra, completar=True)
+
+    await _rechazo(r, "tienes una deuda pendiente")
+
+
+async def test_matricular_audita_y_bloquea(sesion_demo: AsyncSession, escena: Escena):
+    await _sin_deuda(sesion_demo, escena.alejandra)
+    antes = await _detalles(sesion_demo, escena.borrador)
+
+    r = await _pedir(escena.alejandra, completar=True)
+
+    assert r.status_code == 200
+    assert (r.json()["numero"], r.json()["estado"]) == (
+        datos.NUMEROS_ALEJANDRA["2027A"],
+        "completado",
+    )
+    completada_en = await sesion_demo.scalar(
+        select(Matricula.completada_en).where(Matricula.id == escena.borrador)
+    )
+    assert completada_en is not None
+    auditorias = await _auditorias(sesion_demo, escena.borrador)
+    assert [(a.accion, a.cambios) for a in auditorias] == [
+        ("actualizar", {"estado": {"antes": "borrador", "despues": "completado"}})
+    ]
+
+    # Bloqueada: ni otro POST ni un PUT la cambian.
+    completada = {"detail": "La matrícula ya está completada."}
+    r = await _pedir(escena.alejandra, completar=True)
+    assert (r.status_code, r.json()) == (409, completada)
+    r = await _pedir(escena.alejandra, [])
+    assert (r.status_code, r.json()) == (409, completada)
+    assert await _detalles(sesion_demo, escena.borrador) == antes
+    assert len(await _auditorias(sesion_demo, escena.borrador)) == 1
+
+
+async def test_matricular_pasa_el_maximo_de_creditos(
+    sesion_demo: AsyncSession, escena: Escena
+):
+    await _sin_deuda(sesion_demo, escena.alejandra, escena.otro)
+    await sesion_demo.execute(update(Periodo).values(max_creditos=12))
+    await sesion_demo.commit()
+
+    r = await _pedir(escena.alejandra, completar=True)
+    await _rechazo(r, "pasas de 12 créditos (llevas 16)")
+
+    # Sin matrícula cuenta como 0 créditos.
+    r = await _pedir(escena.otro, completar=True)
+    await _rechazo(r, "elige al menos un curso")
+
+
+async def test_matricular_con_cruce(sesion_demo: AsyncSession, escena: Escena):
+    await _sin_deuda(sesion_demo, escena.alejandra)
+    m = (await _pedir(escena.alejandra)).json()
+    cruzados = [_par(m, "ISEE602", "01S", "90G"), _par(m, "ISEE603", "01S", "90G")]
+    assert (await _pedir(escena.alejandra, cruzados)).status_code == 200
+
+    r = await _pedir(escena.alejandra, completar=True)
+
+    await _rechazo(r, "ISEE602 y ISEE603 se cruzan")
+
+
+async def test_matricular_sin_cupo(sesion_demo: AsyncSession, escena: Escena):
+    await _sin_deuda(sesion_demo, escena.alejandra)
+    m = (await _pedir(escena.alejandra)).json()
+    isee604 = _par(m, "ISEE604", "01S", "90G")
+    assert (await _pedir(escena.otro, [isee604])).status_code == 200
+    await _cupo(sesion_demo, Grupo, isee604["grupo"], 1)  # dos ocupan un cupo
+
+    r = await _pedir(escena.alejandra, completar=True)
+
+    await _rechazo(r, "ISEE604 no tiene cupo")
+
+
+async def test_matricular_con_correquisito_faltante(
+    sesion_demo: AsyncSession, escena: Escena
+):
+    await _sin_deuda(sesion_demo, escena.alejandra)
+    plan = select(PlanEstudios.id).where(PlanEstudios.nombre == "Plan de estudios 2023")
+    codigos = await sesion_demo.execute(
+        select(Curso.codigo, Curso.id).where(
+            Curso.plan_id == plan.scalar_subquery(),
+            Curso.codigo.in_(["ISEE604", "ISEE605"]),
+        )
+    )
+    ids = {codigo: id_ for codigo, id_ in codigos}
+    sesion_demo.add(
+        Prerrequisito(
+            curso_id=ids["ISEE604"], requisito_id=ids["ISEE605"], tipo="correquisito"
+        )
+    )
+    await sesion_demo.commit()
+
+    r = await _pedir(escena.alejandra, completar=True)
+
+    await _rechazo(r, "ISEE604 se lleva con ISEE605")
+
+
+async def test_matricular_revisa_la_forma(sesion_demo: AsyncSession, escena: Escena):
+    await _estado(sesion_demo, escena.anterior, "borrador")  # ISEE601 sin habilitar
+
+    r = await _pedir(escena.alejandra, completar=True)
+
+    assert (r.status_code, r.json()) == (
+        422,
+        {"detail": "Esa sección no está disponible para ti."},
+    )
+
+
 async def test_permisos(escena: Escena):
-    for secciones in (None, []):
-        assert (await _pedir(escena.docente, secciones)).status_code == 403
-        assert (await _pedir(None, secciones)).status_code == 401
+    for secciones, completar in ((None, False), ([], False), (None, True)):
+        r = await _pedir(escena.docente, secciones, completar=completar)
+        assert r.status_code == 403
+        r = await _pedir(None, secciones, completar=completar)
+        assert r.status_code == 401

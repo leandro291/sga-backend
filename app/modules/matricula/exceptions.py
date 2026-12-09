@@ -16,3 +16,7 @@ class SinCupo(Exception):
 
 class MatriculaConcurrente(Exception):
     """Otra matrícula chocó con esta al guardar (número o estudiante y periodo)."""
+
+
+class NoSePuedeMatricular(Exception):
+    """El borrador no cumple las reglas; el mensaje lista todos los motivos."""

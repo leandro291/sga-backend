@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from app.core.fecha import ahora
 from app.modules.auditoria import service as auditoria
 from app.modules.estructura_academica import service as estructura_academica
 from app.modules.identidad import service as identidad
@@ -15,6 +16,7 @@ from app.modules.matricula import schemas
 from app.modules.matricula.exceptions import (
     MatriculaCompletada,
     MatriculaConcurrente,
+    NoSePuedeMatricular,
     SeccionInvalida,
     SinCupo,
     SinPeriodo,
@@ -406,4 +408,55 @@ async def guardar_borrador(
     except IntegrityError as e:
         await session.rollback()
         raise MatriculaConcurrente from e
+    return await ver_matricula(session, persona_id)
+
+
+def _motivos(m: schemas.Matricula) -> list[str]:
+    """Lo que impide matricular, en el orden de las reglas; vacío si todo se cumple."""
+    v = m.validacion
+    motivos = [f"{c.curso} se lleva con {c.requiere}" for c in v.correquisitos]
+    if v.creditos == 0:
+        motivos.append("elige al menos un curso")
+    elif v.creditos > m.max_creditos:
+        motivos.append(f"pasas de {m.max_creditos} créditos (llevas {v.creditos})")
+    cruzados = dict.fromkeys(tuple(c.cursos) for c in v.cruces)
+    motivos += [f"{a} y {b} se cruzan" for a, b in cruzados]
+    motivos += [f"{c} no tiene cupo" for c in v.sin_cupo]
+    if m.deuda_pendiente:
+        motivos.append("tienes una deuda pendiente")
+    return motivos
+
+
+async def completar(session: AsyncSession, persona_id: int) -> schemas.Matricula:
+    """Pasa el borrador a `completado` si cumple las reglas; desde ahí queda bloqueado.
+
+    Bloquea la matrícula, así un `PUT` y un «Matricular» a la vez no se mezclan. Sin
+    matrícula cuenta como 0 créditos y no se puede matricular.
+    """
+    periodo = await _periodo(session)
+    estudiante = await session.get_one(Estudiante, persona_id)
+    matricula = await _matricula_de(session, persona_id, periodo.id, bloquear=True)
+    if matricula is not None and matricula.estado == "completado":
+        raise MatriculaCompletada
+    _, _, por_curso = await _oferta(session, estudiante, periodo.id)
+    guardadas = await _detalles(session, matricula)
+    _revisar_forma(
+        por_curso,
+        [schemas.Eleccion(seccion=s, grupo=g) for s, (_, g) in guardadas.items()],
+    )
+    actual = await ver_matricula(session, persona_id)
+    if motivos := _motivos(actual):
+        raise NoSePuedeMatricular(f"No puedes matricularte: {'; '.join(motivos)}")
+    assert matricula is not None  # con 0 créditos ya se rechazó arriba
+    matricula.estado = "completado"
+    matricula.completada_en = ahora()
+    await auditoria.registrar(
+        session,
+        usuario_id=await identidad.usuario_id_de(session, persona_id),
+        accion="actualizar",
+        tabla=Matricula.__tablename__,
+        registro_id=matricula.id,
+        cambios={"estado": {"antes": "borrador", "despues": "completado"}},
+    )
+    await session.commit()
     return await ver_matricula(session, persona_id)
