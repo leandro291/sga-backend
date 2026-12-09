@@ -188,8 +188,14 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    si no, `403` (regla 9).
 
 **Matrícula (RF-16, RF-20)**
-1. El estudiante arma su matrícula (borrador) eligiendo secciones y grupos; es regular (RF-17 es futuro).
-2. Al confirmar, el servicio valida: prerrequisitos y correquisitos (regla 1), máximo de créditos (2), deuda
+1. El estudiante arma su matrícula (borrador) eligiendo secciones; es regular (RF-17 es futuro). Se matricula el
+   primer periodo que empieza después de hoy; el plazo (evento `matricula`) solo se muestra y no bloquea (P3). Se
+   listan **todos** los cursos de su plan que aún no aprobó, de los ciclos 1 a 10, por ciclo y código (P2); aprobado
+   = curso de una matrícula `completado` de otro periodo. Un curso está habilitado si aprobó todos sus
+   prerrequisitos; solo entonces muestra sus secciones del periodo. Al elegir una sección, el estudiante queda en
+   todos sus grupos, sin elegirlos (P4). Cada cambio guarda la lista completa (`PUT /api/v1/matricula`), que solo
+   valida la forma: secciones ofertadas a cursos habilitados, una por curso, y matrícula en borrador.
+2. Al confirmar (3.2), el servicio valida: prerrequisitos y correquisitos (regla 1), máximo de créditos (2), deuda
    pendiente (3, el dato fijo del estudiante), cupos de sección y grupo (4), cruces de horario (5) y plan de ingreso (7).
 3. Si algo falla, se rechaza con el motivo. Si todo pasa, la matrícula queda `completado`.
 4. Futuro (RF-18): rectificar o retirar cursos la pasa a `rectificado` con trazabilidad; `anulado` la deja sin efecto.
