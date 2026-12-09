@@ -105,17 +105,12 @@ async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matri
     matricula = await _matricula_de(session, persona_id, periodo.id)
     pendientes, aprobados, por_curso = await _oferta(session, estudiante, periodo.id)
     ofertadas = [s.id for secciones in por_curso.values() for s in secciones]
-    ocupados = dict(
-        (
-            await session.execute(
-                select(DetalleMatricula.seccion_id, func.count())
-                .where(DetalleMatricula.seccion_id.in_(ofertadas))
-                .group_by(DetalleMatricula.seccion_id)
-            )
-        )
-        .tuples()
-        .all()
+    contados = await session.execute(
+        select(DetalleMatricula.seccion_id, func.count())
+        .where(DetalleMatricula.seccion_id.in_(ofertadas))
+        .group_by(DetalleMatricula.seccion_id)
     )
+    ocupados = {seccion_id: n for seccion_id, n in contados}
     elegidas = await _secciones_de(session, matricula)
     return schemas.Matricula(
         periodo=periodo.codigo,

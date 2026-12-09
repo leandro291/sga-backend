@@ -9,6 +9,13 @@ from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.modules.constancias import service as constancias
 from app.modules.constancias.schemas import Verificacion
 from app.modules.identidad.schemas import Yo
+from app.modules.matricula import service as matricula
+from app.modules.matricula.exceptions import (
+    MatriculaCompletada,
+    SeccionInvalida,
+    SinPeriodo,
+)
+from app.modules.matricula.schemas import Borrador, Matricula
 from app.modules.programacion import service as programacion
 from app.modules.programacion.exceptions import (
     ArchivoInvalido,
@@ -100,3 +107,50 @@ async def subir_material(
         raise HTTPException(
             502, "No se pudo subir el archivo. Inténtalo de nuevo."
         ) from e
+
+
+_SIN_PERIODO = "No hay un periodo de matrícula."
+_ERRORES_MATRICULA: dict[int | str, dict[str, str]] = {
+    401: {"description": "Inicia sesión para continuar."},
+    403: {"description": "No es estudiante."},
+    404: {"description": _SIN_PERIODO},
+}
+
+
+@api_router.get("/matricula", response_model=Matricula, responses=_ERRORES_MATRICULA)
+async def ver_matricula(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> Matricula:
+    """La matrícula del próximo periodo: cursos del plan sin aprobar y sus secciones."""
+    try:
+        return await matricula.ver_matricula(session, estudiante.persona_id)
+    except SinPeriodo as e:
+        raise HTTPException(404, _SIN_PERIODO) from e
+
+
+@api_router.put(
+    "/matricula",
+    response_model=Matricula,
+    responses={
+        **_ERRORES_MATRICULA,
+        409: {"description": "La matrícula ya está completada."},
+        422: {"description": "Sección no disponible o dos de un mismo curso."},
+    },
+)
+async def guardar_borrador(
+    borrador: Borrador,
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> Matricula:
+    """Guarda las secciones elegidas (la lista completa) como borrador."""
+    try:
+        return await matricula.guardar_borrador(
+            session, estudiante.persona_id, borrador.secciones
+        )
+    except SinPeriodo as e:
+        raise HTTPException(404, _SIN_PERIODO) from e
+    except MatriculaCompletada as e:
+        raise HTTPException(409, "La matrícula ya está completada.") from e
+    except SeccionInvalida as e:
+        raise HTTPException(422, str(e)) from e
