@@ -93,3 +93,33 @@ async def en_borrador(
     yield
     await sesion_demo.execute(antes.values(estado=original))
     await sesion_demo.commit()
+
+
+@pytest.fixture
+async def cuentas(sesion_demo: AsyncSession) -> tuple[dict[str, str], dict[str, str]]:
+    """Enlaza a Alejandra y al docente; devuelve sus claims."""
+    from app.modules.identidad.service import enlazar_usuario
+    from app.seed.clerk import organizacion_raiz, personas_demo
+
+    personas = await personas_demo(sesion_demo)
+    raiz = await organizacion_raiz(sesion_demo)
+    alejandra, villanueva = personas["estudiante"], personas["docente"]
+    await enlazar_usuario(sesion_demo, alejandra.id, "user_a", "estudiante", raiz)
+    await enlazar_usuario(sesion_demo, villanueva.id, "user_d", "docente", raiz)
+    await sesion_demo.commit()
+    return (
+        {"sub": "user_a", "external_id": str(alejandra.id)},
+        {"sub": "user_d", "external_id": str(villanueva.id)},
+    )
+
+
+@pytest.fixture
+async def documentos_limpios(sesion_demo: AsyncSession) -> AsyncIterator[None]:
+    """Al terminar, borra los `documento` y su auditoría que dejó el test."""
+    from app.modules.auditoria.models import Auditoria
+    from app.modules.constancias.models import Documento
+
+    yield
+    await sesion_demo.execute(delete(Documento))
+    await sesion_demo.execute(delete(Auditoria).where(Auditoria.tabla == "documento"))
+    await sesion_demo.commit()

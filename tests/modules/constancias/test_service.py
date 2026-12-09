@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.auditoria.models import Auditoria
 from app.modules.constancias.models import Documento
 from app.modules.constancias.pdf import generar_pdf, qr_svg
-from app.modules.constancias.service import emitir_documento
+from app.modules.constancias.service import constancia_pdf, emitir_documento
 
 pytestmark = pytest.mark.anyio
 
@@ -53,3 +53,16 @@ async def test_el_codigo_tiene_16_hexadecimales(
         sesion_demo, matricula_2026b_alejandra, usuario_id=None
     )
     assert re.fullmatch(r"[0-9a-f]{16}", documento.codigo_verificacion)
+
+
+async def test_constancia_pdf_de_alejandra_crea_su_documento(
+    sesion_demo: AsyncSession,
+    matricula_2026b_alejandra: int,
+    cuentas: tuple[dict[str, str], dict[str, str]],
+    documentos_limpios: None,
+):
+    pdf, nombre = await constancia_pdf(sesion_demo, int(cuentas[0]["external_id"]))
+    assert pdf.startswith(b"%PDF-")
+    assert re.fullmatch(r"Constancia_Matricula_2026B_52-\d{7}\.pdf", nombre)
+    fila = select(Documento).where(Documento.matricula_id == matricula_2026b_alejandra)
+    assert await sesion_demo.scalar(fila) is not None

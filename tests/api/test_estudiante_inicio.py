@@ -3,33 +3,15 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
 from app.core.config import settings
 from app.core.fecha import LIMA
 from app.main import app
-from app.modules.identidad.service import enlazar_usuario
 from app.modules.matricula import service
 from app.seed import datos
-from app.seed.clerk import organizacion_raiz, personas_demo
 
 pytestmark = pytest.mark.anyio
-
-
-@pytest.fixture
-async def cuentas(sesion_demo: AsyncSession) -> tuple[dict[str, str], dict[str, str]]:
-    """Enlaza a Alejandra y al docente; devuelve sus claims."""
-    personas = await personas_demo(sesion_demo)
-    raiz = await organizacion_raiz(sesion_demo)
-    alejandra, villanueva = personas["estudiante"], personas["docente"]
-    await enlazar_usuario(sesion_demo, alejandra.id, "user_a", "estudiante", raiz)
-    await enlazar_usuario(sesion_demo, villanueva.id, "user_d", "docente", raiz)
-    await sesion_demo.commit()
-    return (
-        {"sub": "user_a", "external_id": str(alejandra.id)},
-        {"sub": "user_d", "external_id": str(villanueva.id)},
-    )
 
 
 @pytest.fixture(autouse=True)

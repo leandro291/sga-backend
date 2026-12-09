@@ -7,9 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.fecha import LIMA, ahora
 from app.modules.auditoria import service as auditoria
 from app.modules.constancias.models import Documento
+from app.modules.constancias.pdf import generar_pdf, qr_svg
 from app.modules.constancias.schemas import Verificacion
-from app.modules.identidad.service import nombre_completo
-from app.modules.matricula.service import estudiante_de
+from app.modules.identidad.service import nombre_completo, usuario_id_de
+from app.modules.matricula.service import datos_constancia, estudiante_de
+from app.modules.programacion.schemas import Bloque
 
 
 async def emitir_documento(
@@ -67,3 +69,34 @@ async def verificar(session: AsyncSession, codigo: str) -> Verificacion | None:
         titular=await nombre_completo(session, persona_id),
         emitido_en=documento.emitido_en.astimezone(LIMA),
     )
+
+
+_DIAS = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+
+
+def _linea(b: Bloque) -> str:
+    """«Lun 08:00–09:40 (T)»."""
+    return f"{_DIAS[b.dia - 1]} {b.inicio:%H:%M}–{b.fin:%H:%M} ({b.tipo})"
+
+
+async def constancia_pdf(session: AsyncSession, persona_id: int) -> tuple[bytes, str]:
+    """El PDF de la constancia de matrícula del periodo en curso y su nombre de archivo.
+
+    Crea el `documento` la primera vez (y lo audita) y hace el `commit`. Lanza
+    `SinMatriculaCompletada` si no hay matrícula completada.
+    """
+    datos = await datos_constancia(session, persona_id)
+    documento = await emitir_documento(
+        session, datos.matricula_id, usuario_id=await usuario_id_de(session, persona_id)
+    )
+    pdf = await generar_pdf(
+        "constancia.html",
+        datos=datos,
+        titular=await nombre_completo(session, persona_id),
+        emitido=documento.emitido_en.astimezone(LIMA).strftime("%d/%m/%Y %H:%M"),
+        cursos=[(c, [_linea(b) for b in c.bloques]) for c in datos.cursos],
+        codigo=documento.codigo_verificacion,
+        qr=qr_svg(documento.codigo_verificacion),
+    )
+    await session.commit()
+    return pdf, f"Constancia_Matricula_{datos.periodo}_{datos.numero}.pdf"
