@@ -1,7 +1,7 @@
 # feat: espacio de trabajo del estudiante (backend)
 
 - **Fecha:** 2026-12-09
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/22
 - **Spec:** 2026-12-09-espacio-estudiante-back.md
 
 ## Qué cambió
