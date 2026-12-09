@@ -48,3 +48,9 @@ async def test_verificar_codigo_inexistente_responde_404():
     r = await _get("0000000000000000")
     assert r.status_code == 404
     assert r.json() == {"detail": "No existe un documento con ese código."}
+
+
+async def test_verificar_codigo_con_byte_nulo_responde_404():
+    r = await _get("a%00b")
+    assert r.status_code == 404
+    assert r.json() == {"detail": "No existe un documento con ese código."}

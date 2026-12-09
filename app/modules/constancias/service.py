@@ -58,6 +58,8 @@ async def emitir_documento(
 
 async def verificar(session: AsyncSession, codigo: str) -> Verificacion | None:
     """De quién es el documento y cuándo se emitió, o `None` si el código no existe."""
+    if "\x00" in codigo:  # Postgres rechaza el NUL: 500 en vez de 404
+        return None
     documento = await session.scalar(
         select(Documento).where(Documento.codigo_verificacion == codigo)
     )
