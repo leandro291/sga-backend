@@ -259,3 +259,35 @@ async def cursos_estudiante(
 ) -> CursosEstudiante:
     """«Mis Cursos»: los cursos del periodo actual y de los pasados."""
     return await matricula.cursos_del_estudiante(session, estudiante.persona_id)
+
+
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_SIN_HORARIO = "No tienes clases en este periodo."
+
+
+@api_router.get(
+    "/estudiante/horario/excel",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "El Excel del horario del periodo en curso.",
+            "content": {_XLSX: {"schema": {"type": "string", "format": "binary"}}},
+        },
+        **{k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+        404: {"description": _SIN_HORARIO},
+    },
+)
+async def horario_excel(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> Response:
+    """El horario del periodo en curso, en Excel."""
+    try:
+        xlsx, nombre = await matricula.horario_xlsx(session, estudiante.persona_id)
+    except SinMatriculaCompletada as e:
+        raise HTTPException(404, _SIN_HORARIO) from e
+    return Response(
+        xlsx,
+        media_type=_XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+    )
