@@ -18,7 +18,7 @@ sga-backend/
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, subir material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/cursos`
+│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, subir material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/cursos`, `/estudiante/horario/excel`
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
 │   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), Cloudinary (`archivos.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
@@ -193,21 +193,21 @@ decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `clou
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
 (`GET /api/v1/salud`, `GET /api/v1/yo`, el público `GET /api/v1/verificar/{codigo}`,
-`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio`, `GET /api/v1/estudiante/cursos` y `GET /api/v1/matricula/{periodo}/constancia`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
+`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio`, `GET /api/v1/estudiante/cursos`, `GET /api/v1/estudiante/horario/excel` y `GET /api/v1/matricula/{periodo}/constancia`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente`,
 `verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`), `app/core/excel.py` (`generar_xlsx`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
 `relationship()`), más `estructura_academica/service.py` (`nombre_sede`, `nombres_de_aulas`); `planes_estudio/service.py` (`cursos_del_plan`, `nombre_plan`, `nombres_de_cursos`); `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`, `nombres_de_docentes`, `usuario_id_de`) y `schemas.py`
-(`Yo`); `matricula/service.py` (`es_estudiante`, `estudiante_de`, `ver_matricula`, `guardar_borrador`, `completar`, `inicio_estudiante`, `datos_constancia` y `cursos_del_estudiante`), `schemas.py` (`Matricula`, `Borrador`, `InicioEstudiante`, `DatosConstancia`, `CursosEstudiante`) y `exceptions.py`; `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`, `periodo_de_matricula`, `periodo_actual`, `periodo_por_codigo`, `periodos_por_id`, `secciones_por_id`, `clases_programadas`, `periodos_entre`, `secciones_de`, `cursos_de_secciones`, `bloquear_secciones`), `schemas.py`
+(`Yo`); `matricula/service.py` (`es_estudiante`, `estudiante_de`, `ver_matricula`, `guardar_borrador`, `completar`, `inicio_estudiante`, `datos_constancia`, `cursos_del_estudiante` y `horario_xlsx`), `schemas.py` (`Matricula`, `Borrador`, `InicioEstudiante`, `DatosConstancia`, `CursosEstudiante`) y `exceptions.py`; `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`, `periodo_de_matricula`, `periodo_actual`, `periodo_por_codigo`, `periodos_por_id`, `secciones_por_id`, `clases_programadas`, `periodos_entre`, `secciones_de`, `cursos_de_secciones`, `bloquear_secciones`), `schemas.py`
 (`MaterialSubido`, `PeriodoMatricula`, `PeriodoEnCurso`, `PeriodoProgramado`, `SeccionDictada`, `Bloque`, `ClaseProgramada`, `SeccionOfertada`) y `exceptions.py`;
 `constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/` (`base.html`, `constancia.html`), `constancias/service.py`
 (`emitir_documento`, `constancia_pdf`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md), la que baja el tope de `material.bytes` a 10 MB (`9083c8378926`) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
 `personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
 `_test`, migración, la sesión `sesion_demo` y las fixtures `matricula_2026b_alejandra`, `en_borrador`, `cuentas` y `documentos_limpios`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
-`tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/api/test_matricula.py`, `tests/api/test_estudiante_inicio.py`, `tests/api/test_estudiante_cursos.py`, `tests/api/test_constancia.py`, `tests/modules/{estructura_academica,planes_estudio,programacion}/test_service.py`, `tests/modules/matricula/{test_inicio,test_constancia}.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
+`tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/api/test_matricula.py`, `tests/api/test_estudiante_inicio.py`, `tests/api/test_estudiante_cursos.py`, `tests/api/test_estudiante_horario.py`, `tests/api/test_constancia.py`, `tests/modules/{estructura_academica,planes_estudio,programacion}/test_service.py`, `tests/modules/matricula/{test_inicio,test_constancia}.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
 `tests/modules/constancias/test_service.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `Dockerfile` y `.dockerignore`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
 DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
@@ -215,7 +215,7 @@ DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arrib
 
 **Viene:** el inicio de sesión en el front (0.7), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
 `relationship()`) con su primer endpoint, el reconocimiento (9.3) y
-la descarga en Excel del horario (4.2) y de las notas (6.2). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
+la descarga en Excel de las notas (6.2). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 10. Pendiente
 
