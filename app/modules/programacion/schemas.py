@@ -19,10 +19,11 @@ class MaterialSubido(BaseModel):
 
 
 class PeriodoMatricula(BaseModel):
-    """El periodo que se matricula y su plazo (el evento `matricula`)."""
+    """El periodo que se matricula, su tope de créditos y su plazo (`matricula`)."""
 
     id: int
     codigo: str
+    max_creditos: int
     plazo_inicio: date
     plazo_fin: date
 

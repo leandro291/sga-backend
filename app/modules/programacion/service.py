@@ -186,25 +186,37 @@ async def _borrar_huerfano(public_id: str) -> None:
 
 
 async def periodo_de_matricula(session: AsyncSession) -> PeriodoMatricula | None:
-    """El primer periodo que empieza después de `hoy()`, con su plazo de matrícula."""
-    fila = (
+    """El primer periodo que empieza después de `hoy()`, con su plazo de matrícula.
+
+    Si ese periodo no tiene evento `matricula`, no hay periodo de matrícula (`None`).
+    """
+    periodo = (
         await session.execute(
-            select(
-                Periodo.id,
-                Periodo.codigo,
-                EventoCalendario.inicio,
-                EventoCalendario.fin,
-            )
-            .join(EventoCalendario, EventoCalendario.periodo_id == Periodo.id)
-            .where(Periodo.inicio > hoy(), EventoCalendario.tipo == "matricula")
+            select(Periodo.id, Periodo.codigo, Periodo.max_creditos)
+            .where(Periodo.inicio > hoy())
             .order_by(Periodo.inicio)
             .limit(1)
         )
     ).first()
-    if fila is None:
+    if periodo is None:
         return None
-    id_, codigo, inicio, fin = fila
-    return PeriodoMatricula(id=id_, codigo=codigo, plazo_inicio=inicio, plazo_fin=fin)
+    plazo = (
+        await session.execute(
+            select(EventoCalendario.inicio, EventoCalendario.fin).where(
+                EventoCalendario.periodo_id == periodo.id,
+                EventoCalendario.tipo == "matricula",
+            )
+        )
+    ).first()
+    if plazo is None:
+        return None
+    return PeriodoMatricula(
+        id=periodo.id,
+        codigo=periodo.codigo,
+        max_creditos=periodo.max_creditos,
+        plazo_inicio=plazo.inicio,
+        plazo_fin=plazo.fin,
+    )
 
 
 async def periodos_entre(session: AsyncSession, desde_id: int, hasta_id: int) -> int:
@@ -290,4 +302,15 @@ async def cursos_de_secciones(session: AsyncSession, ids: list[int]) -> set[int]
         await session.scalars(
             select(Seccion.curso_id).where(Seccion.id.in_(ids)).distinct()
         )
+    )
+
+
+async def bloquear_secciones(session: AsyncSession, ids: list[int]) -> None:
+    """Bloquea esas secciones (por `id`) hasta el fin de la transacción: quien cuenta
+    sus cupos después de esto no se cruza con otro que también los cuenta."""
+    await session.execute(
+        select(Seccion.id)
+        .where(Seccion.id.in_(ids))
+        .order_by(Seccion.id)
+        .with_for_update()
     )

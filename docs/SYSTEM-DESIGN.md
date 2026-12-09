@@ -196,11 +196,21 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    ingreso, más uno. Cada sección y cada grupo muestran sus cupos libres y su cupo («libres/cupo»); ocupa un lugar
    cualquier matrícula del periodo, borrador o completada. El estudiante elige la sección y, si la sección tiene
    grupos de laboratorio o práctica, uno de ellos; se guarda solo ese grupo. Cada cambio guarda la lista completa de
-   pares sección y grupo (`PUT /api/v1/matricula`), que solo valida la forma: secciones ofertadas a cursos listados,
-   una por curso, grupo de su sección (obligatorio si la sección tiene grupos) y matrícula en borrador.
-2. Al confirmar (3.2), el servicio valida: prerrequisitos y correquisitos (regla 1), máximo de créditos (2), deuda
-   pendiente (3, el dato fijo del estudiante), cupos de sección y grupo (4), cruces de horario (5) y plan de ingreso (7).
-3. Si algo falla, se rechaza con el motivo. Si todo pasa, la matrícula queda `completado`.
+   pares sección y grupo (`PUT /api/v1/matricula`), que valida la forma (secciones ofertadas a cursos listados, una
+   por curso, grupo de su sección, obligatorio si la sección tiene grupos, y matrícula en borrador) y el cupo. Un
+   borrador reserva cupo de su sección y de su grupo: el `PUT` bloquea la matrícula y las secciones que entran o
+   cambian de grupo (`SELECT … FOR UPDATE`; el cupo de la sección solo se cuenta en las que entran), cuenta los ocupados y responde `409` si la sección o el grupo está lleno, así dos a la vez no
+   pasan el cupo; si dos matrículas nuevas chocan en el `UNIQUE`, también `409`.
+2. La validación viaja con la matrícula, en `validacion` y `max_creditos` de cada `GET` y `PUT`: créditos de los
+   cursos elegidos, cruces (bloques de la sección y solo del grupo elegido que se pisan), cursos elegidos sin cupo
+   (más ocupados que cupo) y correquisitos que faltan (regla 1; los prerrequisitos ya los cumple la lista). Las listas
+   vacías significan que la regla se cumple.
+3. `POST /api/v1/matricula/completar` («Matricular») bloquea la matrícula, revisa otra vez la forma, esa validación y
+   la deuda pendiente (3, el dato fijo del estudiante), y los créditos (2: al menos un curso y no pasar el máximo).
+   Si algo falla, `422` con todos los motivos; si no, la matrícula queda `completado`, con `completada_en` y una fila
+   de auditoría. El plazo no bloquea.
+   **Bloqueo:** una vez matriculado, la matrícula queda guardada y bloqueada para ese estudiante y periodo: no se
+   cambia ni se vuelve a matricular (RF-18 es futuro). El `PUT` y otro `POST` responden `409`.
 4. Futuro (RF-18): rectificar o retirar cursos la pasa a `rectificado` con trazabilidad; `anulado` la deja sin efecto.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
@@ -260,3 +270,15 @@ todos aprueban (notas de 11 a 20).
 **Decidido: volumen del seed.** 1 facultad, 1 escuela (Ingeniería de Sistemas) y 1 sede (Callao). Planes 2019, 2023 y
 2026, de unos 66 cursos cada uno. Periodos de 2024B a 2027A. Unos 12 docentes y unos 90 estudiantes; cupo de 22 por sección.
 Incluye a Alejandra Quispe Huamán (2415210318) y al Dr. Jorge Villanueva. Correos `@unac.edu.pe` ficticios.
+
+**Pendiente: desbloquear una matrícula completada.** Hoy no hay forma de hacerlo desde la app (regla de **Bloqueo** en
+§7, «Matrícula (RF-16, RF-20)», punto 3). Lo hará personal administrativo, rol futuro, después del MVP. Mientras tanto, para
+repetir una demo hay que correr el seed otra vez.
+
+**Pendiente: la deuda de Alejandra en el seed.** Alejandra Quispe Huamán tiene deuda pendiente, así que no puede
+matricularse (regla 3) hasta la 3.5, deudas y pagos. Para ver el caso exitoso hay que usar un estudiante sin deuda o
+quitarla en la base; las pruebas la quitan en su fixture `escena`.
+
+**Pendiente: tope de créditos en el `PUT`.** `PUT /api/v1/matricula` acepta una lista que pasa del máximo de créditos:
+hoy solo la pantalla impide marcar un curso que pase de 22 y `completar` lo rechaza (regla 2). Que el `PUT` también
+lo rechace cambia el contrato y va por spec.

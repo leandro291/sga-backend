@@ -191,14 +191,14 @@ decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `clou
 
 **Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
 (`GET /api/v1/salud`, `GET /api/v1/yo`, el público `GET /api/v1/verificar/{codigo}`,
-`POST /api/v1/secciones/{seccion_id}/material` y `GET` y `PUT /api/v1/matricula`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
+`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula` y `POST /api/v1/matricula/completar`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente`,
 `verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`), `app/core/excel.py` (`generar_xlsx`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
 `relationship()`), más `estructura_academica/service.py` (`nombre_sede`); `planes_estudio/service.py` (`cursos_del_plan`, `nombre_plan`); `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`, `usuario_id_de`) y `schemas.py`
-(`Yo`); `matricula/service.py` (`es_estudiante`, `estudiante_de`, `ver_matricula` y `guardar_borrador`), `schemas.py` (`Matricula`, `Borrador`) y `exceptions.py`; `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`, `periodo_de_matricula`, `periodos_entre`, `secciones_de`, `cursos_de_secciones`), `schemas.py`
+(`Yo`); `matricula/service.py` (`es_estudiante`, `estudiante_de`, `ver_matricula`, `guardar_borrador` y `completar`), `schemas.py` (`Matricula`, `Borrador`) y `exceptions.py`; `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`, `periodo_de_matricula`, `periodos_entre`, `secciones_de`, `cursos_de_secciones`, `bloquear_secciones`), `schemas.py`
 (`MaterialSubido`, `PeriodoMatricula`, `Bloque`, `SeccionOfertada`) y `exceptions.py`;
 `constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/base.html`, `constancias/service.py`
 (`emitir_documento`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
