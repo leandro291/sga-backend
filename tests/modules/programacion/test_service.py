@@ -1,0 +1,72 @@
+from datetime import date, time
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.planes_estudio.models import Curso
+from app.modules.programacion.models import Periodo, Seccion
+from app.modules.programacion.schemas import Bloque
+from app.modules.programacion.service import (
+    cursos_de_secciones,
+    periodo_de_matricula,
+    periodos_entre,
+    secciones_de,
+)
+
+pytestmark = pytest.mark.anyio
+
+
+async def _periodo(session: AsyncSession, codigo: str) -> int:
+    return (
+        await session.execute(select(Periodo.id).where(Periodo.codigo == codigo))
+    ).scalar_one()
+
+
+async def _isee601(session: AsyncSession) -> int:
+    """El ISEE601 del plan con secciones en 2027A (el 2023)."""
+    return (
+        await session.execute(
+            select(Curso.id)
+            .join(Seccion, Seccion.curso_id == Curso.id)
+            .where(Curso.codigo == "ISEE601")
+            .distinct()
+        )
+    ).scalar_one()
+
+
+async def test_periodo_de_matricula_es_el_siguiente(sesion_demo: AsyncSession):
+    periodo = await periodo_de_matricula(sesion_demo)  # hoy = 2026-12-03
+    assert periodo is not None
+    assert (periodo.codigo, periodo.plazo_inicio, periodo.plazo_fin) == (
+        "2027A",
+        date(2027, 3, 15),
+        date(2027, 3, 26),
+    )
+
+
+async def test_periodos_entre(sesion_demo: AsyncSession):
+    desde = await _periodo(sesion_demo, "2024B")
+    hasta = await _periodo(sesion_demo, "2027A")
+    assert await periodos_entre(sesion_demo, desde, hasta) == 5
+    assert await periodos_entre(sesion_demo, hasta, hasta) == 0
+
+
+async def test_secciones_de_trae_grupos_y_bloques(sesion_demo: AsyncSession):
+    curso = await _isee601(sesion_demo)
+    periodo = await _periodo(sesion_demo, "2027A")
+    s01, s02 = await secciones_de(sesion_demo, periodo, [curso])
+    assert (s01.codigo, s02.codigo) == ("01S", "02S")
+    assert len(s01.grupos) == 1
+    # La teoría es de la sección; el laboratorio, de su grupo 90G.
+    assert s01.bloques == [
+        Bloque(tipo="T", dia=1, inicio=time(8, 0), fin=time(9, 40)),
+        Bloque(tipo="L", dia=3, inicio=time(13, 50), fin=time(17, 10)),
+    ]
+
+
+async def test_cursos_de_secciones(sesion_demo: AsyncSession):
+    curso = await _isee601(sesion_demo)
+    periodo = await _periodo(sesion_demo, "2027A")
+    ids = [s.id for s in await secciones_de(sesion_demo, periodo, [curso])]
+    assert await cursos_de_secciones(sesion_demo, ids) == {curso}
