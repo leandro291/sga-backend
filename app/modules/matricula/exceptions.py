@@ -20,3 +20,7 @@ class MatriculaConcurrente(Exception):
 
 class NoSePuedeMatricular(Exception):
     """El borrador no cumple las reglas; el mensaje lista todos los motivos."""
+
+
+class SinMatriculaCompletada(Exception):
+    """Sin periodo en curso, sin matrícula o en borrador: no hay constancia."""

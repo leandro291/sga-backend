@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -75,3 +75,21 @@ async def matricula_2026b_alejandra(sesion_demo: AsyncSession) -> int:
             select(Matricula.id).where(Matricula.numero == numero)
         )
     ).scalar_one()
+
+
+@pytest.fixture
+async def en_borrador(
+    sesion_demo: AsyncSession, matricula_2026b_alejandra: int
+) -> AsyncIterator[None]:
+    """La matrícula 2026B de Alejandra en borrador; al terminar, la devuelve."""
+    from app.modules.matricula.models import Matricula
+
+    original = await sesion_demo.scalar(
+        select(Matricula.estado).where(Matricula.id == matricula_2026b_alejandra)
+    )
+    antes = update(Matricula).where(Matricula.id == matricula_2026b_alejandra)
+    await sesion_demo.execute(antes.values(estado="borrador"))
+    await sesion_demo.commit()
+    yield
+    await sesion_demo.execute(antes.values(estado=original))
+    await sesion_demo.commit()
