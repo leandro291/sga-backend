@@ -16,6 +16,7 @@ from app.modules.matricula.exceptions import (
     NoSePuedeMatricular,
     SeccionInvalida,
     SinCupo,
+    SinMatriculaCompletada,
     SinPeriodo,
 )
 from app.modules.matricula.schemas import Borrador, InicioEstudiante, Matricula
@@ -114,6 +115,7 @@ async def subir_material(
 
 _SIN_PERIODO = "No hay un periodo de matrícula."
 _COMPLETADA = "La matrícula ya está completada."
+_SIN_CONSTANCIA = "No tienes una matrícula completada en el periodo en curso."
 _CONCURRENTE = "Otra matrícula se guardó a la vez; inténtalo de nuevo."
 _ERRORES_MATRICULA: dict[int | str, dict[str, str]] = {
     401: {"description": "Inicia sesión para continuar."},
@@ -206,3 +208,33 @@ async def inicio_estudiante(
 ) -> InicioEstudiante:
     """La portada: clases de hoy, matrícula en curso, deuda y la siguiente matrícula."""
     return await matricula.inicio_estudiante(session, estudiante.persona_id)
+
+
+@api_router.get(
+    "/estudiante/constancia",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "El PDF de la constancia de matrícula, con QR.",
+            "content": {
+                "application/pdf": {"schema": {"type": "string", "format": "binary"}}
+            },
+        },
+        **{k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+        404: {"description": _SIN_CONSTANCIA},
+    },
+)
+async def constancia_matricula(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> Response:
+    """La constancia de la matrícula completada del periodo en curso, en PDF."""
+    try:
+        pdf, nombre = await constancias.constancia_pdf(session, estudiante.persona_id)
+    except SinMatriculaCompletada as e:
+        raise HTTPException(404, _SIN_CONSTANCIA) from e
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{nombre}"'},
+    )
