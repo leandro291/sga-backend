@@ -3,7 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.matricula.models import Estudiante
 from app.modules.planes_estudio.models import Prerrequisito
-from app.modules.planes_estudio.service import cursos_del_plan, nombre_plan
+from app.modules.planes_estudio.service import (
+    cursos_del_plan,
+    nombre_plan,
+    nombres_de_cursos,
+)
 from app.seed.clerk import personas_demo
 
 pytestmark = pytest.mark.anyio
@@ -47,3 +51,12 @@ async def test_cursos_del_plan_separa_los_correquisitos(sesion_demo: AsyncSessio
 async def test_nombre_plan(sesion_demo: AsyncSession):
     plan = await _plan_de_alejandra(sesion_demo)
     assert await nombre_plan(sesion_demo, plan) == "Plan de estudios 2023"
+
+
+async def test_nombres_de_cursos(sesion_demo: AsyncSession):
+    cursos = await cursos_del_plan(sesion_demo, await _plan_de_alejandra(sesion_demo))
+    isee504 = next(c for c in cursos if c.codigo == "ISEE504")
+    assert await nombres_de_cursos(sesion_demo, [isee504.id]) == {
+        isee504.id: "Sistemas Digitales"
+    }
+    assert await nombres_de_cursos(sesion_demo, []) == {}
