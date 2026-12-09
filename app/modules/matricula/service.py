@@ -1,6 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, time
+from datetime import time
 from itertools import combinations
 from typing import cast
 
@@ -594,17 +594,12 @@ async def datos_constancia(
     )
 
 
-def _estado_periodo(inicio: date, fin: date, fecha: date) -> schemas.EstadoPeriodo:
-    if fin < fecha:
-        return "finalizado"
-    return "por_iniciar" if inicio > fecha else "en_curso"
-
-
 async def cursos_del_estudiante(
     session: AsyncSession, persona_id: int
 ) -> schemas.CursosEstudiante:
-    """Los cursos de cada matrícula completada, del periodo más nuevo al más viejo,
-    con su sección, docente, enlace y horario semanal. Solo lee: no escribe nada."""
+    """Los cursos de cada matrícula completada en un periodo ya empezado (el actual y
+    los pasados), del más nuevo al más viejo, con su sección, docente, enlace y horario
+    semanal. Solo lee: no escribe nada."""
     estudiante = await session.get_one(Estudiante, persona_id)
     matriculas = {
         m.periodo_id: m
@@ -622,6 +617,8 @@ async def cursos_del_estudiante(
     periodos: list[schemas.PeriodoCursado] = []
     # ponytail: unas consultas por periodo (son unos 5); juntarlas si llegan a pesar.
     for p in await programacion.periodos_por_id(session, list(matriculas)):
+        if p.inicio > fecha:  # aún no empieza: no se muestra, aunque esté matriculado
+            continue
         elegidas = await _detalles(session, matriculas[p.id])
         secciones = await programacion.secciones_por_id(session, list(elegidas))
         clases = await programacion.clases_programadas(
@@ -640,7 +637,7 @@ async def cursos_del_estudiante(
                 codigo=p.codigo,
                 inicio=p.inicio,
                 fin=p.fin,
-                estado=_estado_periodo(p.inicio, p.fin, fecha),
+                estado="finalizado" if p.fin < fecha else "en_curso",
                 cursos=[
                     schemas.CursoCursado(
                         codigo=plan[s.curso_id].codigo,

@@ -172,7 +172,7 @@ class DatosConstancia(BaseModel):
     total_creditos: int
 
 
-EstadoPeriodo = Literal["en_curso", "finalizado", "por_iniciar"]
+EstadoPeriodo = Literal["en_curso", "finalizado"]
 
 
 class BloqueCursado(Bloque):
@@ -194,7 +194,7 @@ class CursoCursado(BaseModel):
 
 
 class PeriodoCursado(BaseModel):
-    """Un periodo con matrícula completada; `estado` lo calcula el back con `hoy()`."""
+    """Un periodo ya empezado con matrícula completada; `estado` sale de `hoy()`."""
 
     codigo: str
     inicio: date
@@ -204,6 +204,6 @@ class PeriodoCursado(BaseModel):
 
 
 class CursosEstudiante(BaseModel):
-    """«Mis Cursos»: del periodo más nuevo al más viejo; vacío si nunca se matriculó."""
+    """«Mis Cursos»: el periodo actual y los pasados, del más nuevo al más viejo."""
 
     periodos: list[PeriodoCursado]

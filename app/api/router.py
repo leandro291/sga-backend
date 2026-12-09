@@ -257,5 +257,5 @@ async def cursos_estudiante(
     session: SesionBD,
     estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
 ) -> CursosEstudiante:
-    """«Mis Cursos»: los cursos de cada periodo con matrícula completada."""
+    """«Mis Cursos»: los cursos del periodo actual y de los pasados."""
     return await matricula.cursos_del_estudiante(session, estudiante.persona_id)

@@ -72,26 +72,26 @@ async def test_cursos_con_docente_horario_y_enlace(cuentas: Any):
 @pytest.mark.parametrize(
     ("fecha", "estado"),
     [
-        (date(2026, 8, 30), "por_iniciar"),
+        (date(2026, 8, 30), None),  # aún no empieza: no sale
         (date(2026, 8, 31), "en_curso"),
         (date(2026, 12, 19), "en_curso"),
         (date(2026, 12, 20), "finalizado"),
     ],
 )
 async def test_estado_del_periodo_en_sus_limites(
-    cuentas: Any, monkeypatch: pytest.MonkeyPatch, fecha: date, estado: str
+    cuentas: Any, monkeypatch: pytest.MonkeyPatch, fecha: date, estado: str | None
 ):
     monkeypatch.setattr(settings, "fecha_demo", fecha)
     periodos = (await _cursos(cuentas[0])).json()["periodos"]
-    assert next(p["estado"] for p in periodos if p["codigo"] == "2026B") == estado
+    assert {p["codigo"]: p["estado"] for p in periodos}.get("2026B") == estado
 
 
-async def test_2027a_completada_sale_por_iniciar(
+async def test_2027a_completada_no_sale_hasta_que_empiece(
     cuentas: Any, completada_2027a_alejandra: int
 ):
-    primero = (await _cursos(cuentas[0])).json()["periodos"][0]
-    assert (primero["codigo"], primero["estado"]) == ("2027A", "por_iniciar")
-    assert primero["cursos"]
+    periodos = (await _cursos(cuentas[0])).json()["periodos"]
+    assert periodos[0]["codigo"] == "2026B"
+    assert "2027A" not in [p["codigo"] for p in periodos]
 
 
 async def test_permisos(cuentas: Any):
