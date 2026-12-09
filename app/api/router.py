@@ -115,7 +115,7 @@ async def subir_material(
 
 _SIN_PERIODO = "No hay un periodo de matrícula."
 _COMPLETADA = "La matrícula ya está completada."
-_SIN_CONSTANCIA = "No tienes una matrícula completada en el periodo en curso."
+_SIN_CONSTANCIA = "No tienes una matrícula completada en ese periodo."
 _CONCURRENTE = "Otra matrícula se guardó a la vez; inténtalo de nuevo."
 _ERRORES_MATRICULA: dict[int | str, dict[str, str]] = {
     401: {"description": "Inicia sesión para continuar."},
@@ -211,7 +211,7 @@ async def inicio_estudiante(
 
 
 @api_router.get(
-    "/estudiante/constancia",
+    "/matricula/{periodo}/constancia",
     response_class=Response,
     responses={
         200: {
@@ -225,12 +225,15 @@ async def inicio_estudiante(
     },
 )
 async def constancia_matricula(
+    periodo: str,
     session: SesionBD,
     estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
 ) -> Response:
-    """La constancia de la matrícula completada del periodo en curso, en PDF."""
+    """La constancia de la matrícula completada de ese periodo (código), en PDF."""
     try:
-        pdf, nombre = await constancias.constancia_pdf(session, estudiante.persona_id)
+        pdf, nombre = await constancias.constancia_pdf(
+            session, estudiante.persona_id, periodo
+        )
     except SinMatriculaCompletada as e:
         raise HTTPException(404, _SIN_CONSTANCIA) from e
     return Response(
