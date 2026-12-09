@@ -9,12 +9,14 @@ from app.modules.planes_estudio.models import Curso
 from app.modules.programacion.models import Periodo, Seccion
 from app.modules.programacion.schemas import Bloque
 from app.modules.programacion.service import (
-    clases_del_dia,
+    clases_programadas,
     cursos_de_secciones,
     periodo_actual,
     periodo_de_matricula,
     periodos_entre,
+    periodos_por_id,
     secciones_de,
+    secciones_por_id,
 )
 
 pytestmark = pytest.mark.anyio
@@ -105,7 +107,7 @@ async def test_periodo_actual_contiene_a_hoy_o_es_none(
     assert await periodo_actual(sesion_demo) is None
 
 
-async def test_clases_del_dia_de_la_matricula_de_alejandra(
+async def test_clases_programadas_de_la_matricula_de_alejandra(
     sesion_demo: AsyncSession, matricula_2026b_alejandra: int
 ):
     secciones = list(
@@ -125,7 +127,37 @@ async def test_clases_del_dia_de_la_matricula_de_alejandra(
             .where(DetalleMatricula.matricula_id == matricula_2026b_alejandra)
         )
     )
-    jueves = await clases_del_dia(sesion_demo, secciones, grupos, 4)
+    semana = await clases_programadas(sesion_demo, secciones, grupos)
+    assert [(c.dia, c.inicio) for c in semana] == sorted(
+        (c.dia, c.inicio) for c in semana
+    )
+    jueves = await clases_programadas(sesion_demo, secciones, grupos, 4)
     assert len(jueves) == 4
-    assert [c.inicio for c in jueves] == sorted(c.inicio for c in jueves)
-    assert await clases_del_dia(sesion_demo, secciones, grupos, 7) == []
+    assert jueves == [c for c in semana if c.dia == 4]
+    assert len(semana) > len(jueves)
+    assert await clases_programadas(sesion_demo, secciones, grupos, 7) == []
+
+
+async def test_periodos_por_id_del_mas_nuevo_al_mas_viejo(sesion_demo: AsyncSession):
+    viejo = await _periodo(sesion_demo, "2024B")
+    nuevo = await _periodo(sesion_demo, "2026B")
+    periodos = await periodos_por_id(sesion_demo, [viejo, nuevo])
+    assert [p.codigo for p in periodos] == ["2026B", "2024B"]
+    assert (periodos[0].inicio, periodos[0].fin) == (
+        date(2026, 8, 31),
+        date(2026, 12, 19),
+    )
+    assert await periodos_por_id(sesion_demo, []) == []
+
+
+async def test_secciones_por_id(sesion_demo: AsyncSession):
+    curso = await _isee601(sesion_demo)
+    periodo = await _periodo(sesion_demo, "2027A")
+    ids = [s.id for s in await secciones_de(sesion_demo, periodo, [curso])]
+    secciones = await secciones_por_id(sesion_demo, ids)
+    assert sorted((s.codigo, s.curso_id) for s in secciones) == [
+        ("01S", curso),
+        ("02S", curso),
+    ]
+    assert all(s.docente_id and s.enlace_clase is None for s in secciones)
+    assert await secciones_por_id(sesion_demo, []) == []

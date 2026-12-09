@@ -486,7 +486,7 @@ async def inicio_estudiante(
 
     clases: list[schemas.ClaseDeHoy] = []
     if matricula is not None and matricula.estado == "completado":
-        programadas = await programacion.clases_del_dia(
+        programadas = await programacion.clases_programadas(
             session,
             list(detalles),
             [g for _, g in detalles.values() if g is not None],
@@ -592,3 +592,74 @@ async def datos_constancia(
         cursos=cursos,
         total_creditos=sum(c.creditos for c in cursos),
     )
+
+
+async def cursos_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> schemas.CursosEstudiante:
+    """Los cursos de cada matrícula completada en un periodo ya empezado (el actual y
+    los pasados), del más nuevo al más viejo, con su sección, docente, enlace y horario
+    semanal. Solo lee: no escribe nada."""
+    estudiante = await session.get_one(Estudiante, persona_id)
+    matriculas = {
+        m.periodo_id: m
+        for m in await session.scalars(
+            select(Matricula).where(
+                Matricula.estudiante_id == persona_id, Matricula.estado == "completado"
+            )
+        )
+    }
+    plan = {
+        c.id: c
+        for c in await planes_estudio.cursos_del_plan(session, estudiante.plan_id)
+    }
+    fecha = hoy()
+    periodos: list[schemas.PeriodoCursado] = []
+    # ponytail: unas consultas por periodo (son unos 5); juntarlas si llegan a pesar.
+    for p in await programacion.periodos_por_id(session, list(matriculas)):
+        if p.inicio > fecha:  # aún no empieza: no se muestra, aunque esté matriculado
+            continue
+        elegidas = await _detalles(session, matriculas[p.id])
+        secciones = await programacion.secciones_por_id(session, list(elegidas))
+        clases = await programacion.clases_programadas(
+            session,
+            list(elegidas),
+            [g for _, g in elegidas.values() if g is not None],
+        )
+        aulas = await estructura_academica.nombres_de_aulas(
+            session, [c.aula_id for c in clases]
+        )
+        docentes = await identidad.nombres_de_docentes(
+            session, [s.docente_id for s in secciones]
+        )
+        periodos.append(
+            schemas.PeriodoCursado(
+                codigo=p.codigo,
+                inicio=p.inicio,
+                fin=p.fin,
+                estado="finalizado" if p.fin < fecha else "en_curso",
+                cursos=[
+                    schemas.CursoCursado(
+                        codigo=plan[s.curso_id].codigo,
+                        nombre=plan[s.curso_id].nombre,
+                        seccion=s.codigo,
+                        docente=docentes[s.docente_id],
+                        enlace_clase=s.enlace_clase,
+                        horario=[
+                            schemas.BloqueCursado(
+                                tipo=c.tipo,
+                                dia=c.dia,
+                                inicio=c.inicio,
+                                fin=c.fin,
+                                aula=aulas[c.aula_id],
+                                grupo=c.grupo,
+                            )
+                            for c in clases
+                            if c.curso_id == s.curso_id
+                        ],
+                    )
+                    for s in sorted(secciones, key=lambda s: plan[s.curso_id].codigo)
+                ],
+            )
+        )
+    return schemas.CursosEstudiante(periodos=periodos)

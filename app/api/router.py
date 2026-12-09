@@ -19,7 +19,12 @@ from app.modules.matricula.exceptions import (
     SinMatriculaCompletada,
     SinPeriodo,
 )
-from app.modules.matricula.schemas import Borrador, InicioEstudiante, Matricula
+from app.modules.matricula.schemas import (
+    Borrador,
+    CursosEstudiante,
+    InicioEstudiante,
+    Matricula,
+)
 from app.modules.programacion import service as programacion
 from app.modules.programacion.exceptions import (
     ArchivoInvalido,
@@ -241,3 +246,16 @@ async def constancia_matricula(
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{nombre}"'},
     )
+
+
+@api_router.get(
+    "/estudiante/cursos",
+    response_model=CursosEstudiante,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def cursos_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> CursosEstudiante:
+    """«Mis Cursos»: los cursos del periodo actual y de los pasados."""
+    return await matricula.cursos_del_estudiante(session, estudiante.persona_id)

@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identidad.models import Usuario, UsuarioRol
-from app.modules.identidad.service import enlazar_usuario
+from app.modules.identidad.service import enlazar_usuario, nombres_de_docentes
 from app.seed.clerk import organizacion_raiz, personas_demo
 
 
@@ -16,3 +16,13 @@ async def test_enlazar_usuario_es_idempotente(sesion_demo: AsyncSession):
     for tabla in (Usuario, UsuarioRol):
         filas = await sesion_demo.scalar(select(func.count()).select_from(tabla))
         assert filas == 1
+
+
+@pytest.mark.anyio
+async def test_nombres_de_docentes_con_grado(sesion_demo: AsyncSession):
+    personas = await personas_demo(sesion_demo)
+    docente, alumna = personas["docente"], personas["estudiante"]
+    # Quien no es docente no sale.
+    assert await nombres_de_docentes(sesion_demo, [docente.id, alumna.id]) == {
+        docente.id: "Dr. Jorge Villanueva"
+    }

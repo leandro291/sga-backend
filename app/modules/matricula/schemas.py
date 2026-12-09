@@ -170,3 +170,40 @@ class DatosConstancia(BaseModel):
     sede: str
     cursos: list[CursoConstancia]
     total_creditos: int
+
+
+EstadoPeriodo = Literal["en_curso", "finalizado"]
+
+
+class BloqueCursado(Bloque):
+    """Un bloque del horario con su aula; `grupo` es `null` si es de toda la sección."""
+
+    aula: str
+    grupo: str | None
+
+
+class CursoCursado(BaseModel):
+    """Un curso matriculado; `horario` va por día y hora."""
+
+    codigo: str
+    nombre: str
+    seccion: str
+    docente: str
+    enlace_clase: str | None
+    horario: list[BloqueCursado]
+
+
+class PeriodoCursado(BaseModel):
+    """Un periodo ya empezado con matrícula completada; `estado` sale de `hoy()`."""
+
+    codigo: str
+    inicio: date
+    fin: date
+    estado: EstadoPeriodo
+    cursos: list[CursoCursado]
+
+
+class CursosEstudiante(BaseModel):
+    """«Mis Cursos»: el periodo actual y los pasados, del más nuevo al más viejo."""
+
+    periodos: list[PeriodoCursado]

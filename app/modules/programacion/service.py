@@ -33,6 +33,8 @@ from app.modules.programacion.schemas import (
     MaterialSubido,
     PeriodoEnCurso,
     PeriodoMatricula,
+    PeriodoProgramado,
+    SeccionDictada,
     SeccionOfertada,
 )
 
@@ -247,16 +249,51 @@ async def periodo_por_codigo(
     return PeriodoEnCurso(id=periodo.id, codigo=periodo.codigo) if periodo else None
 
 
-async def clases_del_dia(
-    session: AsyncSession, seccion_ids: list[int], grupo_ids: list[int], dia: int
+async def periodos_por_id(
+    session: AsyncSession, ids: list[int]
+) -> list[PeriodoProgramado]:
+    """Esos periodos con sus fechas, del más nuevo al más viejo."""
+    periodos = await session.scalars(
+        select(Periodo).where(Periodo.id.in_(ids)).order_by(Periodo.inicio.desc())
+    )
+    return [
+        PeriodoProgramado(id=p.id, codigo=p.codigo, inicio=p.inicio, fin=p.fin)
+        for p in periodos
+    ]
+
+
+async def secciones_por_id(
+    session: AsyncSession, ids: list[int]
+) -> list[SeccionDictada]:
+    """Esas secciones con su docente y su enlace de clase, sin orden fijo."""
+    secciones = await session.scalars(select(Seccion).where(Seccion.id.in_(ids)))
+    return [
+        SeccionDictada(
+            id=s.id,
+            curso_id=s.curso_id,
+            codigo=s.codigo,
+            docente_id=s.docente_id,
+            enlace_clase=s.enlace_clase,
+        )
+        for s in secciones
+    ]
+
+
+async def clases_programadas(
+    session: AsyncSession,
+    seccion_ids: list[int],
+    grupo_ids: list[int],
+    dia: int | None = None,
 ) -> list[ClaseProgramada]:
-    """Los horarios de esas secciones o grupos ese día (1 = lunes), por inicio."""
-    filas = await session.execute(
+    """Los horarios de esas secciones o grupos, por día y hora de inicio; con `dia`
+    (1 = lunes), solo los de ese día."""
+    consulta = (
         select(
             Seccion.curso_id,
             Seccion.codigo,
             Grupo.codigo,
             Horario.tipo,
+            Horario.dia,
             Horario.hora_inicio,
             Horario.hora_fin,
             Horario.aula_id,
@@ -265,12 +302,11 @@ async def clases_del_dia(
         .join(
             Seccion, Seccion.id == func.coalesce(Horario.seccion_id, Grupo.seccion_id)
         )
-        .where(
-            Horario.dia == dia,
-            Horario.seccion_id.in_(seccion_ids) | Horario.grupo_id.in_(grupo_ids),
-        )
-        .order_by(Horario.hora_inicio, Horario.id)
+        .where(Horario.seccion_id.in_(seccion_ids) | Horario.grupo_id.in_(grupo_ids))
+        .order_by(Horario.dia, Horario.hora_inicio, Horario.id)
     )
+    if dia is not None:
+        consulta = consulta.where(Horario.dia == dia)
     return [
         ClaseProgramada.model_validate(
             {
@@ -278,12 +314,15 @@ async def clases_del_dia(
                 "seccion": seccion,
                 "grupo": grupo,
                 "tipo": tipo,
+                "dia": dia_,
                 "inicio": inicio,
                 "fin": fin,
                 "aula_id": aula_id,
             }
         )
-        for curso_id, seccion, grupo, tipo, inicio, fin, aula_id in filas
+        for curso_id, seccion, grupo, tipo, dia_, inicio, fin, aula_id in (
+            await session.execute(consulta)
+        )
     ]
 
 
