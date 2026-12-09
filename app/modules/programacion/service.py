@@ -28,6 +28,7 @@ from app.modules.programacion.models import (
 )
 from app.modules.programacion.schemas import (
     Bloque,
+    GrupoOfertado,
     MaterialSubido,
     PeriodoMatricula,
     SeccionOfertada,
@@ -224,7 +225,8 @@ async def periodos_entre(session: AsyncSession, desde_id: int, hasta_id: int) ->
 async def secciones_de(
     session: AsyncSession, periodo_id: int, curso_ids: list[int]
 ) -> list[SeccionOfertada]:
-    """Las secciones del periodo de esos cursos, por código, con grupos y bloques."""
+    """Las secciones del periodo de esos cursos, por código, con sus grupos; cada una
+    y cada grupo con sus propios bloques."""
     secciones = (
         await session.scalars(
             select(Seccion)
@@ -234,37 +236,49 @@ async def secciones_de(
     ).all()
     ids = [s.id for s in secciones]
     grupos = (
-        await session.execute(
-            select(Grupo.seccion_id, Grupo.id)
-            .where(Grupo.seccion_id.in_(ids))
-            .order_by(Grupo.codigo)
+        await session.scalars(
+            select(Grupo).where(Grupo.seccion_id.in_(ids)).order_by(Grupo.codigo)
         )
     ).all()
     # Un horario es de la sección o de uno de sus grupos.
-    de_seccion = func.coalesce(Horario.seccion_id, Grupo.seccion_id)
     horarios = await session.execute(
         select(
-            de_seccion, Horario.tipo, Horario.dia, Horario.hora_inicio, Horario.hora_fin
+            Horario.seccion_id,
+            Horario.grupo_id,
+            Horario.tipo,
+            Horario.dia,
+            Horario.hora_inicio,
+            Horario.hora_fin,
         )
-        .outerjoin(Grupo, Grupo.id == Horario.grupo_id)
-        .where(de_seccion.in_(ids))
+        .where(
+            Horario.seccion_id.in_(ids) | Horario.grupo_id.in_([g.id for g in grupos])
+        )
         .order_by(Horario.dia, Horario.hora_inicio)
     )
-    bloques: dict[int, list[Bloque]] = {i: [] for i in ids}
-    for seccion_id, tipo, dia, inicio, fin in horarios:
-        bloques[seccion_id].append(
-            Bloque.model_validate(
-                {"tipo": tipo, "dia": dia, "inicio": inicio, "fin": fin}
-            )
+    de_seccion: dict[int, list[Bloque]] = {i: [] for i in ids}
+    de_grupo: dict[int, list[Bloque]] = {g.id: [] for g in grupos}
+    for seccion_id, grupo_id, tipo, dia, inicio, fin in horarios:
+        bloque = Bloque.model_validate(
+            {"tipo": tipo, "dia": dia, "inicio": inicio, "fin": fin}
         )
+        if grupo_id is not None:
+            de_grupo[grupo_id].append(bloque)
+        elif seccion_id is not None:
+            de_seccion[seccion_id].append(bloque)
     return [
         SeccionOfertada(
             id=s.id,
             curso_id=s.curso_id,
             codigo=s.codigo,
             cupo=s.cupo,
-            grupos=[g for de, g in grupos if de == s.id],
-            bloques=bloques[s.id],
+            grupos=[
+                GrupoOfertado(
+                    id=g.id, codigo=g.codigo, cupo=g.cupo, bloques=de_grupo[g.id]
+                )
+                for g in grupos
+                if g.seccion_id == s.id
+            ],
+            bloques=de_seccion[s.id],
         )
         for s in secciones
     ]

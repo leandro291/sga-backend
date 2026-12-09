@@ -221,7 +221,7 @@ async def guardar_borrador(
     session.add_all(nuevos)
     await session.flush()
     session.add_all(
-        DetalleMatriculaGrupo(detalle_id=d.id, grupo_id=g)
+        DetalleMatriculaGrupo(detalle_id=d.id, grupo_id=g.id)
         for d in nuevos
         for g in ofertadas[d.seccion_id].grupos
     )
