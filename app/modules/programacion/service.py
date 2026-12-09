@@ -28,8 +28,10 @@ from app.modules.programacion.models import (
 )
 from app.modules.programacion.schemas import (
     Bloque,
+    ClaseProgramada,
     GrupoOfertado,
     MaterialSubido,
+    PeriodoEnCurso,
     PeriodoMatricula,
     SeccionOfertada,
 )
@@ -217,6 +219,58 @@ async def periodo_de_matricula(session: AsyncSession) -> PeriodoMatricula | None
         plazo_inicio=plazo.inicio,
         plazo_fin=plazo.fin,
     )
+
+
+async def periodo_actual(session: AsyncSession) -> PeriodoEnCurso | None:
+    """El periodo con `inicio <= hoy() <= fin`, o `None` (vacaciones)."""
+    periodo = (
+        await session.execute(
+            select(Periodo.id, Periodo.codigo).where(
+                Periodo.inicio <= hoy(), hoy() <= Periodo.fin
+            )
+        )
+    ).first()
+    return PeriodoEnCurso(id=periodo.id, codigo=periodo.codigo) if periodo else None
+
+
+async def clases_del_dia(
+    session: AsyncSession, seccion_ids: list[int], grupo_ids: list[int], dia: int
+) -> list[ClaseProgramada]:
+    """Los horarios de esas secciones o grupos ese día (1 = lunes), por inicio."""
+    filas = await session.execute(
+        select(
+            Seccion.curso_id,
+            Seccion.codigo,
+            Grupo.codigo,
+            Horario.tipo,
+            Horario.hora_inicio,
+            Horario.hora_fin,
+            Horario.aula_id,
+        )
+        .outerjoin(Grupo, Grupo.id == Horario.grupo_id)
+        .join(
+            Seccion, Seccion.id == func.coalesce(Horario.seccion_id, Grupo.seccion_id)
+        )
+        .where(
+            Horario.dia == dia,
+            Horario.seccion_id.in_(seccion_ids) | Horario.grupo_id.in_(grupo_ids),
+        )
+        .order_by(Horario.hora_inicio, Horario.id)
+    )
+    return [
+        ClaseProgramada.model_validate(
+            {
+                "curso_id": curso_id,
+                "seccion": seccion,
+                "grupo": grupo,
+                "tipo": tipo,
+                "inicio": inicio,
+                "fin": fin,
+                "aula_id": aula_id,
+            }
+        )
+        for curso_id, seccion, grupo, tipo, inicio, fin, aula_id in filas
+    ]
 
 
 async def periodos_entre(session: AsyncSession, desde_id: int, hasta_id: int) -> int:

@@ -18,7 +18,7 @@ from app.modules.matricula.exceptions import (
     SinCupo,
     SinPeriodo,
 )
-from app.modules.matricula.schemas import Borrador, Matricula
+from app.modules.matricula.schemas import Borrador, InicioEstudiante, Matricula
 from app.modules.programacion import service as programacion
 from app.modules.programacion.exceptions import (
     ArchivoInvalido,
@@ -193,3 +193,16 @@ async def completar_matricula(
         raise HTTPException(409, _COMPLETADA) from e
     except (NoSePuedeMatricular, SeccionInvalida) as e:
         raise HTTPException(422, str(e)) from e
+
+
+@api_router.get(
+    "/estudiante/inicio",
+    response_model=InicioEstudiante,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def inicio_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> InicioEstudiante:
+    """La portada: clases de hoy, matrícula en curso, deuda y la siguiente matrícula."""
+    return await matricula.inicio_estudiante(session, estudiante.persona_id)

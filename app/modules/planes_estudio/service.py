@@ -28,6 +28,14 @@ async def nombre_plan(session: AsyncSession, plan_id: int) -> str:
     return (await session.get_one(PlanEstudios, plan_id)).nombre
 
 
+async def nombres_de_cursos(session: AsyncSession, ids: list[int]) -> dict[int, str]:
+    """El nombre de cada curso por su `id`; `{}` sin ids."""
+    filas = await session.execute(
+        select(Curso.id, Curso.nombre).where(Curso.id.in_(ids))
+    )
+    return {i: nombre for i, nombre in filas}
+
+
 async def cursos_del_plan(session: AsyncSession, plan_id: int) -> list[CursoDelPlan]:
     """Cursos del plan por ciclo y código, con sus prerrequisitos y correquisitos."""
     cursos = (

@@ -213,6 +213,18 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    cambia ni se vuelve a matricular (RF-18 es futuro). El `PUT` y otro `POST` responden `409`.
 4. Futuro (RF-18): rectificar o retirar cursos la pasa a `rectificado` con trazabilidad; `anulado` la deja sin efecto.
 
+**Espacio de trabajo del estudiante (RF-12, RF-20, RF-43, RF-45)**
+1. `GET /api/v1/estudiante/inicio` (solo estudiante) arma en una llamada lo real de la portada: `fecha` (`hoy()`) y
+   `hora` (hora de Lima de `ahora()`), el `periodo` en curso (`inicio <= hoy() <= fin`), las `clases` de hoy, su
+   `matricula` en ese periodo, la `deuda_pendiente` (el dato fijo del estudiante, sin monto) y `siguiente` (el periodo
+   que se matricula, con su plazo y el estado de su matrícula en él, o `null` si no empezó).
+2. Las clases salen solo de una matrícula `completado` del periodo en curso: un borrador, o ninguna matrícula, no da
+   horario. Son los horarios de sus secciones y de los grupos guardados en `detalle_matricula_grupo` con
+   `dia = hoy().isoweekday()` (1 = lunes), por hora de inicio. El `estado` de cada clase lo calcula el back con la hora
+   de `ahora()`: `terminada` si `fin <= hora`, `ahora` si `inicio <= hora < fin` y, si no, `pendiente`; el front no usa su reloj.
+3. Sin periodo en curso (vacaciones) responde `200` con `periodo`, `matricula` y `clases` vacíos; `siguiente` sigue.
+4. Los anuncios (RF-43), los accesos directos (RF-45) y «Mi último trámite» son texto fijo del front: no pasan por el endpoint.
+
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. El estudiante la pide de su matrícula completada y el servicio crea el `Documento` con un código de verificación único; cada descarga reutiliza ese código.
 2. Se arma el HTML con una plantilla y los datos, más un QR que apunta a `/verificar/{código}`.
