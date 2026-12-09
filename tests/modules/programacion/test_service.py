@@ -38,11 +38,29 @@ async def _isee601(session: AsyncSession) -> int:
 async def test_periodo_de_matricula_es_el_siguiente(sesion_demo: AsyncSession):
     periodo = await periodo_de_matricula(sesion_demo)  # hoy = 2026-12-03
     assert periodo is not None
-    assert (periodo.codigo, periodo.plazo_inicio, periodo.plazo_fin) == (
-        "2027A",
-        date(2027, 3, 15),
-        date(2027, 3, 26),
+    assert (
+        periodo.codigo,
+        periodo.max_creditos,
+        periodo.plazo_inicio,
+        periodo.plazo_fin,
+    ) == ("2027A", 22, date(2027, 3, 15), date(2027, 3, 26))
+
+
+async def test_periodo_de_matricula_sin_evento_es_none(sesion_demo: AsyncSession):
+    # Un periodo antes de 2027A y sin plazo: el siguiente no se salta.
+    intermedio = Periodo(
+        codigo="2099A",
+        inicio=date(2027, 1, 10),
+        fin=date(2027, 2, 10),
+        max_creditos=22,
     )
+    sesion_demo.add(intermedio)
+    await sesion_demo.commit()
+    try:
+        assert await periodo_de_matricula(sesion_demo) is None
+    finally:
+        await sesion_demo.delete(intermedio)
+        await sesion_demo.commit()
 
 
 async def test_periodos_entre(sesion_demo: AsyncSession):
