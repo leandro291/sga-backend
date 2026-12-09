@@ -1,7 +1,7 @@
 # feat: matrícula, cursos habilitados y borrador
 
 - **Fecha:** 2026-12-08
-- **PR:** [#19](https://github.com/leandro291/sga-backend/pull/19)
+- **PR:** [#19](https://github.com/leandro291/sga-backend/pull/19) y [#20](https://github.com/leandro291/sga-backend/pull/20) (ajustes)
 - **Spec:** 2026-12-08-matricula-borrador.md y 2026-12-08-matricula-ajustes.md
 
 ## Qué cambió
