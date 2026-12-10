@@ -138,6 +138,63 @@ class MaterialRenombrado(BaseModel):
     titulo: str
 
 
+EstadoClase = Literal["terminada", "ahora", "pendiente"]
+
+
+class ClaseDeHoy(BaseModel):
+    """Una clase del día; `estado` lo calcula el back con la hora de `ahora()`."""
+
+    curso: str
+    tipo: Literal["T", "P", "L"]
+    inicio: time
+    fin: time
+    aula: str
+    seccion: str
+    grupo: str | None
+    estado: EstadoClase
+
+
+class BloqueDelDocente(Bloque):
+    """Un bloque de horario con su aula."""
+
+    aula: str
+
+
+class SeccionDelDocente(BaseModel):
+    """Una sección que dicta el docente; `bloques` son los horarios de la sección y de
+    sus grupos, por día e inicio."""
+
+    id: int
+    curso_codigo: str
+    curso_nombre: str
+    seccion: str
+    bloques: list[BloqueDelDocente]
+
+
+EstadoEvento = Literal["pasado", "en_curso", "proximo"]
+
+
+class EventoDeCalendario(BaseModel):
+    """Un evento del calendario académico; `estado` sale de `hoy()`."""
+
+    nombre: str
+    inicio: date
+    fin: date
+    estado: EstadoEvento
+
+
+class InicioDocente(BaseModel):
+    """Lo que pinta la portada del docente. Sin periodo en curso, `periodo` es `null` y
+    las tres listas van vacías."""
+
+    fecha: date
+    hora: time
+    periodo: str | None
+    secciones: list[SeccionDelDocente]
+    clases: list[ClaseDeHoy]
+    calendario: list[EventoDeCalendario]
+
+
 class SeccionPropia(SeccionDictada):
     """Una sección del docente, con el periodo en que se dicta."""
 

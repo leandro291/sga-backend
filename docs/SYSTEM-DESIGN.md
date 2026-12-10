@@ -225,6 +225,20 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 3. Sin periodo en curso (vacaciones) responde `200` con `periodo`, `matricula` y `clases` vacíos; `siguiente` sigue.
 4. Los anuncios (RF-43), los accesos directos (RF-45) y «Mi último trámite» son texto fijo del front: no pasan por el endpoint.
 
+**Espacio de trabajo del docente (RF-10, RF-37, RF-43)**
+1. `GET /api/v1/docente/inicio` (solo docente; ve solo sus secciones, las de `seccion.docente_id` = su persona) arma en
+   una llamada la portada: `fecha` (`hoy()`), `hora` (de `ahora()`), el `periodo` en curso, sus `secciones`, sus `clases`
+   de hoy y el `calendario`.
+2. `secciones`: las del docente en el periodo en curso, una por curso y sección (`id`, `curso_codigo`, `curso_nombre`,
+   `seccion`, `bloques`), por nombre de curso y código. `bloques` son los horarios de la sección y de los de sus grupos,
+   por día (1 = lunes) e inicio, cada uno con `tipo` (T, P o L), `dia`, `inicio`, `fin` y `aula`.
+3. `clases`: los horarios de esas secciones y grupos con `dia = hoy().isoweekday()`, por hora de inicio, con la forma y el
+   `estado` (`terminada`, `ahora`, `pendiente`) de las clases del estudiante: lo calcula el back con `ahora()`.
+4. `calendario`: todos los eventos del periodo, por fecha de inicio, con su `estado` según `hoy()`: `pasado` (`fin < hoy`),
+   `en_curso` (`inicio <= hoy <= fin`) o `proximo`.
+5. Sin periodo en curso (vacaciones) responde `200` con `periodo` en `null` y las tres listas vacías.
+6. Los anuncios (RF-43) son texto fijo del front. Alumnos, notas y asistencia por sección son de otras pantallas.
+
 **Mis Cursos (RF-12, RF-38)**
 1. `GET /api/v1/estudiante/cursos` (solo estudiante, sin parámetros: el alumno sale del token) entrega en una llamada
    el periodo actual y los pasados en que tiene una matrícula `completado`, del más nuevo al más viejo. No salen un

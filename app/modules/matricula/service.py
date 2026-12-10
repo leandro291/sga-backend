@@ -1,6 +1,5 @@
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import time
 from itertools import combinations
 from typing import cast
 from unicodedata import combining, normalize
@@ -34,7 +33,12 @@ from app.modules.matricula.models import (
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.planes_estudio.service import CursoDelPlan
 from app.modules.programacion import service as programacion
-from app.modules.programacion.schemas import Bloque, PeriodoMatricula, SeccionOfertada
+from app.modules.programacion.schemas import (
+    Bloque,
+    ClaseDeHoy,
+    PeriodoMatricula,
+    SeccionOfertada,
+)
 
 
 @dataclass(frozen=True)
@@ -469,12 +473,6 @@ async def completar(session: AsyncSession, persona_id: int) -> schemas.Matricula
     return await ver_matricula(session, persona_id)
 
 
-def _estado_clase(inicio: time, fin: time, hora: time) -> schemas.EstadoClase:
-    if fin <= hora:
-        return "terminada"
-    return "ahora" if inicio <= hora else "pendiente"
-
-
 async def inicio_estudiante(
     session: AsyncSession, persona_id: int
 ) -> schemas.InicioEstudiante:
@@ -486,7 +484,7 @@ async def inicio_estudiante(
     matricula = await _matricula_de(session, persona_id, actual.id) if actual else None
     detalles = await _detalles(session, matricula)
 
-    clases: list[schemas.ClaseDeHoy] = []
+    clases: list[ClaseDeHoy] = []
     if matricula is not None and matricula.estado == "completado":
         programadas = await programacion.clases_programadas(
             session,
@@ -501,7 +499,7 @@ async def inicio_estudiante(
             session, [c.curso_id for c in programadas]
         )
         clases = [
-            schemas.ClaseDeHoy(
+            ClaseDeHoy(
                 curso=cursos[c.curso_id],
                 tipo=c.tipo,
                 inicio=c.inicio,
@@ -509,7 +507,7 @@ async def inicio_estudiante(
                 aula=aulas[c.aula_id],
                 seccion=c.seccion,
                 grupo=c.grupo,
-                estado=_estado_clase(c.inicio, c.fin, hora),
+                estado=programacion.estado_clase(c.inicio, c.fin, hora),
             )
             for c in programadas
         ]
