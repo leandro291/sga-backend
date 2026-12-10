@@ -29,6 +29,10 @@ from app.modules.matricula import service as matricula
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.programacion import service as programacion
 
+_CENTESIMAS = Decimal("0.01")
+_ENTERO = Decimal(1)
+_DECIMA = Decimal("0.1")
+
 
 async def material_del_docente(
     session: AsyncSession, persona_id: int
@@ -109,11 +113,6 @@ async def material_del_docente(
             for s in sorted(secciones, key=lambda s: (codigos[s.curso_id], s.codigo))
         ],
     )
-
-
-_CENTESIMAS = Decimal("0.01")
-_ENTERO = Decimal(1)
-_DECIMA = Decimal("0.1")
 
 
 async def selector_de_secciones(
