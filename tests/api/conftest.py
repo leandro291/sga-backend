@@ -1,56 +1,17 @@
-"""Piezas comunes de las pruebas de material: Cloudinary falso y la escena."""
+"""La escena de las pruebas de material: el docente, el estudiante y dos secciones."""
 
 from collections.abc import AsyncIterator
-from typing import IO, Any, NamedTuple
+from typing import NamedTuple
 
-import cloudinary.uploader
 import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.modules.identidad.service import enlazar_usuario
 from app.modules.programacion.models import Material, Seccion
 from app.seed.clerk import organizacion_raiz, personas_demo
 
 _SUBIDOS = Material.tipo.in_(("silabo", "archivo"))
-
-
-class CloudinaryFalso:
-    """Reemplaza `upload` y `destroy`: anota sus argumentos y no usa la red."""
-
-    RESULTADO = {
-        "asset_id": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
-        "resource_type": "raw",
-        "version": 1765000000,
-        "bytes": 1234,
-    }
-
-    def __init__(self) -> None:
-        self.subidas: list[dict[str, Any]] = []
-        self.borrados: list[tuple[str, dict[str, Any]]] = []
-        self.error: Exception | None = None
-
-    def upload(self, archivo: IO[bytes], **opciones: Any) -> dict[str, Any]:
-        if self.error:
-            raise self.error
-        self.subidas.append(opciones)
-        return {**self.RESULTADO, "public_id": opciones["public_id"]}
-
-    def destroy(self, public_id: str, **opciones: Any) -> dict[str, str]:
-        self.borrados.append((public_id, opciones))
-        return {"result": "ok"}
-
-
-@pytest.fixture
-def falso(monkeypatch: pytest.MonkeyPatch) -> CloudinaryFalso:
-    falso = CloudinaryFalso()
-    monkeypatch.setattr(settings, "cloudinary_cloud_name", "demo")
-    monkeypatch.setattr(settings, "cloudinary_api_key", "123")
-    monkeypatch.setattr(settings, "cloudinary_api_secret", "secreto")
-    monkeypatch.setattr(cloudinary.uploader, "upload", falso.upload)
-    monkeypatch.setattr(cloudinary.uploader, "destroy", falso.destroy)
-    return falso
 
 
 class Escena(NamedTuple):
