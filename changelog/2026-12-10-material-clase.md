@@ -1,7 +1,7 @@
 # feat: material de clase del docente (backend)
 
 - **Fecha:** 2026-12-10
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/29
 - **Spec:** 2026-12-10-material-clase-back.md
 
 ## Qué cambió
