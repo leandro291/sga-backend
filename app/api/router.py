@@ -8,6 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.modules.constancias import service as constancias
 from app.modules.constancias.schemas import Verificacion
+from app.modules.evaluacion import service as evaluacion
+from app.modules.evaluacion.schemas import MaterialDocente
 from app.modules.identidad.schemas import Yo
 from app.modules.matricula import service as matricula
 from app.modules.matricula.exceptions import (
@@ -32,7 +34,13 @@ from app.modules.programacion.exceptions import (
     SinPermiso,
     SubidaFallida,
 )
-from app.modules.programacion.schemas import MaterialSubido
+from app.modules.programacion.schemas import (
+    EnlaceAgregado,
+    MaterialRenombrado,
+    MaterialSubido,
+    NuevoEnlace,
+    TituloNuevo,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -80,7 +88,7 @@ async def verificar(codigo: str, session: SesionBD) -> Verificacion:
     responses={
         401: {"description": "Inicia sesión para continuar."},
         403: {"description": "No es docente, o la sección no existe o no es suya."},
-        409: {"description": "Ya hay un material con ese título o un sílabo."},
+        409: {"description": "Ya hay un material con ese título en esa semana."},
         422: {"description": "Formato no permitido, vacío o de más de 10 MB."},
         502: {"description": "No se pudo subir el archivo. Inténtalo de nuevo."},
     },
@@ -94,7 +102,7 @@ async def subir_material(
     semana: Annotated[int | None, Form(ge=1, le=16)] = None,
     titulo: Annotated[str | None, Form(min_length=1, max_length=120)] = None,
 ) -> MaterialSubido:
-    """El docente sube el sílabo (solo PDF) o un archivo de una semana de su sección."""
+    """El docente sube el sílabo (solo PDF; reemplaza al anterior) o un archivo."""
     try:
         return await programacion.subir_material(
             session,
@@ -291,3 +299,113 @@ async def horario_excel(
         media_type=_XLSX,
         headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
     )
+
+
+@api_router.get(
+    "/docente/material",
+    response_model=MaterialDocente,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente."},
+    },
+)
+async def material_docente(
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> MaterialDocente:
+    """«Material de clase»: sus secciones del periodo en curso, con sílabo y semanas."""
+    return await evaluacion.material_del_docente(session, docente.persona_id)
+
+
+_ERRORES_MATERIAL: dict[int | str, dict[str, str]] = {
+    401: {"description": "Inicia sesión para continuar."},
+    403: {"description": "No es docente, o el material no existe o no es suyo."},
+}
+_TITULO_REPETIDO = {"description": "Ya hay un material con ese título en esa semana."}
+
+
+@api_router.post(
+    "/secciones/{seccion_id}/material/enlaces",
+    response_model=EnlaceAgregado,
+    status_code=201,
+    responses={
+        **_ERRORES_MATERIAL,
+        409: _TITULO_REPETIDO,
+        422: {"description": "Título vacío o dirección que no empieza con https://."},
+    },
+)
+async def agregar_enlace(
+    seccion_id: int,
+    datos: NuevoEnlace,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> EnlaceAgregado:
+    """El docente agrega un enlace o una grabación a una semana de su sección."""
+    try:
+        return await programacion.agregar_enlace(
+            session,
+            persona_id=docente.persona_id,
+            seccion_id=seccion_id,
+            **datos.model_dump(),
+        )
+    except SinPermiso as e:
+        raise prohibido() from e
+    except MaterialDuplicado as e:
+        raise HTTPException(409, str(e)) from e
+    except ArchivoInvalido as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@api_router.patch(
+    "/material/{material_id}",
+    response_model=MaterialRenombrado,
+    responses={
+        **_ERRORES_MATERIAL,
+        409: _TITULO_REPETIDO,
+        422: {"description": "Título vacío, o es el sílabo (no se renombra)."},
+    },
+)
+async def renombrar_material(
+    material_id: int,
+    datos: TituloNuevo,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> MaterialRenombrado:
+    """El docente cambia el título de un material suyo."""
+    try:
+        return await programacion.renombrar_material(
+            session,
+            persona_id=docente.persona_id,
+            material_id=material_id,
+            titulo=datos.titulo,
+        )
+    except SinPermiso as e:
+        raise prohibido() from e
+    except MaterialDuplicado as e:
+        raise HTTPException(409, str(e)) from e
+    except ArchivoInvalido as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@api_router.delete(
+    "/material/{material_id}",
+    status_code=204,
+    responses={
+        **_ERRORES_MATERIAL,
+        422: {"description": "Es el sílabo: no se quita, se reemplaza."},
+    },
+)
+async def quitar_material(
+    material_id: int,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> None:
+    """El docente quita un material suyo (el sílabo no: se reemplaza)."""
+    try:
+        await programacion.quitar_material(
+            session, persona_id=docente.persona_id, material_id=material_id
+        )
+    except SinPermiso as e:
+        raise prohibido() from e
+    except ArchivoInvalido as e:
+        raise HTTPException(422, str(e)) from e

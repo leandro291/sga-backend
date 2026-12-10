@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class MaterialSubido(BaseModel):
@@ -92,3 +92,47 @@ class ClaseProgramada(BaseModel):
     inicio: time
     fin: time
     aula_id: int
+
+
+class MaterialDeSeccion(BaseModel):
+    """Un material de una sección; `semana` es `None` en el sílabo. `url` es la descarga
+    firmada en archivos y sílabo, y la propia en enlaces y grabaciones."""
+
+    id: int
+    seccion_id: int
+    semana: int | None
+    tipo: Literal["silabo", "archivo", "enlace", "grabacion"]
+    titulo: str
+    formato: str | None
+    bytes: int | None
+    publicado_en: datetime
+    url: str
+
+
+class NuevoEnlace(BaseModel):
+    """Entrada de un enlace o una grabación; el título y la dirección los valida el
+    servicio, con los textos de la interfaz."""
+
+    tipo: Literal["enlace", "grabacion"]
+    semana: int = Field(ge=1, le=16)
+    titulo: str
+    url: str
+
+
+class EnlaceAgregado(BaseModel):
+    id: int
+    seccion_id: int
+    semana: int
+    tipo: Literal["enlace", "grabacion"]
+    titulo: str
+    url: str
+    publicado_en: datetime
+
+
+class TituloNuevo(BaseModel):
+    titulo: str
+
+
+class MaterialRenombrado(BaseModel):
+    id: int
+    titulo: str

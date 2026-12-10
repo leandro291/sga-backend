@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import secrets
 from typing import IO, Literal
 
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import archivos
 from app.core.fecha import ahora, hoy
 from app.modules.auditoria import service as auditoria
+from app.modules.auditoria.service import Cambio
 from app.modules.identidad import service as identidad
 from app.modules.programacion.exceptions import (
     ArchivoInvalido,
@@ -25,11 +27,15 @@ from app.modules.programacion.models import (
     Material,
     Periodo,
     Seccion,
+    TemaSemana,
 )
 from app.modules.programacion.schemas import (
     Bloque,
     ClaseProgramada,
+    EnlaceAgregado,
     GrupoOfertado,
+    MaterialDeSeccion,
+    MaterialRenombrado,
     MaterialSubido,
     PeriodoEnCurso,
     PeriodoMatricula,
@@ -39,6 +45,7 @@ from app.modules.programacion.schemas import (
 )
 
 TipoMaterial = Literal["silabo", "archivo"]
+TipoEnlace = Literal["enlace", "grabacion"]
 
 _log = logging.getLogger(__name__)
 
@@ -53,12 +60,78 @@ _FORMATO_NO_PERMITIDO: dict[TipoMaterial, str] = {
 }
 # Restricción de la BD que choca con cada tipo y su mensaje.
 _DUPLICADO: dict[TipoMaterial, tuple[str, str]] = {
-    "silabo": ("ix_material_silabo_unico", "La sección ya tiene sílabo."),
+    "silabo": (
+        "ix_material_silabo_unico",
+        "Se subió otro sílabo a la vez. Inténtalo de nuevo.",
+    ),
     "archivo": (
         "uq_material_seccion_id_semana_titulo",
         "Ya hay un material con ese título en esa semana.",
     ),
 }
+_URL = re.compile(r"https?://[^\s/]+\.[^\s/]+(/\S*)?")  # la regla del lienzo
+_URL_MAX = 2048  # el regex es cuadrático: se mide el largo antes de correrlo
+_AUDITADOS = ("tipo", "semana", "titulo", "url", "cloudinary_asset_id", "bytes")
+
+
+def _cambios_de_fila(material: Material, *, borra: bool) -> dict[str, Cambio]:
+    """Los campos con valor de la fila, para la auditoría al crearla o al borrarla."""
+    return {
+        campo: {"antes": valor, "despues": None}
+        if borra
+        else {"antes": None, "despues": valor}
+        for campo in _AUDITADOS
+        if (valor := getattr(material, campo)) is not None
+    }
+
+
+def _limpiar_titulo(titulo: str | None) -> str:
+    titulo = (titulo or "").strip()
+    if not titulo:
+        raise ArchivoInvalido("Escribe un título.")
+    if len(titulo) > 120:
+        raise ArchivoInvalido("El título pasa de 120 caracteres.")
+    return titulo
+
+
+async def _auditar(
+    session: AsyncSession,
+    persona_id: int,
+    accion: str,
+    material_id: int,
+    cambios: dict[str, Cambio],
+) -> None:
+    await auditoria.registrar(
+        session,
+        usuario_id=await identidad.usuario_id_de(session, persona_id),
+        accion=accion,
+        tabla=Material.__tablename__,
+        registro_id=material_id,
+        cambios=cambios,
+    )
+
+
+async def _titulo_repetido(
+    session: AsyncSession,
+    seccion_id: int,
+    semana: int,
+    titulo: str,
+    *,
+    excepto: int | None = None,
+) -> bool:
+    """Si la sección ya tiene un material con ese título en esa semana."""
+    repetido = select(Material.id).where(
+        Material.seccion_id == seccion_id,
+        Material.semana == semana,
+        Material.titulo == titulo,
+        Material.id != excepto,
+    )
+    return await session.scalar(repetido) is not None
+
+
+def _es_repetido(e: SQLAlchemyError, restriccion: str) -> bool:
+    """Si el error es el choque con esa restricción (otro igual entró a la vez)."""
+    return isinstance(e, IntegrityError) and restriccion in str(e.orig)
 
 
 def _validar_archivo(tipo: TipoMaterial, nombre: str, archivo: IO[bytes]) -> str:
@@ -81,6 +154,25 @@ def _validar_archivo(tipo: TipoMaterial, nombre: str, archivo: IO[bytes]) -> str
     return formato
 
 
+async def _exige_seccion_propia(
+    session: AsyncSession, persona_id: int, seccion_id: int
+) -> None:
+    seccion = await session.get(Seccion, seccion_id)
+    if seccion is None or seccion.docente_id != persona_id:
+        raise SinPermiso
+
+
+async def _material_propio(
+    session: AsyncSession, persona_id: int, material_id: int
+) -> Material:
+    """El material, si su sección es del docente; si no, `SinPermiso`."""
+    material = await session.get(Material, material_id)
+    if material is None:
+        raise SinPermiso
+    await _exige_seccion_propia(session, persona_id, material.seccion_id)
+    return material
+
+
 async def subir_material(
     session: AsyncSession,
     *,
@@ -94,29 +186,29 @@ async def subir_material(
 ) -> MaterialSubido:
     """Valida, sube a Cloudinary y guarda solo los metadatos, con su auditoría.
 
-    El sílabo ignora `semana` y `titulo`: va sin semana y se titula «Sílabo».
+    El sílabo ignora `semana` y `titulo`: va sin semana y se titula «Sílabo». Si la
+    sección ya tiene uno, lo reemplaza (misma fila) y borra el archivo anterior.
     """
-    seccion = await session.get(Seccion, seccion_id)
-    if seccion is None or seccion.docente_id != persona_id:
-        raise SinPermiso
+    await _exige_seccion_propia(session, persona_id, seccion_id)
     if tipo == "silabo":
         semana, titulo = None, "Sílabo"
     else:
-        titulo = (titulo or "").strip()
-        if not titulo:
-            raise ArchivoInvalido("Escribe un título.")
+        titulo = _limpiar_titulo(titulo)
         if semana is None:
             raise ArchivoInvalido("Elige una semana.")
     formato = _validar_archivo(tipo, nombre, archivo)
 
     # Los duplicados se ven antes de subir: así casi nunca hay que borrar en Cloudinary.
-    mismo = (
-        Material.tipo == "silabo"
-        if tipo == "silabo"
-        else (Material.semana == semana) & (Material.titulo == titulo)
-    )
-    repetido = select(Material.id).where(Material.seccion_id == seccion_id, mismo)
-    if await session.scalar(repetido) is not None:
+    previo = None
+    if tipo == "silabo":
+        previo = await session.scalar(
+            select(Material).where(
+                Material.seccion_id == seccion_id, Material.tipo == "silabo"
+            )
+        )
+    elif semana is not None and await _titulo_repetido(
+        session, seccion_id, semana, titulo
+    ):
         raise MaterialDuplicado(_DUPLICADO[tipo][1])
 
     try:
@@ -127,48 +219,46 @@ async def subir_material(
         raise SubidaFallida from e
 
     publicado_en = ahora()
-    material = Material(
-        seccion_id=seccion_id,
-        semana=semana,
-        tipo=tipo,
-        titulo=titulo,
-        cloudinary_asset_id=subido["asset_id"],
-        cloudinary_public_id=subido["public_id"],
-        cloudinary_resource_type=subido["resource_type"],
-        cloudinary_version=subido["version"],
-        formato=formato,
-        bytes=subido["bytes"],
-        publicado_en=publicado_en,
-    )
+    campos = {
+        "cloudinary_asset_id": subido["asset_id"],
+        "cloudinary_public_id": subido["public_id"],
+        "cloudinary_resource_type": subido["resource_type"],
+        "cloudinary_version": subido["version"],
+        "formato": formato,
+        "bytes": subido["bytes"],
+        "publicado_en": publicado_en,
+    }
+    anterior = previo.cloudinary_public_id if previo else None
     try:
-        session.add(material)
+        cambios: dict[str, Cambio]
+        if previo is None:
+            material = Material(
+                seccion_id=seccion_id, semana=semana, tipo=tipo, titulo=titulo, **campos
+            )
+            session.add(material)
+            accion, cambios = "crear", _cambios_de_fila(material, borra=False)
+        else:
+            material = previo
+            accion = "actualizar"
+            cambios = {
+                c: {"antes": getattr(previo, c), "despues": campos[c]}
+                for c in ("cloudinary_asset_id", "bytes")
+            }
+            for campo, valor in campos.items():
+                setattr(previo, campo, valor)
         await session.flush()
-        await auditoria.registrar(
-            session,
-            usuario_id=await identidad.usuario_id_de(session, persona_id),
-            accion="crear",
-            tabla=Material.__tablename__,
-            registro_id=material.id,
-            cambios={
-                campo: {"antes": None, "despues": getattr(material, campo)}
-                for campo in (
-                    "tipo",
-                    "semana",
-                    "titulo",
-                    "cloudinary_asset_id",
-                    "bytes",
-                )
-            },
-        )
+        await _auditar(session, persona_id, accion, material.id, cambios)
         await session.commit()
     except SQLAlchemyError as e:
         await session.rollback()
         await _borrar_huerfano(subido["public_id"])
         restriccion, mensaje = _DUPLICADO[tipo]
-        if isinstance(e, IntegrityError) and restriccion in str(e.orig):
+        if _es_repetido(e, restriccion):
             raise MaterialDuplicado(mensaje) from e  # entró otro igual a la vez
         raise
 
+    if anterior:
+        await _borrar_huerfano(anterior)
     return MaterialSubido(
         id=material.id,
         seccion_id=seccion_id,
@@ -180,6 +270,109 @@ async def subir_material(
         publicado_en=publicado_en,
         url=archivos.url_firmada(subido["public_id"]),
     )
+
+
+async def agregar_enlace(
+    session: AsyncSession,
+    *,
+    persona_id: int,
+    seccion_id: int,
+    tipo: TipoEnlace,
+    semana: int,
+    titulo: str,
+    url: str,
+) -> EnlaceAgregado:
+    """Guarda un enlace o una grabación en una semana, sin archivo, con su auditoría."""
+    await _exige_seccion_propia(session, persona_id, seccion_id)
+    titulo = _limpiar_titulo(titulo)
+    url = url.strip()
+    if len(url) > _URL_MAX or not _URL.fullmatch(url):
+        raise ArchivoInvalido("Escribe una dirección que empiece con https://")
+    mensaje = _DUPLICADO["archivo"][1]
+    if await _titulo_repetido(session, seccion_id, semana, titulo):
+        raise MaterialDuplicado(mensaje)
+    material = Material(
+        seccion_id=seccion_id,
+        semana=semana,
+        tipo=tipo,
+        titulo=titulo,
+        url=url,
+        publicado_en=ahora(),
+    )
+    try:
+        session.add(material)
+        await session.flush()
+        await _auditar(
+            session,
+            persona_id,
+            "crear",
+            material.id,
+            _cambios_de_fila(material, borra=False),
+        )
+        await session.commit()
+    except IntegrityError as e:
+        await session.rollback()
+        if _es_repetido(e, _DUPLICADO["archivo"][0]):
+            raise MaterialDuplicado(mensaje) from e  # entró otro igual a la vez
+        raise
+    return EnlaceAgregado.model_validate(material, from_attributes=True)
+
+
+async def renombrar_material(
+    session: AsyncSession, *, persona_id: int, material_id: int, titulo: str
+) -> MaterialRenombrado:
+    """Cambia el título de un material; el sílabo no se renombra."""
+    material = await _material_propio(session, persona_id, material_id)
+    if material.tipo == "silabo":
+        raise ArchivoInvalido("El sílabo no se renombra.")
+    nuevo = _limpiar_titulo(titulo)
+    mensaje = _DUPLICADO["archivo"][1]
+    if material.semana is not None and await _titulo_repetido(
+        session, material.seccion_id, material.semana, nuevo, excepto=material.id
+    ):
+        raise MaterialDuplicado(mensaje)
+    antes, material.titulo = material.titulo, nuevo
+    try:
+        await session.flush()
+        await _auditar(
+            session,
+            persona_id,
+            "actualizar",
+            material.id,
+            {"titulo": {"antes": antes, "despues": nuevo}},
+        )
+        await session.commit()
+    except IntegrityError as e:
+        await session.rollback()
+        if _es_repetido(e, _DUPLICADO["archivo"][0]):
+            raise MaterialDuplicado(mensaje) from e  # entró otro igual a la vez
+        raise
+    return MaterialRenombrado(id=material.id, titulo=nuevo)
+
+
+async def quitar_material(
+    session: AsyncSession, *, persona_id: int, material_id: int
+) -> None:
+    """Borra la fila y deja su auditoría `eliminar`; si era un archivo, borra también el
+    de Cloudinary.
+
+    La BD va primero: una fila sin archivo es peor que un archivo sin fila.
+    """
+    material = await _material_propio(session, persona_id, material_id)
+    if material.tipo == "silabo":
+        raise ArchivoInvalido("El sílabo no se quita; reemplázalo.")
+    await _auditar(
+        session,
+        persona_id,
+        "eliminar",
+        material.id,
+        _cambios_de_fila(material, borra=True),
+    )
+    public_id = material.cloudinary_public_id
+    await session.delete(material)
+    await session.commit()
+    if public_id:
+        await _borrar_huerfano(public_id)
 
 
 async def _borrar_huerfano(public_id: str) -> None:
@@ -421,3 +614,59 @@ async def bloquear_secciones(session: AsyncSession, ids: list[int]) -> None:
         .order_by(Seccion.id)
         .with_for_update()
     )
+
+
+async def secciones_del_docente(
+    session: AsyncSession, persona_id: int, periodo_id: int
+) -> list[SeccionDictada]:
+    """Las secciones que dicta ese docente en el periodo, sin orden fijo."""
+    ids = await session.scalars(
+        select(Seccion.id).where(
+            Seccion.docente_id == persona_id, Seccion.periodo_id == periodo_id
+        )
+    )
+    return await secciones_por_id(session, list(ids))
+
+
+async def temas_de_secciones(
+    session: AsyncSession, ids: list[int]
+) -> dict[int, dict[int, str]]:
+    """El tema de cada semana de esas secciones: `{seccion_id: {semana: tema}}`."""
+    temas: dict[int, dict[int, str]] = {}
+    filas = await session.execute(
+        select(TemaSemana.seccion_id, TemaSemana.semana, TemaSemana.tema).where(
+            TemaSemana.seccion_id.in_(ids)
+        )
+    )
+    for seccion_id, semana, tema in filas:
+        temas.setdefault(seccion_id, {})[semana] = tema
+    return temas
+
+
+async def material_de_secciones(
+    session: AsyncSession, ids: list[int]
+) -> list[MaterialDeSeccion]:
+    """El material de esas secciones (sílabo incluido), por semana y fecha, con URL."""
+    materiales = await session.scalars(
+        select(Material)
+        .where(Material.seccion_id.in_(ids))
+        .order_by(Material.semana, Material.publicado_en, Material.id)
+    )
+    return [
+        MaterialDeSeccion.model_validate(
+            {
+                "id": m.id,
+                "seccion_id": m.seccion_id,
+                "semana": m.semana,
+                "tipo": m.tipo,
+                "titulo": m.titulo,
+                "formato": m.formato,
+                "bytes": m.bytes,
+                "publicado_en": m.publicado_en,
+                "url": m.url
+                if m.url is not None
+                else archivos.url_firmada(m.cloudinary_public_id or ""),
+            }
+        )
+        for m in materiales
+    ]

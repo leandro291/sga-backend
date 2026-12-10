@@ -247,6 +247,28 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    «No tienes clases en este periodo.».
 3. Imprimir (o guardar como PDF) es la impresión del navegador: no pasa por el backend.
 
+**Material de clase del docente (RF-37, RF-38)**
+1. `GET /api/v1/docente/material` (solo docente, sin parámetros: el docente sale del token) entrega en una llamada sus
+   secciones del periodo en curso, por código de curso y de sección, cada una con su sílabo (o `null`), las 4 unidades
+   (número y nombre; «Unidad N» si la sección no los nombró) y las 16 semanas (`desde` el lunes, `hasta` el sábado,
+   tema o `null` y material). `semana_actual` la calcula el back con `hoy()` (`null` fuera de 1 a 16). Sin periodo en
+   curso: `200` con `periodo: null` y `secciones: []`. El selector de sección solo filtra en el front.
+2. Escribe en cualquier sección propia (el filtro por periodo es solo de la lectura); si la sección o el material no
+   existe o es ajeno, `403` sin decir cuál. `POST /api/v1/secciones/{id}/material` sube un archivo (PDF, PPTX, DOCX, XLSX
+   o ZIP, de hasta 10 MB) o el sílabo (solo PDF); `POST /api/v1/secciones/{id}/material/enlaces` (JSON) agrega un enlace
+   o una grabación (`http(s)://` con punto), sin archivo. Dos materiales de una sección no repiten título en la misma
+   semana (`409`).
+3. **El sílabo es uno por sección y se reemplaza**: el `POST` del sílabo, si ya hay uno, sube el nuevo, actualiza la fila
+   (mismo `id`, auditoría `actualizar`) y borra el archivo anterior de Cloudinary; si ese borrado falla, el `public_id`
+   queda en el log. El sílabo no se renombra ni se quita (`422`).
+4. `PATCH /api/v1/material/{id}` cambia solo el título (auditoría `actualizar`) y `DELETE /api/v1/material/{id}` quita un
+   material: primero la fila (auditoría `eliminar`) y después, si era un archivo, el de Cloudinary.
+5. Las consultas viven en `programacion` (`secciones_del_docente`, `temas_de_secciones`, `material_de_secciones`);
+   `evaluacion.service.material_del_docente` lo ensambla porque necesita los nombres de unidad y `programacion` no puede
+   importar `evaluacion`. La vista del estudiante (4.3) reutilizará las funciones de `programacion`.
+6. `uv run python -m app.seed.cloudinary` sube un PDF ficticio como sílabo de las tres secciones del lienzo (las del
+   Dr. Villanueva) y salta las que ya lo tienen; hay que repetirlo tras cada `app.seed`.
+
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
    su matrícula `completado` de **cualquier periodo** (pasado, en curso o futuro). Periodo inexistente, sin matrícula o en
