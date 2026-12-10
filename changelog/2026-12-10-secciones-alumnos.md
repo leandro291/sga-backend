@@ -15,6 +15,8 @@
 - Servicios nuevos: `programacion` (`seccion_del_docente`, `dias_de_secciones`, `bloques_por_seccion`, `fechas_limite`),
   `matricula` (`alumnos_de_seccion`, `contar_alumnos`), `identidad` (`nombres_con_apellidos`), `evaluacion`
   (`selector_de_secciones`, `alumnos_con_notas`) y el módulo `asistencia` (`asistencia_de_seccion`).
+- Refactor (`bdf5d8b`): `_exige_seccion_propia` de la 7.2 se eliminó; sus tres usos (`_material_propio`, `subir_material`,
+  `agregar_enlace`) llaman a `seccion_del_docente`. Es la misma comprobación con otro nombre.
 - Pruebas por servicio y por endpoint (incluidas las mitades del redondeo del promedio y del parcial, y el orden sin tildes); fixtures `villanueva` y `secciones_2026b`. Documentos: `ARCHITECTURE.md` §1, §2, §3,
   §9 y §10, `SYSTEM-DESIGN.md` §7 y `CLAUDE.md`.
 
@@ -23,7 +25,6 @@ Tarjeta 5.2 (RF-24 notas y promedio, RF-26 asistencia, RF-37 carga académica): 
 sus alumnos con notas, promedio, faltas y asistencia.
 
 ## Riesgo
-Sin migraciones ni dependencias. La rama está apilada sobre `feature/material-clase` (7.2, `459eb07`): el PR espera a que
-esa se fusione y se rebasa con `git rebase --onto origin/develop 459eb07`. Conflictos probables: `app/api/router.py`,
-`programacion/{service,schemas}.py`, `evaluacion/{service,schemas}.py` y los documentos. La fórmula editable (lista 6)
-cambiará la nota de unidad con pesos desiguales.
+Sin migraciones ni dependencias. La 7.2 ya está en `develop` (PR #29) y la rama está rebasada sobre `origin/develop`. La 5.1
+(portada del docente, PR #28 abierto) tocará `programacion/service.py` y `secciones_del_docente`: quien entre segundo rebasa.
+La fórmula editable (lista 6) cambiará la nota de unidad con pesos desiguales.
