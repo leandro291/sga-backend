@@ -6,15 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.matricula.models import DetalleMatricula, DetalleMatriculaGrupo
 from app.modules.planes_estudio.models import Curso
-from app.modules.programacion.models import Periodo, Seccion
+from app.modules.programacion.exceptions import SinPermiso
+from app.modules.programacion.models import Grupo, Horario, Periodo, Seccion
 from app.modules.programacion.schemas import Bloque
 from app.modules.programacion.service import (
+    bloques_por_seccion,
     clases_programadas,
     cursos_de_secciones,
+    dias_de_secciones,
+    fechas_limite,
     periodo_actual,
     periodo_de_matricula,
     periodos_entre,
     periodos_por_id,
+    seccion_del_docente,
     secciones_de,
     secciones_por_id,
 )
@@ -161,3 +166,67 @@ async def test_secciones_por_id(sesion_demo: AsyncSession):
     ]
     assert all(s.docente_id and s.enlace_clase is None for s in secciones)
     assert await secciones_por_id(sesion_demo, []) == []
+
+
+async def test_seccion_del_docente_propia_ajena_e_inexistente(
+    sesion_demo: AsyncSession,
+    villanueva: int,
+    secciones_2026b: dict[tuple[str, str], int],
+):
+    propia = await seccion_del_docente(
+        sesion_demo, villanueva, secciones_2026b["ISEE504", "02S"]
+    )
+    assert (propia.codigo, propia.docente_id) == ("02S", villanueva)
+    assert propia.periodo_id == await _periodo(sesion_demo, "2026B")
+    ajena = await sesion_demo.scalar(
+        select(Seccion.id).where(Seccion.docente_id != villanueva).limit(1)
+    )
+    assert ajena is not None
+    for seccion_id in (ajena, 999_999):
+        with pytest.raises(SinPermiso):
+            await seccion_del_docente(sesion_demo, villanueva, seccion_id)
+
+
+async def test_dias_y_bloques_de_una_seccion_con_grupo(
+    sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
+):
+    con_grupo = secciones_2026b["ISEE302", "03S"]
+    sin_grupo = secciones_2026b["ISEE504", "02S"]
+    grupo = await sesion_demo.scalar(
+        select(Grupo.id).where(Grupo.seccion_id == con_grupo)
+    )
+    assert grupo is not None
+    # Un horario del grupo en otro día: los días suman el de la sección y el del grupo.
+    laboratorio = (
+        await sesion_demo.execute(select(Horario).where(Horario.grupo_id == grupo))
+    ).scalar_one()
+    sesion_demo.add(
+        Horario(
+            grupo_id=grupo,
+            tipo="P",
+            dia=2,
+            hora_inicio=time(7),
+            hora_fin=time(9),
+            aula_id=laboratorio.aula_id,
+        )
+    )
+    await sesion_demo.flush()
+    try:
+        dias = await dias_de_secciones(sesion_demo, [con_grupo, sin_grupo])
+        assert dias == {con_grupo: [2, 5], sin_grupo: [4]}
+        bloques = await bloques_por_seccion(sesion_demo, con_grupo)
+        assert (bloques.seccion, bloques.grupos) == (1, {grupo: 2})
+    finally:
+        await sesion_demo.rollback()
+    bloques = await bloques_por_seccion(sesion_demo, sin_grupo)
+    assert (bloques.seccion, bloques.grupos) == (2, {})
+    assert await dias_de_secciones(sesion_demo, []) == {}
+
+
+async def test_fechas_limite_son_las_cuatro_del_seed(sesion_demo: AsyncSession):
+    assert await fechas_limite(sesion_demo, await _periodo(sesion_demo, "2026B")) == {
+        1: date(2026, 9, 25),
+        2: date(2026, 10, 23),
+        3: date(2026, 11, 20),
+        4: date(2026, 12, 18),
+    }

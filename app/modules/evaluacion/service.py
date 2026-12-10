@@ -3,24 +3,35 @@
 `planes_estudio` e `identidad`."""
 
 from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.fecha import hoy
-from app.modules.evaluacion.models import Unidad
+from app.modules.evaluacion.models import Calificacion, Evaluacion, Unidad
 from app.modules.evaluacion.schemas import (
+    AlumnoConNotas,
     MaterialDocente,
     MaterialSemana,
+    NotasDeSeccion,
     PeriodoDocente,
+    SeccionDocente,
+    SeccionesDocente,
     SeccionMaterial,
     SemanaDocente,
     SilaboDocente,
     UnidadDocente,
+    UnidadNota,
 )
 from app.modules.identidad import service as identidad
+from app.modules.matricula import service as matricula
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.programacion import service as programacion
+
+_CENTESIMAS = Decimal("0.01")
+_ENTERO = Decimal(1)
+_DECIMA = Decimal("0.1")
 
 
 async def material_del_docente(
@@ -101,4 +112,146 @@ async def material_del_docente(
             )
             for s in sorted(secciones, key=lambda s: (codigos[s.curso_id], s.codigo))
         ],
+    )
+
+
+async def selector_de_secciones(
+    session: AsyncSession, persona_id: int
+) -> SeccionesDocente:
+    """Sus secciones del periodo en curso, por código de curso y de sección, con los
+    alumnos (matrícula `completado`) y los días de clase. Sin periodo en curso:
+    vacío."""
+    actual = await programacion.periodo_actual(session)
+    if actual is None:
+        return SeccionesDocente(periodo=None, secciones=[])
+    (periodo,) = await programacion.periodos_por_id(session, [actual.id])
+    secciones = await programacion.secciones_del_docente(
+        session, persona_id, periodo.id
+    )
+    ids = [s.id for s in secciones]
+    cursos = [s.curso_id for s in secciones]
+    codigos = await planes_estudio.codigos_de_cursos(session, cursos)
+    nombres = await planes_estudio.nombres_de_cursos(session, cursos)
+    alumnos = await matricula.contar_alumnos(session, ids)
+    dias = await programacion.dias_de_secciones(session, ids)
+    return SeccionesDocente(
+        periodo=PeriodoDocente(
+            codigo=periodo.codigo, inicio=periodo.inicio, fin=periodo.fin
+        ),
+        secciones=[
+            SeccionDocente(
+                id=s.id,
+                curso_codigo=codigos[s.curso_id],
+                curso_nombre=nombres[s.curso_id],
+                seccion=s.codigo,
+                alumnos=alumnos[s.id],
+                dias=dias[s.id],
+            )
+            for s in sorted(secciones, key=lambda s: (codigos[s.curso_id], s.codigo))
+        ],
+    )
+
+
+def _nota_de_unidad(
+    evaluaciones: list[tuple[int, int, bool]],
+    notas: dict[int, Decimal],
+    *,
+    vencida: bool,
+) -> Decimal | None:
+    """`Σ(peso·nota) / Σ(peso)` de las evaluaciones de la unidad (`id`, peso y si está
+    publicada), o `None` si no hay o falta alguna nota. En una unidad vencida, una
+    evaluación sin publicar deja la unidad en blanco (reglas 10 y 11)."""
+    if not evaluaciones or any(i not in notas for i, _, _ in evaluaciones):
+        return None
+    if vencida and not all(publicada for _, _, publicada in evaluaciones):
+        return None
+    pesos = sum(peso for _, peso, _ in evaluaciones)
+    suma = sum((peso * notas[i] for i, peso, _ in evaluaciones), Decimal(0))
+    return (suma / pesos).quantize(_CENTESIMAS, ROUND_HALF_UP)
+
+
+def _promedio(unidades: list[Decimal]) -> int | None:
+    """Media de las unidades que cuentan, entera, mitad hacia arriba (regla 10)."""
+    if not unidades:
+        return None
+    return int(
+        (sum(unidades, Decimal(0)) / len(unidades)).quantize(_ENTERO, ROUND_HALF_UP)
+    )
+
+
+def _parcial(promedios: list[int]) -> float | None:
+    """Media de los promedios de quienes lo tienen, a 1 decimal, mitad hacia arriba."""
+    if not promedios:
+        return None
+    media = Decimal(sum(promedios)) / len(promedios)
+    return float(media.quantize(_DECIMA, ROUND_HALF_UP))
+
+
+async def alumnos_con_notas(
+    session: AsyncSession, persona_id: int, seccion_id: int
+) -> NotasDeSeccion:
+    """Los alumnos de una sección del docente con la nota de cada unidad (U1 a U4), su
+    promedio y la media de los promedios. Solo lee. Una unidad no vencida muestra y
+    cuenta su nota si existe, publicada o no; una vencida sin publicar queda en blanco
+    y cuenta 0. `SinPermiso` si la sección no existe o es ajena."""
+    seccion = await programacion.seccion_del_docente(session, persona_id, seccion_id)
+    alumnos = await matricula.alumnos_de_seccion(session, seccion_id)
+    limites = await programacion.fechas_limite(session, seccion.periodo_id)
+    vencida = {n: n in limites and limites[n] < hoy() for n in range(1, 5)}
+
+    evaluaciones: dict[int, list[tuple[int, int, bool]]] = {}
+    filas = await session.execute(
+        select(
+            Evaluacion.id,
+            Evaluacion.unidad_numero,
+            Evaluacion.peso,
+            Evaluacion.publicada_en.is_not(None),
+        ).where(Evaluacion.seccion_id == seccion_id)
+    )
+    for evaluacion_id, unidad, peso, publicada in filas:
+        evaluaciones.setdefault(unidad, []).append((evaluacion_id, peso, publicada))
+    notas: dict[int, dict[int, Decimal]] = {}
+    filas = await session.execute(
+        select(
+            Calificacion.detalle_id, Calificacion.evaluacion_id, Calificacion.nota
+        ).where(
+            Calificacion.detalle_id.in_([a.detalle_id for a in alumnos]),
+            Calificacion.evaluacion_id.in_(
+                [i for lista in evaluaciones.values() for i, _, _ in lista]
+            ),
+        )
+    )
+    for detalle_id, evaluacion_id, nota in filas:
+        notas.setdefault(detalle_id, {})[evaluacion_id] = nota
+
+    resultado: list[AlumnoConNotas] = []
+    for a in alumnos:
+        propias = notas.get(a.detalle_id, {})
+        por_unidad = {
+            n: _nota_de_unidad(evaluaciones.get(n, []), propias, vencida=vencida[n])
+            for n in range(1, 5)
+        }
+        # Cuenta la nota que hay; la unidad vencida sin nota cuenta 0.
+        cuentan = [
+            nota if nota is not None else Decimal(0)
+            for n, nota in por_unidad.items()
+            if nota is not None or vencida[n]
+        ]
+        resultado.append(
+            AlumnoConNotas(
+                detalle_id=a.detalle_id,
+                grupo_id=a.grupo_id,
+                codigo=a.codigo,
+                nombre=a.nombre,
+                unidades=[
+                    UnidadNota(numero=n, nota=None if nota is None else float(nota))
+                    for n, nota in por_unidad.items()
+                ],
+                promedio=_promedio(cuentan),
+            )
+        )
+    promedios = [a.promedio for a in resultado if a.promedio is not None]
+    return NotasDeSeccion(
+        promedio_parcial=_parcial(promedios),
+        alumnos=resultado,
     )

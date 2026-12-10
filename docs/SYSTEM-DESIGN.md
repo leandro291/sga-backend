@@ -283,6 +283,28 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 6. `uv run python -m app.seed.cloudinary` sube un PDF ficticio como sílabo de las tres secciones del lienzo (las del
    Dr. Villanueva) y salta las que ya lo tienen; hay que repetirlo tras cada `app.seed`.
 
+**Secciones y alumnos del docente (RF-24, RF-26, RF-37)**
+1. `GET /api/v1/docente/secciones` (solo docente) lista sus secciones del periodo en curso, por código de curso y de
+   sección, con los alumnos (matrículas `completado`) y los días de clase (1 = lunes; cuentan los horarios de la sección
+   y los de sus grupos). Sin periodo en curso: `200` con `periodo: null` y `secciones: []`.
+2. `GET /api/v1/secciones/{seccion_id}/alumnos` entrega los alumnos de **una** sección suya (de cualquier periodo; si no
+   existe o es ajena, `403` sin decir cuál; un id que no es entero entre 1 y 2^63 - 1, `422`) por apellidos, con las notas de las 4 unidades, el promedio, las faltas, el %
+   de asistencia y el resumen de la sección. Es solo lectura: no se audita ni se crea ninguna tabla.
+3. **Alumno** = detalle de una matrícula `completado` de la sección; un borrador reserva cupo pero no cuenta (§7, matrícula).
+4. **Nota de unidad** = `Σ(peso·nota) / Σ(peso)` de sus evaluaciones, o `null` si falta alguna. Una unidad **vencida**
+   (`fin_unidad` anterior a hoy) con alguna evaluación sin publicar queda en blanco y **cuenta 0** (reglas 10 y 11); la
+   unidad vigente muestra y cuenta su nota aunque no esté publicada, porque es el registro del docente.
+5. **Promedio** = media de las unidades que cuentan (las vencidas, con su 0, y las que ya tienen nota), entero con la mitad
+   hacia arriba; `null` si ninguna cuenta. `promedio_parcial` del resumen es la media de los promedios de la sección, con
+   un decimal.
+6. **Faltas** = marcas `F`; `J` no cuenta y `T` no es falta. **Asistencia %** = `100 − faltas / programadas`, entero con la
+   mitad hacia arriba; las programadas de un alumno son 16 × (bloques de su sección + bloques de su grupo), no solo las
+   dictadas (regla 8). Del resumen, «clases registradas» son los `(horario, semana)` con al menos una marca y las
+   programadas suman 16 × los bloques de la sección y de todos sus grupos.
+7. La nota la calcula `evaluacion` y las faltas `asistencia`; no se importan entre sí, así que el router
+   (`app/api/docente.py`) las une por `detalle_id`. Cuando llegue la fórmula editable (lista 6), la nota de unidad con
+   pesos desiguales dejará de coincidir con la media de 4 unidades de la regla 10.
+
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
    su matrícula `completado` de **cualquier periodo** (pasado, en curso o futuro). Periodo inexistente, sin matrícula o en

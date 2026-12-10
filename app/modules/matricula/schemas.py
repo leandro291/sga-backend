@@ -191,3 +191,13 @@ class CursosEstudiante(BaseModel):
     """«Mis Cursos»: el periodo actual y los pasados, del más nuevo al más viejo."""
 
     periodos: list[PeriodoCursado]
+
+
+class AlumnoMatriculado(BaseModel):
+    """Un alumno de una sección: su detalle de matrícula, su grupo (si lo tiene), su
+    código y su nombre «Apellidos, Nombres»."""
+
+    detalle_id: int
+    grupo_id: int | None
+    codigo: str
+    nombre: str

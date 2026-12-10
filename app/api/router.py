@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import SesionBD, prohibido, requiere_rol
+from app.api.docente import router as router_docente
 from app.modules.constancias import service as constancias
 from app.modules.constancias.schemas import Verificacion
 from app.modules.evaluacion import service as evaluacion
@@ -44,6 +45,7 @@ from app.modules.programacion.schemas import (
 )
 
 api_router = APIRouter(prefix="/api/v1")
+api_router.include_router(router_docente)
 
 
 class Salud(BaseModel):

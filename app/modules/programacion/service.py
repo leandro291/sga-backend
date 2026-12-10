@@ -2,7 +2,7 @@ import logging
 import os
 import re
 import secrets
-from datetime import time
+from datetime import date, time
 from typing import IO, Literal
 
 from cloudinary.exceptions import Error as ErrorDeCloudinary
@@ -35,6 +35,7 @@ from app.modules.programacion.models import (
 from app.modules.programacion.schemas import (
     Bloque,
     BloqueDelDocente,
+    BloquesDeSeccion,
     ClaseDeHoy,
     ClaseProgramada,
     EnlaceAgregado,
@@ -51,6 +52,7 @@ from app.modules.programacion.schemas import (
     SeccionDelDocente,
     SeccionDictada,
     SeccionOfertada,
+    SeccionPropia,
 )
 
 TipoMaterial = Literal["silabo", "archivo"]
@@ -163,14 +165,6 @@ def _validar_archivo(tipo: TipoMaterial, nombre: str, archivo: IO[bytes]) -> str
     return formato
 
 
-async def _exige_seccion_propia(
-    session: AsyncSession, persona_id: int, seccion_id: int
-) -> None:
-    seccion = await session.get(Seccion, seccion_id)
-    if seccion is None or seccion.docente_id != persona_id:
-        raise SinPermiso
-
-
 async def _material_propio(
     session: AsyncSession, persona_id: int, material_id: int
 ) -> Material:
@@ -178,7 +172,7 @@ async def _material_propio(
     material = await session.get(Material, material_id)
     if material is None:
         raise SinPermiso
-    await _exige_seccion_propia(session, persona_id, material.seccion_id)
+    await seccion_del_docente(session, persona_id, material.seccion_id)
     return material
 
 
@@ -198,7 +192,7 @@ async def subir_material(
     El sílabo ignora `semana` y `titulo`: va sin semana y se titula «Sílabo». Si la
     sección ya tiene uno, lo reemplaza (misma fila) y borra el archivo anterior.
     """
-    await _exige_seccion_propia(session, persona_id, seccion_id)
+    await seccion_del_docente(session, persona_id, seccion_id)
     if tipo == "silabo":
         semana, titulo = None, "Sílabo"
     else:
@@ -292,7 +286,7 @@ async def agregar_enlace(
     url: str,
 ) -> EnlaceAgregado:
     """Guarda un enlace o una grabación en una semana, sin archivo, con su auditoría."""
-    await _exige_seccion_propia(session, persona_id, seccion_id)
+    await seccion_del_docente(session, persona_id, seccion_id)
     titulo = _limpiar_titulo(titulo)
     url = url.strip()
     if len(url) > _URL_MAX or not _URL.fullmatch(url):
@@ -786,3 +780,77 @@ async def material_de_secciones(
         )
         for m in materiales
     ]
+
+
+async def seccion_del_docente(
+    session: AsyncSession, persona_id: int, seccion_id: int
+) -> SeccionPropia:
+    """La sección, si es de ese docente (de cualquier periodo); si no existe o es
+    ajena, `SinPermiso` sin decir cuál."""
+    seccion = await session.get(Seccion, seccion_id)
+    if seccion is None or seccion.docente_id != persona_id:
+        raise SinPermiso
+    return SeccionPropia(
+        id=seccion.id,
+        curso_id=seccion.curso_id,
+        codigo=seccion.codigo,
+        docente_id=seccion.docente_id,
+        enlace_clase=seccion.enlace_clase,
+        periodo_id=seccion.periodo_id,
+    )
+
+
+async def dias_de_secciones(
+    session: AsyncSession, ids: list[int]
+) -> dict[int, list[int]]:
+    """Los días con clase de cada sección (1 = lunes), sin repetir y en orden; cuentan
+    los horarios de la sección y los de sus grupos."""
+    filas = await session.execute(
+        select(func.coalesce(Horario.seccion_id, Grupo.seccion_id), Horario.dia)
+        .outerjoin(Grupo, Grupo.id == Horario.grupo_id)
+        .where(
+            func.coalesce(Horario.seccion_id, Grupo.seccion_id).in_(ids),
+        )
+        .distinct()
+        .order_by(Horario.dia)
+    )
+    dias: dict[int, list[int]] = {i: [] for i in ids}
+    for seccion_id, dia in filas:
+        dias[seccion_id].append(dia)
+    return dias
+
+
+async def bloques_por_seccion(
+    session: AsyncSession, seccion_id: int
+) -> BloquesDeSeccion:
+    """Cuántos horarios tiene la sección y cada grupo suyo (los grupos sin horario
+    cuentan 0)."""
+    grupos = {
+        i: 0
+        for i in await session.scalars(
+            select(Grupo.id).where(Grupo.seccion_id == seccion_id)
+        )
+    }
+    de_seccion = 0
+    filas = await session.execute(
+        select(Horario.seccion_id, Horario.grupo_id).where(
+            (Horario.seccion_id == seccion_id) | Horario.grupo_id.in_(list(grupos))
+        )
+    )
+    for propia, grupo_id in filas:
+        if propia is not None:
+            de_seccion += 1
+        elif grupo_id is not None:
+            grupos[grupo_id] += 1
+    return BloquesDeSeccion(seccion=de_seccion, grupos=grupos)
+
+
+async def fechas_limite(session: AsyncSession, periodo_id: int) -> dict[int, date]:
+    """El último día de cada unidad del periodo (`fin_unidad`): `{unidad: fecha}`."""
+    filas = await session.execute(
+        select(EventoCalendario.unidad_numero, EventoCalendario.fin).where(
+            EventoCalendario.periodo_id == periodo_id,
+            EventoCalendario.tipo == "fin_unidad",
+        )
+    )
+    return {unidad: fin for unidad, fin in filas if unidad is not None}

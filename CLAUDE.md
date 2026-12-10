@@ -24,6 +24,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run 
 - `pytest` usa `sga_test` (la base de `DATABASE_URL` con `_test`), la migra sola y se niega a correr si el engine no apunta a una base `_test`; si el 5432 está ocupado, cambia el puerto publicado y la URL en `.env`.
 - Cloudinary (`app/core/archivos.py`): el SDK es síncrono, cada llamada va con `asyncio.to_thread`; archivos privados (`raw`, `authenticated`) con URL firmada. En pruebas no hay red: fixture `falso` (`tests/conftest.py`: `monkeypatch` sobre `cloudinary.uploader.upload` y `destroy` y los tres `settings.cloudinary_*`). El sílabo del docente se reemplaza (no hay `409`); `GET /api/v1/docente/material` lo arma `evaluacion/service.py` (`programacion` no puede importar `evaluacion`).
 - «Hoy» se lee solo con `hoy()` (`app/core/fecha.py`): `FECHA_DEMO` o la fecha de Lima. El seed exige que caiga en 2026B; pytest la fija en 2026-12-03.
+- `GET /api/v1/docente/secciones` y `GET /api/v1/secciones/{id}/alumnos` viven en `app/api/docente.py`: `evaluacion` calcula las notas y `asistencia` las faltas; no se importan entre sí (misma fila de capas), así que el router los une por `detalle_id`. Una sección ajena o inexistente da `403`.
 - Ruff excluye los `*.md`. `.env` está ignorado; solo se versiona `.env.example`.
 
 ## Documentos
