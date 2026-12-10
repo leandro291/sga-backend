@@ -157,14 +157,6 @@ def _validar_archivo(tipo: TipoMaterial, nombre: str, archivo: IO[bytes]) -> str
     return formato
 
 
-async def _exige_seccion_propia(
-    session: AsyncSession, persona_id: int, seccion_id: int
-) -> None:
-    seccion = await session.get(Seccion, seccion_id)
-    if seccion is None or seccion.docente_id != persona_id:
-        raise SinPermiso
-
-
 async def _material_propio(
     session: AsyncSession, persona_id: int, material_id: int
 ) -> Material:
@@ -172,7 +164,7 @@ async def _material_propio(
     material = await session.get(Material, material_id)
     if material is None:
         raise SinPermiso
-    await _exige_seccion_propia(session, persona_id, material.seccion_id)
+    await seccion_del_docente(session, persona_id, material.seccion_id)
     return material
 
 
@@ -192,7 +184,7 @@ async def subir_material(
     El sílabo ignora `semana` y `titulo`: va sin semana y se titula «Sílabo». Si la
     sección ya tiene uno, lo reemplaza (misma fila) y borra el archivo anterior.
     """
-    await _exige_seccion_propia(session, persona_id, seccion_id)
+    await seccion_del_docente(session, persona_id, seccion_id)
     if tipo == "silabo":
         semana, titulo = None, "Sílabo"
     else:
@@ -286,7 +278,7 @@ async def agregar_enlace(
     url: str,
 ) -> EnlaceAgregado:
     """Guarda un enlace o una grabación en una semana, sin archivo, con su auditoría."""
-    await _exige_seccion_propia(session, persona_id, seccion_id)
+    await seccion_del_docente(session, persona_id, seccion_id)
     titulo = _limpiar_titulo(titulo)
     url = url.strip()
     if len(url) > _URL_MAX or not _URL.fullmatch(url):
