@@ -83,4 +83,6 @@ async def test_domingo_sin_clases_pero_con_secciones_y_calendario(
 
 async def test_el_estudiante_recibe_403_y_sin_token_401(cuentas: Any):
     assert (await _inicio(cuentas[0])).status_code == 403
-    assert (await _inicio(None)).status_code == 401
+    sin_token = await _inicio(None)
+    assert sin_token.status_code == 401
+    assert sin_token.json()["detail"] == "Inicia sesión para continuar."

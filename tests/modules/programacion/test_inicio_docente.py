@@ -48,6 +48,15 @@ async def test_secciones_del_docente_con_sus_bloques_y_aulas(
     ]
 
 
+async def test_persona_sin_secciones_en_el_periodo(sesion_demo: AsyncSession):
+    # El seed no tiene docentes libres en 2026B: Alejandra no dicta ninguna sección.
+    alejandra = (await personas_demo(sesion_demo))["estudiante"]
+    inicio = await inicio_docente(sesion_demo, alejandra.id)
+    assert inicio.periodo == "2026B"
+    assert (inicio.secciones, inicio.clases) == ([], [])
+    assert len(inicio.calendario) == 8
+
+
 async def test_calendario_del_periodo_con_su_estado(sesion_demo: AsyncSession):
     inicio = await inicio_docente(sesion_demo, (await _villanueva(sesion_demo)).id)
     estados = [e.estado for e in inicio.calendario]

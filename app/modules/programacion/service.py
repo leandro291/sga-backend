@@ -433,6 +433,7 @@ async def bloquear_secciones(session: AsyncSession, ids: list[int]) -> None:
 
 
 def estado_clase(inicio: time, fin: time, hora: time) -> EstadoClase:
+    """`terminada` si ya acabó; `ahora` si empezó y no acabó; si no, `pendiente`."""
     if fin <= hora:
         return "terminada"
     return "ahora" if inicio <= hora else "pendiente"
@@ -461,6 +462,7 @@ async def calendario_del_periodo(
     session: AsyncSession, periodo_id: int
 ) -> list[EventoDeCalendario]:
     """Los eventos del periodo por fecha de inicio, con su estado según `hoy()`."""
+    fecha = hoy()
     eventos = await session.scalars(
         select(EventoCalendario)
         .where(EventoCalendario.periodo_id == periodo_id)
@@ -472,9 +474,9 @@ async def calendario_del_periodo(
             inicio=e.inicio,
             fin=e.fin,
             estado="pasado"
-            if e.fin < hoy()
+            if e.fin < fecha
             else "en_curso"
-            if e.inicio <= hoy()
+            if e.inicio <= fecha
             else "proximo",
         )
         for e in eventos
