@@ -31,6 +31,7 @@ from app.modules.programacion.models import (
 )
 from app.modules.programacion.schemas import (
     Bloque,
+    BloqueDelDocente,
     ClaseDeHoy,
     ClaseProgramada,
     EstadoClase,
@@ -500,15 +501,27 @@ async def inicio_docente(session: AsyncSession, persona_id: int) -> InicioDocent
     aulas = await estructura_academica.nombres_de_aulas(
         session, [c.aula_id for c in horarios]
     )
-    dias: dict[tuple[int, str], set[int]] = {}
+    codigos = await planes_estudio.codigos_de_cursos(
+        session, [s.curso_id for s in dictadas]
+    )
+    bloques: dict[tuple[int, str], list[BloqueDelDocente]] = {}
     for c in horarios:
-        dias.setdefault((c.curso_id, c.seccion), set()).add(c.dia)
+        bloques.setdefault((c.curso_id, c.seccion), []).append(
+            BloqueDelDocente(
+                tipo=c.tipo,
+                dia=c.dia,
+                inicio=c.inicio,
+                fin=c.fin,
+                aula=aulas[c.aula_id],
+            )
+        )
     secciones = [
         SeccionDelDocente(
             id=s.id,
+            curso_codigo=codigos[s.curso_id],
             curso_nombre=cursos[s.curso_id],
             seccion=s.codigo,
-            dias=sorted(dias.get((s.curso_id, s.codigo), ())),
+            bloques=bloques.get((s.curso_id, s.codigo), []),
         )
         for s in dictadas
     ]

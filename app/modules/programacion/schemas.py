@@ -110,14 +110,21 @@ class ClaseDeHoy(BaseModel):
     estado: EstadoClase
 
 
+class BloqueDelDocente(Bloque):
+    """Un bloque de horario con su aula."""
+
+    aula: str
+
+
 class SeccionDelDocente(BaseModel):
-    """Una sección que dicta el docente; `dias` (1 = lunes) salen de sus horarios y los
-    de sus grupos."""
+    """Una sección que dicta el docente; `bloques` son los horarios de la sección y de
+    sus grupos, por día e inicio."""
 
     id: int
+    curso_codigo: str
     curso_nombre: str
     seccion: str
-    dias: list[int]
+    bloques: list[BloqueDelDocente]
 
 
 EstadoEvento = Literal["pasado", "en_curso", "proximo"]

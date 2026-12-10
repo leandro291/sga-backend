@@ -229,8 +229,9 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 1. `GET /api/v1/docente/inicio` (solo docente; ve solo sus secciones, las de `seccion.docente_id` = su persona) arma en
    una llamada la portada: `fecha` (`hoy()`), `hora` (de `ahora()`), el `periodo` en curso, sus `secciones`, sus `clases`
    de hoy y el `calendario`.
-2. `secciones`: las del docente en el periodo en curso, una por curso y sección (`id`, `curso_nombre`, `seccion`, `dias`),
-   por nombre de curso y código. `dias` (1 = lunes) salen de los horarios de la sección y de los de sus grupos.
+2. `secciones`: las del docente en el periodo en curso, una por curso y sección (`id`, `curso_codigo`, `curso_nombre`,
+   `seccion`, `bloques`), por nombre de curso y código. `bloques` son los horarios de la sección y de los de sus grupos,
+   por día (1 = lunes) e inicio, cada uno con `tipo` (T, P o L), `dia`, `inicio`, `fin` y `aula`.
 3. `clases`: los horarios de esas secciones y grupos con `dia = hoy().isoweekday()`, por hora de inicio, con la forma y el
    `estado` (`terminada`, `ahora`, `pendiente`) de las clases del estudiante: lo calcula el back con `ahora()`.
 4. `calendario`: todos los eventos del periodo, por fecha de inicio, con su `estado` según `hoy()`: `pasado` (`fin < hoy`),

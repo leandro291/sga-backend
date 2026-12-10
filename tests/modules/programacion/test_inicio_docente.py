@@ -15,14 +15,36 @@ async def _villanueva(session: AsyncSession) -> Persona:
     return (await personas_demo(session))["docente"]
 
 
-async def test_secciones_del_docente_con_los_dias_de_sus_grupos(
+async def test_secciones_del_docente_con_sus_bloques_y_aulas(
     sesion_demo: AsyncSession,
 ):
     inicio = await inicio_docente(sesion_demo, (await _villanueva(sesion_demo)).id)
-    assert [(s.curso_nombre, s.seccion, s.dias) for s in inicio.secciones] == [
-        ("Física II", "03S", [5]),
-        ("Sistemas Digitales", "01S", [2, 3]),
-        ("Sistemas Digitales", "02S", [4]),
+    por_seccion = {
+        (s.curso_codigo, s.curso_nombre, s.seccion): [
+            (
+                b.tipo,
+                b.dia,
+                b.inicio.isoformat("minutes"),
+                b.fin.isoformat("minutes"),
+                b.aula,
+            )
+            for b in s.bloques
+        ]
+        for s in inicio.secciones
+    }
+    assert list(por_seccion) == [
+        ("ISEE302", "Física II", "03S"),
+        ("ISEE504", "Sistemas Digitales", "01S"),
+        ("ISEE504", "Sistemas Digitales", "02S"),
+    ]
+    assert por_seccion[("ISEE504", "Sistemas Digitales", "02S")] == [
+        ("T", 4, "08:00", "09:40", "Aula 302"),
+        ("P", 4, "09:40", "13:00", "Aula 302"),
+    ]
+    # El laboratorio cuelga del grupo de la sección y aun así sale en sus bloques.
+    assert [b[:2] for b in por_seccion[("ISEE302", "Física II", "03S")]] == [
+        ("T", 5),
+        ("L", 5),
     ]
 
 

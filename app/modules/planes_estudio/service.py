@@ -69,3 +69,11 @@ async def cursos_del_plan(session: AsyncSession, plan_id: int) -> list[CursoDelP
         )
         for c in cursos
     ]
+
+
+async def codigos_de_cursos(session: AsyncSession, ids: list[int]) -> dict[int, str]:
+    """El código de cada curso por su `id`; `{}` sin ids."""
+    filas = await session.execute(
+        select(Curso.id, Curso.codigo).where(Curso.id.in_(ids))
+    )
+    return {i: codigo for i, codigo in filas}
