@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class MaterialSubido(BaseModel):
@@ -107,3 +107,32 @@ class MaterialDeSeccion(BaseModel):
     bytes: int | None
     publicado_en: datetime
     url: str
+
+
+class NuevoEnlace(BaseModel):
+    """Entrada de un enlace o una grabación; el título y la dirección los valida el
+    servicio, con los textos de la interfaz."""
+
+    tipo: Literal["enlace", "grabacion"]
+    semana: int = Field(ge=1, le=16)
+    titulo: str
+    url: str
+
+
+class EnlaceAgregado(BaseModel):
+    id: int
+    seccion_id: int
+    semana: int
+    tipo: Literal["enlace", "grabacion"]
+    titulo: str
+    url: str
+    publicado_en: datetime
+
+
+class TituloNuevo(BaseModel):
+    titulo: str
+
+
+class MaterialRenombrado(BaseModel):
+    id: int
+    titulo: str

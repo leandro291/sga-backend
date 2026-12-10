@@ -1,95 +1,22 @@
-from collections.abc import AsyncIterator
-from typing import IO, Any, NamedTuple
+from typing import Any
 
 import cloudinary.exceptions
-import cloudinary.uploader
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
-from app.core.config import settings
 from app.main import app
 from app.modules.auditoria.models import Auditoria
 from app.modules.identidad.models import Usuario
-from app.modules.identidad.service import enlazar_usuario
-from app.modules.programacion.models import Material, Seccion
-from app.seed.clerk import organizacion_raiz, personas_demo
+from app.modules.programacion.models import Material
 
 pytestmark = pytest.mark.anyio
 
 PDF = b"%PDF-1.7 material ficticio"
 ARCHIVO = {"tipo": "archivo", "semana": "3", "titulo": "Guía de la semana 3"}
 _SUBIDOS = Material.tipo.in_(("silabo", "archivo"))
-
-
-class CloudinaryFalso:
-    """Reemplaza `upload` y `destroy`: anota sus argumentos y no usa la red."""
-
-    RESULTADO = {
-        "asset_id": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
-        "resource_type": "raw",
-        "version": 1765000000,
-        "bytes": 1234,
-    }
-
-    def __init__(self) -> None:
-        self.subidas: list[dict[str, Any]] = []
-        self.borrados: list[tuple[str, dict[str, Any]]] = []
-        self.error: Exception | None = None
-
-    def upload(self, archivo: IO[bytes], **opciones: Any) -> dict[str, Any]:
-        if self.error:
-            raise self.error
-        self.subidas.append(opciones)
-        return {**self.RESULTADO, "public_id": opciones["public_id"]}
-
-    def destroy(self, public_id: str, **opciones: Any) -> dict[str, str]:
-        self.borrados.append((public_id, opciones))
-        return {"result": "ok"}
-
-
-@pytest.fixture
-def falso(monkeypatch: pytest.MonkeyPatch) -> CloudinaryFalso:
-    falso = CloudinaryFalso()
-    monkeypatch.setattr(settings, "cloudinary_cloud_name", "demo")
-    monkeypatch.setattr(settings, "cloudinary_api_key", "123")
-    monkeypatch.setattr(settings, "cloudinary_api_secret", "secreto")
-    monkeypatch.setattr(cloudinary.uploader, "upload", falso.upload)
-    monkeypatch.setattr(cloudinary.uploader, "destroy", falso.destroy)
-    return falso
-
-
-class Escena(NamedTuple):
-    suya: int
-    ajena: int
-    docente: dict[str, str]
-    estudiante: dict[str, str]
-
-
-@pytest.fixture
-async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
-    """Villanueva (docente) y Alejandra enlazados; una sección suya y una ajena."""
-    personas = await personas_demo(sesion_demo)
-    raiz = await organizacion_raiz(sesion_demo)
-    villanueva, alejandra = personas["docente"], personas["estudiante"]
-    await enlazar_usuario(sesion_demo, villanueva.id, "user_d", "docente", raiz)
-    await enlazar_usuario(sesion_demo, alejandra.id, "user_a", "estudiante", raiz)
-    await sesion_demo.execute(delete(Material).where(_SUBIDOS))
-    await sesion_demo.commit()
-    primera = select(func.min(Seccion.id))
-    suya = await sesion_demo.scalar(primera.where(Seccion.docente_id == villanueva.id))
-    ajena = await sesion_demo.scalar(primera.where(Seccion.docente_id != villanueva.id))
-    assert suya and ajena
-    yield Escena(
-        suya,
-        ajena,
-        {"sub": "user_d", "external_id": str(villanueva.id)},
-        {"sub": "user_a", "external_id": str(alejandra.id)},
-    )
-    await sesion_demo.execute(delete(Material).where(_SUBIDOS))
-    await sesion_demo.commit()
 
 
 async def _subir(
@@ -122,7 +49,7 @@ async def _filas(session: AsyncSession) -> int:
 
 
 async def test_subir_pdf_guarda_solo_metadatos(
-    sesion_demo: AsyncSession, escena: Escena, falso: CloudinaryFalso
+    sesion_demo: AsyncSession, escena: Any, falso: Any
 ):
     r = await _subir(escena.suya, escena.docente)
 
@@ -150,7 +77,7 @@ async def test_subir_pdf_guarda_solo_metadatos(
             ).where(Material.id == cuerpo["id"])
         )
     ).one()
-    resultado = CloudinaryFalso.RESULTADO
+    resultado = falso.RESULTADO
     assert tuple(fila) == (
         resultado["asset_id"],
         opciones["public_id"],
@@ -163,7 +90,7 @@ async def test_subir_pdf_guarda_solo_metadatos(
 
 
 async def test_subir_registra_auditoria(
-    sesion_demo: AsyncSession, escena: Escena, falso: CloudinaryFalso
+    sesion_demo: AsyncSession, escena: Any, falso: Any
 ):
     r = await _subir(escena.suya, escena.docente)
     auditoria = await sesion_demo.scalar(
@@ -183,16 +110,41 @@ async def test_subir_registra_auditoria(
     assert auditoria.cambios["titulo"] == {"antes": None, "despues": ARCHIVO["titulo"]}
 
 
-async def test_silabo_sin_semana_y_solo_uno(escena: Escena, falso: CloudinaryFalso):
-    silabo = {"tipo": "silabo"}
-    r = await _subir(escena.suya, escena.docente, silabo, "silabo.pdf")
+async def test_silabo_sin_semana(escena: Any, falso: Any):
+    r = await _subir(escena.suya, escena.docente, {"tipo": "silabo"}, "silabo.pdf")
     assert r.status_code == 201
     assert (r.json()["semana"], r.json()["titulo"]) == (None, "Sílabo")
 
-    r = await _subir(escena.suya, escena.docente, silabo, "silabo.pdf")
-    assert r.status_code == 409
-    assert r.json() == {"detail": "La sección ya tiene sílabo."}
-    assert len(falso.subidas) == 1
+
+async def test_segundo_silabo_reemplaza_al_anterior(
+    sesion_demo: AsyncSession, escena: Any, falso: Any
+):
+    silabo = {"tipo": "silabo"}
+    primero = await _subir(escena.suya, escena.docente, silabo, "silabo.pdf")
+    falso.RESULTADO = {**falso.RESULTADO, "asset_id": "b" * 32}
+    segundo = await _subir(escena.suya, escena.docente, silabo, "silabo.pdf")
+
+    assert (primero.status_code, segundo.status_code) == (201, 201)
+    assert segundo.json()["id"] == primero.json()["id"]  # misma fila
+    filas = (
+        await sesion_demo.execute(
+            select(Material.cloudinary_asset_id, Material.cloudinary_public_id).where(
+                Material.seccion_id == escena.suya, Material.tipo == "silabo"
+            )
+        )
+    ).all()
+    assert filas == [("b" * 32, falso.subidas[1]["public_id"])]
+    privado = {"resource_type": "raw", "type": "authenticated"}
+    assert falso.borrados == [(falso.subidas[0]["public_id"], privado)]
+    auditoria = await sesion_demo.scalar(
+        select(Auditoria).where(
+            Auditoria.tabla == "material",
+            Auditoria.registro_id == primero.json()["id"],
+            Auditoria.accion == "actualizar",
+        )
+    )
+    assert auditoria is not None
+    assert auditoria.cambios["cloudinary_asset_id"]["despues"] == "b" * 32
 
 
 NO_PERMITIDO = "Formato no permitido. Usa PDF, PPTX, DOCX, XLSX o ZIP."
@@ -208,8 +160,8 @@ NO_PERMITIDO = "Formato no permitido. Usa PDF, PPTX, DOCX, XLSX o ZIP."
     ],
 )
 async def test_archivo_invalido_responde_422_sin_subir(
-    escena: Escena,
-    falso: CloudinaryFalso,
+    escena: Any,
+    falso: Any,
     nombre: str,
     contenido: bytes,
     mensaje: str,
@@ -229,7 +181,7 @@ async def test_archivo_invalido_responde_422_sin_subir(
     ],
 )
 async def test_archivo_sin_titulo_o_semana_responde_422(
-    escena: Escena, falso: CloudinaryFalso, datos: dict[str, str], mensaje: str
+    escena: Any, falso: Any, datos: dict[str, str], mensaje: str
 ):
     r = await _subir(escena.suya, escena.docente, datos)
     assert r.status_code == 422
@@ -237,14 +189,12 @@ async def test_archivo_sin_titulo_o_semana_responde_422(
     assert falso.subidas == []
 
 
-async def test_sin_token_responde_401(escena: Escena):
+async def test_sin_token_responde_401(escena: Any):
     r = await _subir(escena.suya, None)
     assert r.status_code == 401
 
 
-async def test_estudiante_o_seccion_ajena_responde_403(
-    escena: Escena, falso: CloudinaryFalso
-):
+async def test_estudiante_o_seccion_ajena_responde_403(escena: Any, falso: Any):
     for r in (
         await _subir(escena.suya, escena.estudiante),
         await _subir(escena.ajena, escena.docente),
@@ -254,7 +204,7 @@ async def test_estudiante_o_seccion_ajena_responde_403(
 
 
 async def test_falla_cloudinary_responde_502_sin_fila(
-    sesion_demo: AsyncSession, escena: Escena, falso: CloudinaryFalso
+    sesion_demo: AsyncSession, escena: Any, falso: Any
 ):
     falso.error = cloudinary.exceptions.Error("sin conexión")
     r = await _subir(escena.suya, escena.docente)
@@ -264,7 +214,7 @@ async def test_falla_cloudinary_responde_502_sin_fila(
 
 
 async def test_falla_la_bd_tras_subir_borra_el_archivo(
-    sesion_demo: AsyncSession, escena: Escena, falso: CloudinaryFalso
+    sesion_demo: AsyncSession, escena: Any, falso: Any
 ):
     assert (await _subir(escena.suya, escena.docente)).status_code == 201
     # El falso repite el `asset_id`: el UNIQUE de la BD rechaza la segunda fila.
