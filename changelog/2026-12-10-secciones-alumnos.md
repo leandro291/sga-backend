@@ -25,6 +25,6 @@ Tarjeta 5.2 (RF-24 notas y promedio, RF-26 asistencia, RF-37 carga académica): 
 sus alumnos con notas, promedio, faltas y asistencia.
 
 ## Riesgo
-Sin migraciones ni dependencias. La 7.2 ya está en `develop` (PR #29) y la rama está rebasada sobre `origin/develop`. La 5.1
-(portada del docente, PR #28 abierto) tocará `programacion/service.py` y `secciones_del_docente`: quien entre segundo rebasa.
-La fórmula editable (lista 6) cambiará la nota de unidad con pesos desiguales.
+Sin migraciones ni dependencias. La 7.2 (PR #29) y la 5.1 (portada del docente, PR #28) ya están en `develop` y la rama
+las integra; las dos tarjetas comparten `secciones_del_docente`. La fórmula editable (lista 6) cambiará la nota de unidad
+con pesos desiguales.
