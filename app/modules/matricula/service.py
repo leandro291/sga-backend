@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import time
 from itertools import combinations
 from typing import cast
+from unicodedata import combining, normalize
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -713,3 +714,57 @@ async def horario_xlsx(session: AsyncSession, persona_id: int) -> tuple[bytes, s
         for b, c in clases
     ]
     return generar_xlsx("Horario", columnas, filas), f"Horario_{periodo.codigo}.xlsx"
+
+
+def _sin_tildes(texto: str) -> str:
+    return "".join(c for c in normalize("NFD", texto.casefold()) if not combining(c))
+
+
+async def alumnos_de_seccion(
+    session: AsyncSession, seccion_id: int
+) -> list[schemas.AlumnoMatriculado]:
+    """Los alumnos de la sección: solo con matrícula `completado` (un borrador reserva
+    cupo pero no cuenta), por apellidos y nombres, sin tomar en cuenta las tildes."""
+    filas = (
+        await session.execute(
+            select(
+                DetalleMatricula.id,
+                DetalleMatriculaGrupo.grupo_id,
+                Estudiante.codigo,
+                Estudiante.persona_id,
+            )
+            .join(Matricula, Matricula.id == DetalleMatricula.matricula_id)
+            .join(Estudiante, Estudiante.persona_id == Matricula.estudiante_id)
+            .outerjoin(
+                DetalleMatriculaGrupo,
+                DetalleMatriculaGrupo.detalle_id == DetalleMatricula.id,
+            )
+            .where(
+                DetalleMatricula.seccion_id == seccion_id,
+                Matricula.estado == "completado",
+            )
+        )
+    ).all()
+    nombres = await identidad.nombres_con_apellidos(session, [f[3] for f in filas])
+    alumnos = [
+        schemas.AlumnoMatriculado(
+            detalle_id=detalle_id,
+            grupo_id=grupo_id,
+            codigo=codigo,
+            nombre=nombres[persona_id],
+        )
+        for detalle_id, grupo_id, codigo, persona_id in filas
+    ]
+    return sorted(alumnos, key=lambda a: (_sin_tildes(a.nombre), a.codigo))
+
+
+async def contar_alumnos(session: AsyncSession, ids: list[int]) -> dict[int, int]:
+    """Cuántos alumnos (matrícula `completado`) tiene cada sección; 0 si ninguno."""
+    filas = await session.execute(
+        select(DetalleMatricula.seccion_id, func.count())
+        .join(Matricula, Matricula.id == DetalleMatricula.matricula_id)
+        .where(DetalleMatricula.seccion_id.in_(ids), Matricula.estado == "completado")
+        .group_by(DetalleMatricula.seccion_id)
+    )
+    cuentas = {seccion_id: n for seccion_id, n in filas}
+    return {i: cuentas.get(i, 0) for i in ids}
