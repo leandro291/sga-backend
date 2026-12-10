@@ -1,7 +1,7 @@
 # feat: Programación Horaria del estudiante (backend)
 
 - **Fecha:** 2026-12-09
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/27
 - **Spec:** 2026-12-09-programacion-horaria.md
 
 ## Qué cambió
