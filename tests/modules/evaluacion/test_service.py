@@ -9,6 +9,8 @@ from app.core.config import settings
 from app.modules.evaluacion.models import Evaluacion
 from app.modules.evaluacion.service import (
     _nota_de_unidad,
+    _parcial,
+    _promedio,
     alumnos_con_notas,
     selector_de_secciones,
 )
@@ -146,3 +148,11 @@ async def test_selector_sin_periodo_en_curso_es_vacio(
     monkeypatch.setattr(settings, "fecha_demo", date(2027, 1, 15))
     selector = await selector_de_secciones(sesion_demo, villanueva)
     assert (selector.periodo, selector.secciones) == (None, [])
+
+
+def test_promedio_y_parcial_redondean_la_mitad_hacia_arriba():
+    # Mitades con piso par: el redondeo bancario daría 10 y 10,2.
+    assert _promedio([Decimal(10), Decimal(11)]) == 11
+    assert _promedio([]) is None
+    assert _parcial([10] * 15 + [11] * 5) == 10.3
+    assert _parcial([]) is None

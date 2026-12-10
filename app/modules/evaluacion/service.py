@@ -179,6 +179,14 @@ def _promedio(unidades: list[Decimal]) -> int | None:
     )
 
 
+def _parcial(promedios: list[int]) -> float | None:
+    """Media de los promedios de quienes lo tienen, a 1 decimal, mitad hacia arriba."""
+    if not promedios:
+        return None
+    media = Decimal(sum(promedios)) / len(promedios)
+    return float(media.quantize(_DECIMA, ROUND_HALF_UP))
+
+
 async def alumnos_con_notas(
     session: AsyncSession, persona_id: int, seccion_id: int
 ) -> NotasDeSeccion:
@@ -244,10 +252,6 @@ async def alumnos_con_notas(
         )
     promedios = [a.promedio for a in resultado if a.promedio is not None]
     return NotasDeSeccion(
-        promedio_parcial=float(
-            (Decimal(sum(promedios)) / len(promedios)).quantize(_DECIMA, ROUND_HALF_UP)
-        )
-        if promedios
-        else None,
+        promedio_parcial=_parcial(promedios),
         alumnos=resultado,
     )
