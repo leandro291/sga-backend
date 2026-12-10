@@ -274,7 +274,7 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    sección, con los alumnos (matrículas `completado`) y los días de clase (1 = lunes; cuentan los horarios de la sección
    y los de sus grupos). Sin periodo en curso: `200` con `periodo: null` y `secciones: []`.
 2. `GET /api/v1/secciones/{seccion_id}/alumnos` entrega los alumnos de **una** sección suya (de cualquier periodo; si no
-   existe o es ajena, `403` sin decir cuál) por apellidos, con las notas de las 4 unidades, el promedio, las faltas, el %
+   existe o es ajena, `403` sin decir cuál; un id que no es entero entre 1 y 2^63 - 1, `422`) por apellidos, con las notas de las 4 unidades, el promedio, las faltas, el %
    de asistencia y el resumen de la sección. Es solo lectura: no se audita ni se crea ninguna tabla.
 3. **Alumno** = detalle de una matrícula `completado` de la sección; un borrador reserva cupo pero no cuenta (§7, matrícula).
 4. **Nota de unidad** = `Σ(peso·nota) / Σ(peso)` de sus evaluaciones, o `null` si falta alguna. Una unidad **vencida**

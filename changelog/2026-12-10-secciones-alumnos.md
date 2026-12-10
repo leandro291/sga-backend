@@ -9,13 +9,13 @@
   y días de clase. Sin periodo en curso, `200` con `periodo: null`.
 - `GET /api/v1/secciones/{seccion_id}/alumnos` (solo docente): alumnos de una sección suya con la nota de U1 a U4, el
   promedio (entero, mitad hacia arriba), las faltas y el % de asistencia sobre las sesiones programadas, más el resumen.
-  Sección ajena o inexistente, `403`; id no numérico, `422`. Solo lectura: sin tablas ni migraciones.
+  Sección ajena o inexistente, `403`; id no numérico o fuera de 1 a 2^63 - 1, `422` (antes un id mayor que int64 daba `500`). Solo lectura: sin tablas ni migraciones.
 - `app/api/docente.py` une la nota (`evaluacion`) y las faltas (`asistencia`) por `detalle_id`: los dos módulos están en la
   misma fila de capas y no se importan.
 - Servicios nuevos: `programacion` (`seccion_del_docente`, `dias_de_secciones`, `bloques_por_seccion`, `fechas_limite`),
   `matricula` (`alumnos_de_seccion`, `contar_alumnos`), `identidad` (`nombres_con_apellidos`), `evaluacion`
   (`selector_de_secciones`, `alumnos_con_notas`) y el módulo `asistencia` (`asistencia_de_seccion`).
-- Pruebas por servicio y por endpoint; fixtures `villanueva` y `secciones_2026b`. Documentos: `ARCHITECTURE.md` §1, §2, §3,
+- Pruebas por servicio y por endpoint (incluidas las mitades del redondeo del promedio y del parcial, y el orden sin tildes); fixtures `villanueva` y `secciones_2026b`. Documentos: `ARCHITECTURE.md` §1, §2, §3,
   §9 y §10, `SYSTEM-DESIGN.md` §7 y `CLAUDE.md`.
 
 ## Por qué
