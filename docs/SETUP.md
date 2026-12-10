@@ -186,6 +186,7 @@ responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 | `uv run alembic upgrade head` | aplica migraciones |
 | `uv run python -m app.seed` | **vacía** la BD de `DATABASE_URL` (ya migrada) y la llena con datos ficticios, en una transacción; los `id` salen iguales cada vez; imprime las filas por tabla |
 | `uv run python -m app.seed.clerk` | crea en Clerk (si faltan) las cuentas de Alejandra Quispe y del Dr. Villanueva y las enlaza (`usuario` y `usuario_rol`); se puede repetir sin duplicar; **hay que volver a correrlo después de cada `app.seed`** |
+| `uv run python -m app.seed.cloudinary` | sube un PDF ficticio como sílabo de las tres secciones del lienzo (las del Dr. Villanueva) con `public_id` fijo `material/silabo-<curso>-<sección>.pdf`; salta las que ya tienen sílabo, así que se puede repetir; usa Cloudinary de verdad (necesita las tres `CLOUDINARY_*`) y **hay que repetirlo tras cada `app.seed`** |
 | `docker compose exec db createdb -U sga sga_test` | crea la base de pruebas, una sola vez |
 | `uv run pytest` | pruebas sobre `sga_test` (la migra sola; no toca `sga`) |
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
