@@ -8,6 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.modules.constancias import service as constancias
 from app.modules.constancias.schemas import Verificacion
+from app.modules.evaluacion import service as evaluacion
+from app.modules.evaluacion.schemas import MaterialDocente
 from app.modules.identidad.schemas import Yo
 from app.modules.matricula import service as matricula
 from app.modules.matricula.exceptions import (
@@ -291,3 +293,19 @@ async def horario_excel(
         media_type=_XLSX,
         headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
     )
+
+
+@api_router.get(
+    "/docente/material",
+    response_model=MaterialDocente,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente."},
+    },
+)
+async def material_docente(
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> MaterialDocente:
+    """«Material de clase»: sus secciones del periodo en curso, con sílabo y semanas."""
+    return await evaluacion.material_del_docente(session, docente.persona_id)

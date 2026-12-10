@@ -25,11 +25,13 @@ from app.modules.programacion.models import (
     Material,
     Periodo,
     Seccion,
+    TemaSemana,
 )
 from app.modules.programacion.schemas import (
     Bloque,
     ClaseProgramada,
     GrupoOfertado,
+    MaterialDeSeccion,
     MaterialSubido,
     PeriodoEnCurso,
     PeriodoMatricula,
@@ -421,3 +423,59 @@ async def bloquear_secciones(session: AsyncSession, ids: list[int]) -> None:
         .order_by(Seccion.id)
         .with_for_update()
     )
+
+
+async def secciones_del_docente(
+    session: AsyncSession, persona_id: int, periodo_id: int
+) -> list[SeccionDictada]:
+    """Las secciones que dicta ese docente en el periodo, sin orden fijo."""
+    ids = await session.scalars(
+        select(Seccion.id).where(
+            Seccion.docente_id == persona_id, Seccion.periodo_id == periodo_id
+        )
+    )
+    return await secciones_por_id(session, list(ids))
+
+
+async def temas_de_secciones(
+    session: AsyncSession, ids: list[int]
+) -> dict[int, dict[int, str]]:
+    """El tema de cada semana de esas secciones: `{seccion_id: {semana: tema}}`."""
+    temas: dict[int, dict[int, str]] = {}
+    filas = await session.execute(
+        select(TemaSemana.seccion_id, TemaSemana.semana, TemaSemana.tema).where(
+            TemaSemana.seccion_id.in_(ids)
+        )
+    )
+    for seccion_id, semana, tema in filas:
+        temas.setdefault(seccion_id, {})[semana] = tema
+    return temas
+
+
+async def material_de_secciones(
+    session: AsyncSession, ids: list[int]
+) -> list[MaterialDeSeccion]:
+    """El material de esas secciones (sílabo incluido), por semana y fecha, con URL."""
+    materiales = await session.scalars(
+        select(Material)
+        .where(Material.seccion_id.in_(ids))
+        .order_by(Material.semana, Material.publicado_en, Material.id)
+    )
+    return [
+        MaterialDeSeccion.model_validate(
+            {
+                "id": m.id,
+                "seccion_id": m.seccion_id,
+                "semana": m.semana,
+                "tipo": m.tipo,
+                "titulo": m.titulo,
+                "formato": m.formato,
+                "bytes": m.bytes,
+                "publicado_en": m.publicado_en,
+                "url": m.url
+                if m.url is not None
+                else archivos.url_firmada(m.cloudinary_public_id or ""),
+            }
+        )
+        for m in materiales
+    ]

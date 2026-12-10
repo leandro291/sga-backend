@@ -92,3 +92,18 @@ class ClaseProgramada(BaseModel):
     inicio: time
     fin: time
     aula_id: int
+
+
+class MaterialDeSeccion(BaseModel):
+    """Un material de una sección; `semana` es `None` en el sílabo. `url` es la descarga
+    firmada en archivos y sílabo, y la propia en enlaces y grabaciones."""
+
+    id: int
+    seccion_id: int
+    semana: int | None
+    tipo: Literal["silabo", "archivo", "enlace", "grabacion"]
+    titulo: str
+    formato: str | None
+    bytes: int | None
+    publicado_en: datetime
+    url: str
