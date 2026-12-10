@@ -83,6 +83,16 @@ async def test_sin_periodo_en_curso_responde_404(
     )
 
 
+async def test_con_la_matricula_en_borrador_responde_404(
+    cuentas: Any, en_borrador: None
+):
+    r = await _excel(cuentas[0])  # periodo en curso, pero sin matrícula completada
+    assert (r.status_code, r.json()) == (
+        404,
+        {"detail": "No tienes clases en este periodo."},
+    )
+
+
 async def test_permisos(cuentas: Any):
     assert (await _excel(cuentas[1])).status_code == 403
     assert (await _excel(None)).status_code == 401
