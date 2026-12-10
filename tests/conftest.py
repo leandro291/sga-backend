@@ -183,3 +183,28 @@ def falso(monkeypatch: pytest.MonkeyPatch) -> CloudinaryFalso:
     monkeypatch.setattr(cloudinary.uploader, "upload", falso.upload)
     monkeypatch.setattr(cloudinary.uploader, "destroy", falso.destroy)
     return falso
+
+
+@pytest.fixture
+async def villanueva(sesion_demo: AsyncSession) -> int:
+    """El `persona_id` del Dr. Villanueva, el docente de demo."""
+    from app.seed.clerk import personas_demo
+
+    return (await personas_demo(sesion_demo))["docente"].id
+
+
+@pytest.fixture
+async def secciones_2026b(
+    sesion_demo: AsyncSession, villanueva: int
+) -> dict[tuple[str, str], int]:
+    """(curso, sección) → `id`, de las secciones 2026B de Villanueva."""
+    from app.modules.planes_estudio.models import Curso
+    from app.modules.programacion.models import Periodo, Seccion
+
+    filas = await sesion_demo.execute(
+        select(Curso.codigo, Seccion.codigo, Seccion.id)
+        .join(Seccion, Seccion.curso_id == Curso.id)
+        .join(Periodo, Periodo.id == Seccion.periodo_id)
+        .where(Periodo.codigo == "2026B", Seccion.docente_id == villanueva)
+    )
+    return {(curso, seccion): i for curso, seccion, i in filas}

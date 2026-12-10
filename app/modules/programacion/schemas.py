@@ -136,3 +136,16 @@ class TituloNuevo(BaseModel):
 class MaterialRenombrado(BaseModel):
     id: int
     titulo: str
+
+
+class SeccionPropia(SeccionDictada):
+    """Una sección del docente, con el periodo en que se dicta."""
+
+    periodo_id: int
+
+
+class BloquesDeSeccion(BaseModel):
+    """Cuántos horarios (bloques por semana) tiene una sección y cada grupo suyo."""
+
+    seccion: int
+    grupos: dict[int, int]
