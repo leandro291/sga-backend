@@ -1,7 +1,7 @@
 # feat: secciones y alumnos del docente (backend)
 
 - **Fecha:** 2026-12-10
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/30
 - **Spec:** 2026-12-10-secciones-alumnos-back.md
 
 ## Qué cambió
