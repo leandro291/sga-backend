@@ -92,3 +92,53 @@ class ClaseProgramada(BaseModel):
     inicio: time
     fin: time
     aula_id: int
+
+
+EstadoClase = Literal["terminada", "ahora", "pendiente"]
+
+
+class ClaseDeHoy(BaseModel):
+    """Una clase del día; `estado` lo calcula el back con la hora de `ahora()`."""
+
+    curso: str
+    tipo: Literal["T", "P", "L"]
+    inicio: time
+    fin: time
+    aula: str
+    seccion: str
+    grupo: str | None
+    estado: EstadoClase
+
+
+class SeccionDelDocente(BaseModel):
+    """Una sección que dicta el docente; `dias` (1 = lunes) salen de sus horarios y los
+    de sus grupos."""
+
+    id: int
+    curso_nombre: str
+    seccion: str
+    dias: list[int]
+
+
+EstadoEvento = Literal["pasado", "en_curso", "proximo"]
+
+
+class EventoDeCalendario(BaseModel):
+    """Un evento del calendario académico; `estado` sale de `hoy()`."""
+
+    nombre: str
+    inicio: date
+    fin: date
+    estado: EstadoEvento
+
+
+class InicioDocente(BaseModel):
+    """Lo que pinta la portada del docente. Sin periodo en curso, `periodo` es `null` y
+    las tres listas van vacías."""
+
+    fecha: date
+    hora: time
+    periodo: str | None
+    secciones: list[SeccionDelDocente]
+    clases: list[ClaseDeHoy]
+    calendario: list[EventoDeCalendario]

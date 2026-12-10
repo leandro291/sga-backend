@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from app.modules.programacion.schemas import Bloque
+from app.modules.programacion.schemas import Bloque, ClaseDeHoy
 
 Condicion = Literal["obligatorio", "electivo"]
 EstadoMatricula = Literal["borrador", "completado"]
@@ -96,22 +96,6 @@ class Borrador(BaseModel):
     """Las secciones elegidas con su grupo, todas: reemplazan a las guardadas."""
 
     secciones: list[Eleccion]
-
-
-EstadoClase = Literal["terminada", "ahora", "pendiente"]
-
-
-class ClaseDeHoy(BaseModel):
-    """Una clase del día; `estado` lo calcula el back con la hora de `ahora()`."""
-
-    curso: str
-    tipo: Literal["T", "P", "L"]
-    inicio: time
-    fin: time
-    aula: str
-    seccion: str
-    grupo: str | None
-    estado: EstadoClase
 
 
 class MatriculaActual(BaseModel):

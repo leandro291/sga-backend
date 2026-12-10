@@ -1,6 +1,7 @@
 import logging
 import os
 import secrets
+from datetime import time
 from typing import IO, Literal
 
 from cloudinary.exceptions import Error as ErrorDeCloudinary
@@ -11,7 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import archivos
 from app.core.fecha import ahora, hoy
 from app.modules.auditoria import service as auditoria
+from app.modules.estructura_academica import service as estructura_academica
 from app.modules.identidad import service as identidad
+from app.modules.planes_estudio import service as planes_estudio
 from app.modules.programacion.exceptions import (
     ArchivoInvalido,
     MaterialDuplicado,
@@ -28,12 +31,17 @@ from app.modules.programacion.models import (
 )
 from app.modules.programacion.schemas import (
     Bloque,
+    ClaseDeHoy,
     ClaseProgramada,
+    EstadoClase,
+    EventoDeCalendario,
     GrupoOfertado,
+    InicioDocente,
     MaterialSubido,
     PeriodoEnCurso,
     PeriodoMatricula,
     PeriodoProgramado,
+    SeccionDelDocente,
     SeccionDictada,
     SeccionOfertada,
 )
@@ -420,4 +428,109 @@ async def bloquear_secciones(session: AsyncSession, ids: list[int]) -> None:
         .where(Seccion.id.in_(ids))
         .order_by(Seccion.id)
         .with_for_update()
+    )
+
+
+def estado_clase(inicio: time, fin: time, hora: time) -> EstadoClase:
+    if fin <= hora:
+        return "terminada"
+    return "ahora" if inicio <= hora else "pendiente"
+
+
+async def secciones_del_docente(
+    session: AsyncSession, persona_id: int, periodo_id: int
+) -> list[SeccionDictada]:
+    """Las secciones que dicta ese docente en el periodo, sin orden fijo."""
+    ids = await session.scalars(
+        select(Seccion.id).where(
+            Seccion.docente_id == persona_id, Seccion.periodo_id == periodo_id
+        )
+    )
+    return await secciones_por_id(session, list(ids))
+
+
+async def grupos_de_secciones(session: AsyncSession, ids: list[int]) -> list[int]:
+    """Los `id` de los grupos de esas secciones."""
+    return list(
+        await session.scalars(select(Grupo.id).where(Grupo.seccion_id.in_(ids)))
+    )
+
+
+async def calendario_del_periodo(
+    session: AsyncSession, periodo_id: int
+) -> list[EventoDeCalendario]:
+    """Los eventos del periodo por fecha de inicio, con su estado según `hoy()`."""
+    eventos = await session.scalars(
+        select(EventoCalendario)
+        .where(EventoCalendario.periodo_id == periodo_id)
+        .order_by(EventoCalendario.inicio, EventoCalendario.id)
+    )
+    return [
+        EventoDeCalendario(
+            nombre=e.nombre,
+            inicio=e.inicio,
+            fin=e.fin,
+            estado="pasado"
+            if e.fin < hoy()
+            else "en_curso"
+            if e.inicio <= hoy()
+            else "proximo",
+        )
+        for e in eventos
+    ]
+
+
+async def inicio_docente(session: AsyncSession, persona_id: int) -> InicioDocente:
+    """La portada del docente: sus secciones del periodo en curso, sus clases de hoy y
+    el calendario. Solo lee: no escribe nada."""
+    fecha, hora = hoy(), ahora().time()
+    actual = await periodo_actual(session)
+    if actual is None:
+        return InicioDocente(
+            fecha=fecha, hora=hora, periodo=None, secciones=[], clases=[], calendario=[]
+        )
+    dictadas = await secciones_del_docente(session, persona_id, actual.id)
+    ids = [s.id for s in dictadas]
+    horarios = await clases_programadas(
+        session, ids, await grupos_de_secciones(session, ids)
+    )
+    cursos = await planes_estudio.nombres_de_cursos(
+        session, [c.curso_id for c in horarios] + [s.curso_id for s in dictadas]
+    )
+    aulas = await estructura_academica.nombres_de_aulas(
+        session, [c.aula_id for c in horarios]
+    )
+    dias: dict[tuple[int, str], set[int]] = {}
+    for c in horarios:
+        dias.setdefault((c.curso_id, c.seccion), set()).add(c.dia)
+    secciones = [
+        SeccionDelDocente(
+            id=s.id,
+            curso_nombre=cursos[s.curso_id],
+            seccion=s.codigo,
+            dias=sorted(dias.get((s.curso_id, s.codigo), ())),
+        )
+        for s in dictadas
+    ]
+    secciones.sort(key=lambda s: (s.curso_nombre, s.seccion))
+    return InicioDocente(
+        fecha=fecha,
+        hora=hora,
+        periodo=actual.codigo,
+        secciones=secciones,
+        clases=[
+            ClaseDeHoy(
+                curso=cursos[c.curso_id],
+                tipo=c.tipo,
+                inicio=c.inicio,
+                fin=c.fin,
+                aula=aulas[c.aula_id],
+                seccion=c.seccion,
+                grupo=c.grupo,
+                estado=estado_clase(c.inicio, c.fin, hora),
+            )
+            for c in horarios
+            if c.dia == fecha.isoweekday()
+        ],
+        calendario=await calendario_del_periodo(session, actual.id),
     )
