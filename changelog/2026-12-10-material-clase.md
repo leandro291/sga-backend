@@ -7,7 +7,9 @@
 ## Qué cambió
 - `GET /api/v1/docente/material` (solo docente): sus secciones del periodo en curso con sílabo, 4 unidades, 16 semanas
   (tema y material) y `semana_actual`. Sin periodo en curso, `200` con `periodo: null`.
-- `POST /api/v1/secciones/{id}/material/enlaces` (JSON): enlace o grabación de una semana, sin archivo.
+- `POST /api/v1/secciones/{id}/material/enlaces` (JSON): enlace o grabación de una semana, sin archivo. La dirección
+  de más de 2048 caracteres responde el mismo `422` «Escribe una dirección que empiece con https://» (el regex es
+  cuadrático; el largo se mide antes de correrlo).
 - `POST /api/v1/secciones/{id}/material` con sílabo: **reemplaza** al anterior (misma fila, auditoría `actualizar`) y
   borra su archivo de Cloudinary; ya no responde `409` «La sección ya tiene sílabo.» (cambia el contrato de la 0.13).
 - `PATCH /api/v1/material/{id}` (solo el título) y `DELETE /api/v1/material/{id}`; el sílabo no se renombra ni se quita

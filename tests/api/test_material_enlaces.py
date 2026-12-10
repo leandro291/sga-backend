@@ -1,3 +1,4 @@
+import time
 from typing import Any
 
 import pytest
@@ -96,6 +97,15 @@ async def test_enlace_invalido_responde_422(
     r = await _agregar(escena.suya, escena.docente, {**ENLACE, **cambio})
     assert r.status_code == 422
     assert r.json() == {"detail": mensaje}
+
+
+async def test_url_larguisima_responde_422_sin_correr_el_regex(escena: Any):
+    url = "https://" + "a." * 20_000 + "/x y"  # con el regex solo: ~15 s
+    t0 = time.perf_counter()
+    r = await _agregar(escena.suya, escena.docente, {**ENLACE, "url": url})
+    assert r.status_code == 422
+    assert r.json() == {"detail": "Escribe una dirección que empiece con https://"}
+    assert time.perf_counter() - t0 < 1
 
 
 async def test_titulo_repetido_en_la_semana_responde_409(escena: Any):

@@ -16,7 +16,6 @@ pytestmark = pytest.mark.anyio
 
 PDF = b"%PDF-1.7 material ficticio"
 ARCHIVO = {"tipo": "archivo", "semana": "3", "titulo": "Guía de la semana 3"}
-_SUBIDOS = Material.tipo.in_(("silabo", "archivo"))
 
 
 async def _subir(
@@ -44,7 +43,11 @@ async def _subir(
 
 
 async def _filas(session: AsyncSession) -> int:
-    contar = select(func.count()).select_from(Material).where(_SUBIDOS)
+    contar = (
+        select(func.count())
+        .select_from(Material)
+        .where(Material.cloudinary_public_id.is_not(None))
+    )
     return await session.scalar(contar) or 0
 
 

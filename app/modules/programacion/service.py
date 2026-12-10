@@ -70,6 +70,7 @@ _DUPLICADO: dict[TipoMaterial, tuple[str, str]] = {
     ),
 }
 _URL = re.compile(r"https?://[^\s/]+\.[^\s/]+(/\S*)?")  # la regla del lienzo
+_URL_MAX = 2048  # el regex es cuadrático: se mide el largo antes de correrlo
 _AUDITADOS = ("tipo", "semana", "titulo", "url", "cloudinary_asset_id", "bytes")
 
 
@@ -285,7 +286,7 @@ async def agregar_enlace(
     await _exige_seccion_propia(session, persona_id, seccion_id)
     titulo = _limpiar_titulo(titulo)
     url = url.strip()
-    if not _URL.fullmatch(url):
+    if len(url) > _URL_MAX or not _URL.fullmatch(url):
         raise ArchivoInvalido("Escribe una dirección que empiece con https://")
     mensaje = _DUPLICADO["archivo"][1]
     if await _titulo_repetido(session, seccion_id, semana, titulo):
@@ -352,7 +353,8 @@ async def renombrar_material(
 async def quitar_material(
     session: AsyncSession, *, persona_id: int, material_id: int
 ) -> None:
-    """Borra la fila (y su auditoría) y, si era un archivo, también el de Cloudinary.
+    """Borra la fila y deja su auditoría `eliminar`; si era un archivo, borra también el
+    de Cloudinary.
 
     La BD va primero: una fila sin archivo es peor que un archivo sin fila.
     """
