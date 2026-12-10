@@ -60,3 +60,47 @@ class MaterialDocente(BaseModel):
     semana_actual: int | None
     docente: str
     secciones: list[SeccionMaterial]
+
+
+class SeccionDocente(BaseModel):
+    """Una sección del selector; `dias` va de 1 (lunes) a 7."""
+
+    id: int
+    curso_codigo: str
+    curso_nombre: str
+    seccion: str
+    alumnos: int
+    dias: list[int]
+
+
+class SeccionesDocente(BaseModel):
+    """«Secciones y alumnos», el selector: las secciones del periodo en curso."""
+
+    periodo: PeriodoDocente | None
+    secciones: list[SeccionDocente]
+
+
+class UnidadNota(BaseModel):
+    """La nota de una unidad (0 a 20), o `None` si no hay."""
+
+    numero: int
+    nota: float | None
+
+
+class AlumnoConNotas(BaseModel):
+    """Un alumno con la nota de sus 4 unidades y su promedio; `detalle_id` y `grupo_id`
+    sirven para unirlo con su asistencia."""
+
+    detalle_id: int
+    grupo_id: int | None
+    codigo: str
+    nombre: str
+    unidades: list[UnidadNota]
+    promedio: int | None
+
+
+class NotasDeSeccion(BaseModel):
+    """Los alumnos de una sección con sus notas y la media de sus promedios."""
+
+    promedio_parcial: float | None
+    alumnos: list[AlumnoConNotas]
