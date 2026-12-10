@@ -126,5 +126,6 @@ async def test_estudiante_responde_403_y_sin_token_401(cuentas: Any, ruta: str):
     assert (await _get(None, ruta)).status_code == 401
 
 
-async def test_id_no_numerico_responde_422(cuentas: Any):
-    assert (await _get(cuentas[1], "/secciones/abc/alumnos")).status_code == 422
+@pytest.mark.parametrize("id_", ["abc", "0", "-1", str(2**63)])
+async def test_id_no_numerico_o_fuera_de_rango_responde_422(cuentas: Any, id_: str):
+    assert (await _get(cuentas[1], f"/secciones/{id_}/alumnos")).status_code == 422

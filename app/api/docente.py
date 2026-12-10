@@ -6,7 +6,7 @@ campos, sin reglas de negocio."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from pydantic import BaseModel
 
 from app.api.deps import SesionBD, prohibido, requiere_rol
@@ -63,10 +63,11 @@ async def secciones_docente(
     responses={
         401: {"description": "Inicia sesión para continuar."},
         403: {"description": "No es docente, o la sección no existe o no es suya."},
+        422: {"description": "El id no es un entero entre 1 y 2^63 - 1."},
     },
 )
 async def alumnos_de_seccion(
-    seccion_id: int,
+    seccion_id: Annotated[int, Path(ge=1, le=2**63 - 1)],
     session: SesionBD,
     docente: Annotated[Yo, Depends(requiere_rol("docente"))],
 ) -> AlumnosDeSeccion:
