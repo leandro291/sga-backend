@@ -36,6 +36,7 @@ from app.modules.programacion.exceptions import (
 )
 from app.modules.programacion.schemas import (
     EnlaceAgregado,
+    InicioDocente,
     MaterialRenombrado,
     MaterialSubido,
     NuevoEnlace,
@@ -299,6 +300,22 @@ async def horario_excel(
         media_type=_XLSX,
         headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
     )
+
+
+@api_router.get(
+    "/docente/inicio",
+    response_model=InicioDocente,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente."},
+    },
+)
+async def inicio_docente(
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> InicioDocente:
+    """La portada: sus secciones, sus clases de hoy y el calendario académico."""
+    return await programacion.inicio_docente(session, docente.persona_id)
 
 
 @api_router.get(
