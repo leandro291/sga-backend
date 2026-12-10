@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from app.core.excel import generar_xlsx
 from app.core.fecha import ahora, hoy
 from app.modules.auditoria import service as auditoria
 from app.modules.estructura_academica import service as estructura_academica
@@ -663,3 +664,52 @@ async def cursos_del_estudiante(
             )
         )
     return schemas.CursosEstudiante(periodos=periodos)
+
+
+_DIAS = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+_TIPOS = {"T": "Teoría", "P": "Práctica", "L": "Laboratorio"}
+
+
+async def horario_xlsx(session: AsyncSession, persona_id: int) -> tuple[bytes, str]:
+    """El Excel del horario del periodo en curso (una fila por clase, por día y hora) y
+    su nombre de archivo.
+
+    Lanza `SinMatriculaCompletada` si el periodo en curso no tiene matrícula completada
+    o no hay periodo en curso.
+    """
+    periodos = (await cursos_del_estudiante(session, persona_id)).periodos
+    periodo = next((p for p in periodos if p.estado == "en_curso"), None)
+    if periodo is None:
+        raise SinMatriculaCompletada
+    clases = sorted(
+        ((b, c) for c in periodo.cursos for b in c.horario),
+        key=lambda clase: (clase[0].dia, clase[0].inicio),
+    )
+    columnas = (
+        "Día",
+        "Inicio",
+        "Fin",
+        "Código",
+        "Curso",
+        "Sección",
+        "Grupo",
+        "Tipo",
+        "Aula",
+        "Docente",
+    )
+    filas = [
+        (
+            _DIAS[b.dia - 1],
+            f"{b.inicio:%H:%M}",
+            f"{b.fin:%H:%M}",
+            c.codigo,
+            c.nombre,
+            c.seccion,
+            b.grupo,
+            _TIPOS[b.tipo],
+            b.aula,
+            c.docente,
+        )
+        for b, c in clases
+    ]
+    return generar_xlsx("Horario", columnas, filas), f"Horario_{periodo.codigo}.xlsx"

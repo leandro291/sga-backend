@@ -237,6 +237,16 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    cada uno con su aula y, si es del grupo, su código.
 4. El desplegable de periodo solo filtra en el front.
 
+**Programación Horaria (RF-12, RF-13, RF-47)**
+1. La pantalla muestra solo el periodo en curso, sin selector: el horario sale de `GET /api/v1/estudiante/cursos`
+   (el periodo `en_curso`) y la fecha y hora para «Ahora» y «Terminada», de `GET /api/v1/estudiante/inicio`. Sin
+   periodo en curso o sin matrícula completada en él: «No tienes clases en este periodo.».
+2. `GET /api/v1/estudiante/horario/excel` (solo estudiante, sin parámetros) entrega `Horario_{periodo}.xlsx`: una hoja
+   «Horario» con una fila por clase, por día y hora, y las columnas Día, Inicio, Fin, Código, Curso, Sección, Grupo,
+   Tipo (Teoría, Práctica o Laboratorio), Aula y Docente. Sin matrícula completada en un periodo en curso, `404`
+   «No tienes clases en este periodo.».
+3. Imprimir (o guardar como PDF) es la impresión del navegador: no pasa por el backend.
+
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
    su matrícula `completado` de **cualquier periodo** (pasado, en curso o futuro). Periodo inexistente, sin matrícula o en
