@@ -1,7 +1,7 @@
 # feat: publicar unidad y cerrar acta (6.3, backend)
 
 - **Fecha:** 2026-12-11
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/35
 - **Spec:** 2026-12-11-publicar-notas.md
 
 ## Qué cambió
