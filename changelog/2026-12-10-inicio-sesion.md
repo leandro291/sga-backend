@@ -1,7 +1,7 @@
 # feat: inicio de sesión con Google o código y contraseña (backend)
 
 - **Fecha:** 2026-12-10
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/33
 - **Spec:** 2026-12-10-inicio-sesion.md
 
 ## Qué cambió
