@@ -1,13 +1,16 @@
 from collections.abc import AsyncIterator
 from datetime import date
+from types import SimpleNamespace
+from typing import Any, Self
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.db import engine, session_factory
 from app.core.fecha import hoy
-from app.seed import sembrar
+from app.seed import clerk, sembrar
 
 pytestmark = pytest.mark.anyio
 
@@ -248,11 +251,76 @@ async def test_los_datos_cumplen_las_reglas_y_el_lienzo(sesion: AsyncSession):
 async def test_seed_clerk_con_correos_iguales_no_toca_nada(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from app.core.config import settings
-    from app.seed import clerk
-
     monkeypatch.setattr(settings, "clerk_secret_key", "sk_test_falsa")
     monkeypatch.setattr(settings, "demo_correo_estudiante", "a@unac.edu.pe")
     monkeypatch.setattr(settings, "demo_correo_docente", "a@unac.edu.pe")
     with pytest.raises(SystemExit, match="distintos"):
         await clerk.main()
+
+
+class ClerkFalso:
+    """Sin red: guarda las cuentas creadas y anota cada llamada que escribe."""
+
+    def __init__(self) -> None:
+        self.users = self
+        self.cuentas: dict[str, SimpleNamespace] = {}
+        self.escrituras: list[tuple[str, str, str]] = []
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        pass
+
+    async def list_async(self, request: dict[str, list[str]]) -> list[SimpleNamespace]:
+        return [self.cuentas[i] for i in request["external_id"] if i in self.cuentas]
+
+    async def create_async(self, **datos: Any) -> SimpleNamespace:
+        correo = SimpleNamespace(email_address=datos["email_address"][0])
+        cuenta = SimpleNamespace(
+            id=f"user_{datos['external_id']}", email_addresses=[correo]
+        )
+        self.cuentas[datos["external_id"]] = cuenta
+        self.escrituras.append(("crear", datos["username"], datos["password"]))
+        return cuenta
+
+    async def update_async(self, **datos: Any) -> SimpleNamespace:
+        self.escrituras.append(("actualizar", datos["username"], datos["password"]))
+        return next(c for c in self.cuentas.values() if c.id == datos["user_id"])
+
+
+@pytest.fixture
+def clerk_falso(monkeypatch: pytest.MonkeyPatch) -> ClerkFalso:
+    falso = ClerkFalso()
+    monkeypatch.setattr(clerk, "Clerk", lambda **_: falso)
+    monkeypatch.setattr(settings, "clerk_secret_key", "sk_test_falsa")
+    monkeypatch.setattr(settings, "demo_correo_estudiante", "a@unac.edu.pe")
+    monkeypatch.setattr(settings, "demo_correo_docente", "d@unac.edu.pe")
+    monkeypatch.setattr(settings, "demo_password", "contraseña-de-prueba")
+    return falso
+
+
+async def test_seed_clerk_sin_contrasena_no_toca_nada(
+    monkeypatch: pytest.MonkeyPatch, clerk_falso: ClerkFalso
+):
+    monkeypatch.setattr(settings, "demo_password", None)
+    with pytest.raises(SystemExit, match="DEMO_PASSWORD"):
+        await clerk.main()
+    assert clerk_falso.escrituras == []
+
+
+async def test_seed_clerk_pone_codigo_y_contrasena_al_crear_y_al_actualizar(
+    sesion_demo: AsyncSession,
+    clerk_falso: ClerkFalso,
+    capsys: pytest.CaptureFixture[str],
+):
+    await clerk.main()
+    await clerk.main()
+
+    codigos = [ALEJANDRA, "100001"]
+    assert clerk_falso.escrituras == [
+        (accion, codigo, "contraseña-de-prueba")
+        for accion in ("crear", "actualizar")
+        for codigo in codigos
+    ]
+    assert "contraseña-de-prueba" not in capsys.readouterr().out
