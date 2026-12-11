@@ -183,7 +183,8 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 
 **Inicio de sesión (Clerk)**
 1. La persona existe en la BD (por el seed) y el backend crea su usuario en Clerk con su `external_id` (`app.seed.clerk`).
-2. Entra en el front con un código que le llega al correo, sin invitación, con los flujos de Clerk (incluida la recuperación de acceso, RF-01).
+2. Entra en el front, sin invitación, con Google o con su código (10 dígitos el estudiante, 6 el docente) y contraseña;
+   también con un código que le llega al correo. Son los flujos de Clerk (incluida la recuperación de acceso, RF-01).
 3. El front envía el token de sesión en `Authorization: Bearer`; el backend lo verifica (si falta `external_id`, `403`).
 4. Con `external_id` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
    si no, `403` (regla 9).

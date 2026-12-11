@@ -1,7 +1,8 @@
 """Cuentas de demo en Clerk: `uv run python -m app.seed.clerk`.
 
-Crea (si faltan) los usuarios de Clerk de Alejandra Quispe y del Dr. Villanueva y los
-enlaza con su persona. Se puede repetir: busca cada cuenta por `external_id`.
+Crea (si faltan) los usuarios de Clerk de Alejandra Quispe y del Dr. Villanueva, les
+pone su código como username y la contraseña de `DEMO_PASSWORD`, y los enlaza con su
+persona. Se puede repetir: busca cada cuenta por `external_id` y la actualiza.
 """
 
 import asyncio
@@ -20,6 +21,9 @@ from app.modules.matricula.models import Estudiante
 from app.seed import datos
 
 DOMINIO = "@unac.edu.pe"
+# Con su código (el username de Clerk) y la contraseña entra cada cuenta de demo.
+# El del docente solo vive en Clerk: la base no tiene esa columna.
+CODIGOS = {"estudiante": datos.ALEJANDRA, "docente": "100001"}
 
 
 async def personas_demo(session: AsyncSession) -> dict[str, Persona]:
@@ -69,6 +73,8 @@ async def main() -> None:
             )
     if correos["estudiante"] == correos["docente"]:
         raise SystemExit("Los dos DEMO_CORREO_* deben ser distintos: no se tocó nada.")
+    if not settings.demo_password:
+        raise SystemExit("Falta DEMO_PASSWORD en el .env: no se tocó nada.")
 
     try:
         async with (
@@ -83,12 +89,18 @@ async def main() -> None:
                 if isinstance(encontrados, UserCursorPage):
                     encontrados = encontrados.data
                 if encontrados:
-                    usuario, estado = encontrados[0], "ya existía"
+                    usuario = await clerk.users.update_async(
+                        user_id=encontrados[0].id,
+                        username=CODIGOS[rol],
+                        password=settings.demo_password,
+                    )
+                    estado = "ya existía"
                 else:
                     usuario = await clerk.users.create_async(
                         external_id=str(persona.id),
                         email_address=[correos[rol]],
-                        skip_password_requirement=True,
+                        username=CODIGOS[rol],
+                        password=settings.demo_password,
                     )
                     estado = "creada"
                 await identidad.enlazar_usuario(
