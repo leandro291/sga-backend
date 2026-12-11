@@ -1,7 +1,7 @@
 # feat: sílabo y material del estudiante (backend)
 
 - **Fecha:** 2026-12-10
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/31
 - **Spec:** 2026-12-10-material-estudiante.md
 
 ## Qué cambió
