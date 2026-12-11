@@ -1,12 +1,11 @@
-from collections.abc import AsyncIterator
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from openpyxl import load_workbook
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
@@ -24,42 +23,8 @@ ALVARADO = "2415210302"  # 12, 14, 13 y 15
 CASTILLO = "2315210411"  # 9, 10, 8 y sin U4
 BENDEZU = "2415210305"  # 16, 15, 17 y 18
 RANGO = "La nota debe ser de 0 a 20, con hasta 2 decimales."
-CERRADA = "Las notas de las unidades publicadas o vencidas no se pueden cambiar."
+CERRADA = "Solo se pueden cambiar las notas de la unidad vigente."
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-
-@pytest.fixture
-async def seccion(
-    sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
-) -> AsyncIterator[int]:
-    """El `id` de ISEE504 02S; al terminar, deja las notas de la U4 como en el seed."""
-    i = secciones_2026b["ISEE504", "02S"]
-    u4 = await sesion_demo.scalar(
-        select(Evaluacion.id).where(
-            Evaluacion.seccion_id == i, Evaluacion.codigo == "P1U4"
-        )
-    )
-    assert u4 is not None
-    originales = (
-        await sesion_demo.execute(
-            select(Calificacion.detalle_id, Calificacion.nota).where(
-                Calificacion.evaluacion_id == u4
-            )
-        )
-    ).all()
-    yield i
-    await sesion_demo.rollback()
-    await sesion_demo.execute(
-        delete(Calificacion).where(Calificacion.evaluacion_id == u4)
-    )
-    sesion_demo.add_all(
-        Calificacion(evaluacion_id=u4, detalle_id=d, nota=n) for d, n in originales
-    )
-    await sesion_demo.execute(
-        update(Evaluacion).where(Evaluacion.id == u4).values(publicada_en=None)
-    )
-    await sesion_demo.execute(delete(Auditoria).where(Auditoria.tabla == "seccion"))
-    await sesion_demo.commit()
 
 
 async def _pedir(
@@ -112,6 +77,13 @@ async def test_lee_las_notas_de_la_seccion(cuentas: Any, seccion: int):
         (4, False, False),
     ]
     assert c["unidades"][3]["limite"] == "2026-12-18"
+    assert [u["publicada_en"] is not None for u in c["unidades"]] == [
+        True,
+        True,
+        True,
+        False,
+    ]
+    assert c["acta_cerrada"] is False
     assert _alumno(c, ALVARADO)["notas"] == {
         "P1U1": 12,
         "P1U2": 14,
@@ -340,3 +312,45 @@ async def test_exporta_a_excel_con_las_columnas_y_notas_como_numeros(
     assert por_codigo[ALVARADO][2] == "Alvarado Ccori, Diego Armando"
     assert por_codigo[ALVARADO][3:] == (12, 14, 13, 14.5, 13)  # 13,375 → 13
     assert por_codigo[CASTILLO][6] is None
+
+
+async def test_solo_la_unidad_vigente_es_editable(
+    cuentas: Any,
+    seccion: int,
+    sesion_demo: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Con U1 a U3 sin publicar, la vigente es la primera que no venció (regla 11)."""
+    leida = (await _pedir(cuentas[1], seccion)).json()
+    limites = [date.fromisoformat(u["limite"]) for u in leida["unidades"]]
+    await sesion_demo.execute(
+        update(Evaluacion)
+        .where(Evaluacion.seccion_id == seccion)
+        .values(publicada_en=None)
+    )
+    await sesion_demo.commit()
+
+    def editables(cuerpo: dict[str, Any]) -> list[str]:
+        return [e["codigo"] for e in cuerpo["evaluaciones"] if e["editable"]]
+
+    for hoy, vigente in [
+        (limites[0] - timedelta(days=30), "P1U1"),
+        (limites[0], "P1U1"),  # el último día todavía se edita
+        (limites[0] + timedelta(days=1), "P1U2"),
+        (limites[1] + timedelta(days=1), "P1U3"),
+        (limites[2] + timedelta(days=1), "P1U4"),
+    ]:
+        monkeypatch.setattr(settings, "fecha_demo", hoy)
+        cuerpo = (await _pedir(cuentas[1], seccion)).json()
+        assert editables(cuerpo) == [vigente]
+        assert cuerpo["resumen"]["esperadas"] == len(cuerpo["alumnos"])
+
+    monkeypatch.setattr(settings, "fecha_demo", limites[0] - timedelta(days=30))
+    cuerpo = (await _pedir(cuentas[1], seccion)).json()
+    otra = _celda(cuerpo, ALVARADO, "P1U4", 10)
+    r = await _pedir(cuentas[1], seccion, [otra])
+    assert (r.status_code, r.json()) == (409, {"detail": CERRADA})
+    propia = _celda(cuerpo, ALVARADO, "P1U1", 17)
+    r = await _pedir(cuentas[1], seccion, [propia])
+    assert r.status_code == 200
+    assert _alumno(r.json(), ALVARADO)["notas"]["P1U1"] == 17

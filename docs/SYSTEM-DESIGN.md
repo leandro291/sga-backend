@@ -333,16 +333,17 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 
 **Registro de notas (RF-22, RF-47)**
 1. `GET /api/v1/secciones/{seccion_id}/notas` (solo docente, sección suya; si no existe o es ajena, `403`) devuelve las
-   evaluaciones de la fórmula con su peso y si son `editable`, el estado de las 4 unidades (fecha límite, `publicada`,
-   `vencida`), el resumen (alumnos, notas `registradas` y `esperadas` de las evaluaciones editables) y, por alumno, su nota
+   evaluaciones de la fórmula con su peso y si son `editable`, `acta_cerrada`, el estado de las 4 unidades (fecha límite,
+   `publicada`, `publicada_en`, `vencida`), el resumen (alumnos, notas `registradas` y `esperadas` de las evaluaciones editables) y, por alumno, su nota
    en cada evaluación (`null` = sin nota) y su `prom_final` (regla 10, el mismo cálculo de «Secciones y alumnos»).
 2. `PUT` en la misma ruta recibe solo las celdas cambiadas, `{"notas": [{"detalle_id", "codigo", "nota"}]}`; `nota` vacía
    (`null`) borra la nota, no la deja en 0. Devuelve lo mismo que el `GET`.
 3. **Valor:** de 0 a 20 con hasta 2 decimales; si no, `422` «La nota debe ser de 0 a 20, con hasta 2 decimales.». También
    `422` si la evaluación no está en la fórmula, el `detalle_id` no es de un alumno con matrícula `completado` de esa
    sección o una celda se repite.
-4. **Unidad cerrada** (la misma definición de la fórmula: vencida o con alguna evaluación publicada): editarla responde
-   `409`. Sin unidades abiertas nada es editable; tras el cierre del acta (regla 6) tampoco.
+4. **Solo la unidad vigente** (regla 11) es `editable`: la menor unidad con evaluaciones que no está cerrada (cerrada = vencida o
+   con alguna evaluación publicada, como en la fórmula). Editar otra responde `409` «Solo se pueden cambiar las notas de la unidad
+   vigente.». Sin unidades abiertas nada es editable; tras el cierre del acta (regla 6) tampoco.
 5. **Todo o nada:** una transacción que bloquea las filas `unidad` de la sección con `FOR UPDATE`. Con una celda inválida o
    cerrada no se guarda ninguna. Un guardado sin cambios reales no escribe ni audita.
 6. **Auditoría (RF-04):** una entrada `actualizar` en `seccion` por guardado, con las celdas cambiadas antes y después
@@ -350,6 +351,24 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 7. `GET /api/v1/secciones/{seccion_id}/notas/excel` (RF-47) entrega el `.xlsx` con `N.º`, `Código`, `Apellidos y nombres`,
    una columna por evaluación (`P1U4 (25 %)`) y `PROM FINAL`; las notas van como números. Nombre
    `Notas_{curso}_{sección}.xlsx`. El front no recalcula el promedio.
+
+**Publicar unidad y cierre del acta (RF-22, RF-23)**
+1. `POST /api/v1/secciones/{seccion_id}/unidades/{numero}/publicar` (solo docente, sección suya; `numero` de 1 a 4, si no `422`)
+   pone `publicada_en` en todas las evaluaciones de la unidad y devuelve el mismo cuerpo que `GET …/notas`. Sin cuerpo. No se
+   puede deshacer desde la app (despublicar y habilitar una unidad vencida son futuros).
+2. Solo se publica la **unidad vigente** (la menor unidad con evaluaciones que no está cerrada, regla 11) y solo si está
+   **completa**: todas sus evaluaciones con nota de todos los alumnos (matrícula `completado`). `409` con texto: «La unidad no
+   tiene evaluaciones.», «La unidad ya está publicada o venció.», «Solo se puede publicar la unidad vigente.», «La sección no
+   tiene alumnos.» o «Faltan notas por registrar: {evaluación} ({n} alumnos).».
+3. Una transacción que bloquea las filas `unidad` de la sección con `FOR UPDATE` (como el guardado de notas): una publicación y un
+   guardado no se cruzan. Deja una entrada `actualizar` en `seccion` con `cambios.publicacion = {antes: null, despues: {unidad,
+   evaluaciones}}`.
+4. Tras publicar, la unidad queda cerrada: no admite notas ni cambios de peso en la fórmula (`409`) y la fórmula sale `bloqueada`
+   si no queda ninguna unidad abierta. Lo que el alumno ve es de la 8.1.
+5. **Acta (regla 6):** existe si y solo si venció la fecha límite de la U4 de una sección con evaluaciones. Se crea con
+   `cerrada_en` = ese día a las 23:59 de Lima y `cerrada_por` nulo (cierre automático), más una entrada `crear` en `acta` con
+   `usuario_id` nulo. Sin planificador es **perezosa e idempotente**: la API la cierra al arrancar (todas las vencidas) y al leer o
+   escribir las notas de una sección. Con el acta cerrada, `acta_cerrada` es `true` y nada se edita ni se publica.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de

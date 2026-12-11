@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.modules.asistencia import service as asistencia
-from app.modules.evaluacion import formula, notas
+from app.modules.evaluacion import formula, notas, publicacion
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.schemas import SeccionesDocente, UnidadNota
 from app.modules.identidad.schemas import Yo
@@ -21,6 +21,7 @@ from app.modules.programacion.exceptions import SinPermiso
 router = APIRouter()
 
 SeccionId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+UnidadNumero = Annotated[int, Path(ge=1, le=4)]
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -241,3 +242,33 @@ async def notas_excel(
         media_type=_XLSX,
         headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
     )
+
+
+@router.post(
+    "/secciones/{seccion_id}/unidades/{numero}/publicar",
+    response_model=notas.RegistroDeNotas,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente, o la sección no existe o no es suya."},
+        409: {
+            "description": "No es la unidad vigente, ya está cerrada o faltan notas."
+        },
+        422: {"description": "El id o el número de unidad no valen."},
+    },
+)
+async def publicar_unidad(
+    seccion_id: SeccionId,
+    numero: UnidadNumero,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> notas.RegistroDeNotas:
+    """Publica la unidad vigente de una sección suya: sus notas pasan a verlas los
+    alumnos y la unidad se bloquea. No se puede deshacer desde la app."""
+    try:
+        return await publicacion.publicar_unidad(
+            session, docente.persona_id, seccion_id, numero
+        )
+    except SinPermiso as e:
+        raise prohibido() from e
+    except publicacion.NoSePuedePublicar as e:
+        raise HTTPException(409, str(e)) from e

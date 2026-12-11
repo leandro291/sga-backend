@@ -90,6 +90,15 @@ async def unidades_cerradas(
     return vencidas | {e.unidad_numero for e in evaluaciones if e.publicada_en}
 
 
+def unidad_vigente(evaluaciones: list[Evaluacion], cerradas: set[int]) -> int | None:
+    """La menor unidad con evaluaciones que no está cerrada (regla 11: una sola se edita
+    y se publica); `None` si no queda ninguna."""
+    return min(
+        (e.unidad_numero for e in evaluaciones if e.unidad_numero not in cerradas),
+        default=None,
+    )
+
+
 def _formula(evaluaciones: list[Evaluacion], cerradas: set[int]) -> Formula:
     """Sin evaluaciones (periodo futuro) o sin unidades abiertas, sale bloqueada."""
     bloqueada = not evaluaciones or cerradas >= {1, 2, 3, 4}

@@ -1,8 +1,8 @@
 """Las notas de una sección (RF-22 y RF-47): lo que el docente registra por evaluación y
-alumno, y su Excel. Solo se editan las unidades **abiertas** (ni vencidas ni con alguna
-evaluación publicada), la misma definición de «cerrada» de la fórmula."""
+alumno, y su Excel. Solo se edita la unidad **vigente** (regla 11): la menor que no está
+cerrada, es decir, ni vencida ni con alguna evaluación publicada."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, Field
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.excel import generar_xlsx
 from app.core.fecha import hoy
 from app.modules.auditoria import service as auditoria
-from app.modules.evaluacion import formula
+from app.modules.evaluacion import actas, formula
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.models import Calificacion, Unidad
 from app.modules.identidad import service as identidad
@@ -36,6 +36,7 @@ class UnidadDeNotas(BaseModel):
     numero: int
     limite: date | None
     publicada: bool
+    publicada_en: datetime | None
     vencida: bool
 
 
@@ -57,6 +58,8 @@ class ResumenDeNotas(BaseModel):
 
 class RegistroDeNotas(BaseModel):
     evaluaciones: list[EvaluacionDeNotas]
+    # Vencida la U4 (regla 6) nada se edita ni se publica.
+    acta_cerrada: bool
     unidades: list[UnidadDeNotas]
     resumen: ResumenDeNotas
     alumnos: list[AlumnoDeNotas]
@@ -86,10 +89,12 @@ async def registro_de_notas(
 ) -> RegistroDeNotas:
     """Las notas de una sección del docente. `SinPermiso` si no existe o es ajena."""
     seccion = await programacion.seccion_del_docente(session, persona_id, seccion_id)
+    await actas.cerrar_actas_vencidas(session, seccion_id)
     evaluaciones = await formula.evaluaciones_de(session, seccion_id)
     cerradas = await formula.unidades_cerradas(
         session, seccion.periodo_id, evaluaciones
     )
+    vigente = formula.unidad_vigente(evaluaciones, cerradas)
     limites = await programacion.fechas_limite(session, seccion.periodo_id)
     con_promedio = await evaluacion.alumnos_con_notas(session, persona_id, seccion_id)
     filas = await session.execute(
@@ -98,7 +103,18 @@ async def registro_de_notas(
         ).where(Calificacion.evaluacion_id.in_([e.id for e in evaluaciones]))
     )
     notas = {(detalle, i): nota for detalle, i, nota in filas}
-    editables = [e for e in evaluaciones if e.unidad_numero not in cerradas]
+    editables = [e for e in evaluaciones if e.unidad_numero == vigente]
+    publicadas = {
+        n: max(
+            (
+                e.publicada_en
+                for e in evaluaciones
+                if e.unidad_numero == n and e.publicada_en
+            ),
+            default=None,
+        )
+        for n in range(1, 5)
+    }
     alumnos = [
         AlumnoDeNotas(
             detalle_id=a.detalle_id,
@@ -113,13 +129,14 @@ async def registro_de_notas(
         for a in con_promedio.alumnos
     ]
     return RegistroDeNotas(
+        acta_cerrada=await actas.acta_cerrada(session, seccion_id),
         evaluaciones=[
             EvaluacionDeNotas(
                 codigo=e.codigo,
                 nombre=e.nombre,
                 unidad=e.unidad_numero,
                 peso=e.peso,
-                editable=e.unidad_numero not in cerradas,
+                editable=e.unidad_numero == vigente,
             )
             for e in evaluaciones
         ],
@@ -127,9 +144,8 @@ async def registro_de_notas(
             UnidadDeNotas(
                 numero=n,
                 limite=limites.get(n),
-                publicada=any(
-                    e.publicada_en for e in evaluaciones if e.unidad_numero == n
-                ),
+                publicada=bool(publicadas.get(n)),
+                publicada_en=publicadas.get(n),
                 vencida=n in limites and limites[n] < hoy(),
             )
             for n in range(1, 5)
@@ -200,10 +216,9 @@ async def guardar_notas(
     cerradas = await formula.unidades_cerradas(
         session, seccion.periodo_id, evaluaciones
     )
-    if any(por_codigo[c].unidad_numero in cerradas for _, c in celdas):
-        raise NotaBloqueada(
-            "Las notas de las unidades publicadas o vencidas no se pueden cambiar."
-        )
+    vigente = formula.unidad_vigente(evaluaciones, cerradas)
+    if any(por_codigo[c].unidad_numero != vigente for _, c in celdas):
+        raise NotaBloqueada("Solo se pueden cambiar las notas de la unidad vigente.")
 
     actuales = {
         (f.detalle_id, f.evaluacion_id): f
