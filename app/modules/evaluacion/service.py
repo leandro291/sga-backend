@@ -1,8 +1,9 @@
-"""Ensambla lo que ve el docente. Va aquí y no en `programacion`: esta no puede importar
-`evaluacion` (nombres de unidad) y `evaluacion` sí importa `programacion`,
-`planes_estudio` e `identidad`."""
+"""Ensambla el material (del docente y del estudiante) y lo que el docente ve de sus
+alumnos. Va aquí y no en `programacion`: esta no puede importar `evaluacion` (nombres
+de unidad) y `evaluacion` sí importa `programacion`, `matricula`, `planes_estudio` e
+`identidad`."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
@@ -13,11 +14,13 @@ from app.modules.evaluacion.models import Calificacion, Evaluacion, Unidad
 from app.modules.evaluacion.schemas import (
     AlumnoConNotas,
     MaterialDocente,
+    MaterialEstudiante,
     MaterialSemana,
     NotasDeSeccion,
     PeriodoDocente,
     SeccionDocente,
     SeccionesDocente,
+    SeccionEstudiante,
     SeccionMaterial,
     SemanaDocente,
     SilaboDocente,
@@ -28,6 +31,7 @@ from app.modules.identidad import service as identidad
 from app.modules.matricula import service as matricula
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.programacion import service as programacion
+from app.modules.programacion.schemas import SeccionDictada
 
 _CENTESIMAS = Decimal("0.01")
 _ENTERO = Decimal(1)
@@ -49,6 +53,56 @@ async def material_del_docente(
     secciones = await programacion.secciones_del_docente(
         session, persona_id, periodo.id
     )
+    return MaterialDocente(
+        periodo=PeriodoDocente(
+            codigo=periodo.codigo, inicio=periodo.inicio, fin=periodo.fin
+        ),
+        semana_actual=_semana_actual(periodo.inicio),
+        docente=docente,
+        secciones=await _secciones_con_material(session, periodo.inicio, secciones),
+    )
+
+
+async def material_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> MaterialEstudiante:
+    """Las secciones de su matrícula completada del periodo en curso, por código de
+    curso, cada una con su docente, sílabo y 16 semanas. Solo lee."""
+    actual = await programacion.periodo_actual(session)
+    if actual is None:
+        return MaterialEstudiante(periodo=None, semana_actual=None, secciones=[])
+    (periodo,) = await programacion.periodos_por_id(session, [actual.id])
+    secciones = await programacion.secciones_por_id(
+        session,
+        await matricula.secciones_matriculadas(session, persona_id, periodo.id),
+    )
+    docentes = await identidad.nombres_de_docentes(
+        session, [s.docente_id for s in secciones]
+    )
+    de_seccion = {s.id: docentes[s.docente_id] for s in secciones}
+    return MaterialEstudiante(
+        periodo=PeriodoDocente(
+            codigo=periodo.codigo, inicio=periodo.inicio, fin=periodo.fin
+        ),
+        semana_actual=_semana_actual(periodo.inicio),
+        secciones=[
+            SeccionEstudiante(docente=de_seccion[s.id], **s.model_dump())
+            for s in await _secciones_con_material(session, periodo.inicio, secciones)
+        ],
+    )
+
+
+def _semana_actual(inicio: date) -> int | None:
+    """La semana de clases de hoy (1 a 16), o `None` fuera de ellas."""
+    numero = (hoy() - inicio).days // 7 + 1
+    return numero if 1 <= numero <= 16 else None
+
+
+async def _secciones_con_material(
+    session: AsyncSession, inicio: date, secciones: list[SeccionDictada]
+) -> list[SeccionMaterial]:
+    """Esas secciones, por código de curso y de sección, con sílabo, las 16 semanas
+    contadas desde `inicio` y los nombres de las 4 unidades."""
     ids = [s.id for s in secciones]
     codigos = await planes_estudio.codigos_de_cursos(
         session, [s.curso_id for s in secciones]
@@ -67,10 +121,8 @@ async def material_del_docente(
     for seccion_id, numero, nombre in filas:
         unidades.setdefault(seccion_id, {})[numero] = nombre
 
-    semana_actual = (hoy() - periodo.inicio).days // 7 + 1
-
     def semana(s_id: int, numero: int) -> SemanaDocente:
-        desde = periodo.inicio + timedelta(weeks=numero - 1)
+        desde = inicio + timedelta(weeks=numero - 1)
         return SemanaDocente(
             numero=numero,
             desde=desde,
@@ -89,30 +141,23 @@ async def material_del_docente(
         )
         return SilaboDocente.model_validate(propio.model_dump()) if propio else None
 
-    return MaterialDocente(
-        periodo=PeriodoDocente(
-            codigo=periodo.codigo, inicio=periodo.inicio, fin=periodo.fin
-        ),
-        semana_actual=semana_actual if 1 <= semana_actual <= 16 else None,
-        docente=docente,
-        secciones=[
-            SeccionMaterial(
-                id=s.id,
-                curso_codigo=codigos[s.curso_id],
-                curso_nombre=nombres[s.curso_id],
-                seccion=s.codigo,
-                silabo=silabo(s.id),
-                unidades=[
-                    UnidadDocente(
-                        numero=n, nombre=unidades.get(s.id, {}).get(n, f"Unidad {n}")
-                    )
-                    for n in range(1, 5)
-                ],
-                semanas=[semana(s.id, n) for n in range(1, 17)],
-            )
-            for s in sorted(secciones, key=lambda s: (codigos[s.curso_id], s.codigo))
-        ],
-    )
+    return [
+        SeccionMaterial(
+            id=s.id,
+            curso_codigo=codigos[s.curso_id],
+            curso_nombre=nombres[s.curso_id],
+            seccion=s.codigo,
+            silabo=silabo(s.id),
+            unidades=[
+                UnidadDocente(
+                    numero=n, nombre=unidades.get(s.id, {}).get(n, f"Unidad {n}")
+                )
+                for n in range(1, 5)
+            ],
+            semanas=[semana(s.id, n) for n in range(1, 17)],
+        )
+        for s in sorted(secciones, key=lambda s: (codigos[s.curso_id], s.codigo))
+    ]
 
 
 async def selector_de_secciones(

@@ -756,6 +756,17 @@ async def alumnos_de_seccion(
     return sorted(alumnos, key=lambda a: (_sin_tildes(a.nombre), a.codigo))
 
 
+async def secciones_matriculadas(
+    session: AsyncSession, persona_id: int, periodo_id: int
+) -> list[int]:
+    """Los `id` de las secciones de su matrícula `completado` de ese periodo; vacío si
+    no la tiene (un borrador no cuenta)."""
+    matricula = await _matricula_de(session, persona_id, periodo_id)
+    if matricula is None or matricula.estado != "completado":
+        return []
+    return list(await _detalles(session, matricula))
+
+
 async def contar_alumnos(session: AsyncSession, ids: list[int]) -> dict[int, int]:
     """Cuántos alumnos (matrícula `completado`) tiene cada sección; 0 si ninguno."""
     filas = await session.execute(
