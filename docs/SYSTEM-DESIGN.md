@@ -331,6 +331,26 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 5. Cada guardado es una transacción (bloquea las filas `unidad` de la sección con `FOR UPDATE`) y deja una entrada de
    auditoría `actualizar` en `seccion`, con la fórmula antes y después (RF-04). Si algo falla, nada cambia.
 
+**Registro de notas (RF-22, RF-47)**
+1. `GET /api/v1/secciones/{seccion_id}/notas` (solo docente, sección suya; si no existe o es ajena, `403`) devuelve las
+   evaluaciones de la fórmula con su peso y si son `editable`, el estado de las 4 unidades (fecha límite, `publicada`,
+   `vencida`), el resumen (alumnos, notas `registradas` y `esperadas` de las evaluaciones editables) y, por alumno, su nota
+   en cada evaluación (`null` = sin nota) y su `prom_final` (regla 10, el mismo cálculo de «Secciones y alumnos»).
+2. `PUT` en la misma ruta recibe solo las celdas cambiadas, `{"notas": [{"detalle_id", "codigo", "nota"}]}`; `nota` vacía
+   (`null`) borra la nota, no la deja en 0. Devuelve lo mismo que el `GET`.
+3. **Valor:** de 0 a 20 con hasta 2 decimales; si no, `422` «La nota debe ser de 0 a 20, con hasta 2 decimales.». También
+   `422` si la evaluación no está en la fórmula, el `detalle_id` no es de un alumno con matrícula `completado` de esa
+   sección o una celda se repite.
+4. **Unidad cerrada** (la misma definición de la fórmula: vencida o con alguna evaluación publicada): editarla responde
+   `409`. Sin unidades abiertas nada es editable; tras el cierre del acta (regla 6) tampoco.
+5. **Todo o nada:** una transacción que bloquea las filas `unidad` de la sección con `FOR UPDATE`. Con una celda inválida o
+   cerrada no se guarda ninguna. Un guardado sin cambios reales no escribe ni audita.
+6. **Auditoría (RF-04):** una entrada `actualizar` en `seccion` por guardado, con las celdas cambiadas antes y después
+   (`{detalle_id, codigo, nota}`, la nota como texto).
+7. `GET /api/v1/secciones/{seccion_id}/notas/excel` (RF-47) entrega el `.xlsx` con `N.º`, `Código`, `Apellidos y nombres`,
+   una columna por evaluación (`P1U4 (25 %)`) y `PROM FINAL`; las notas van como números. Nombre
+   `Notas_{curso}_{sección}.xlsx`. El front no recalcula el promedio.
+
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
    su matrícula `completado` de **cualquier periodo** (pasado, en curso o futuro). Periodo inexistente, sin matrícula o en
