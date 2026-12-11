@@ -279,9 +279,18 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    material: primero la fila (auditoría `eliminar`) y después, si era un archivo, el de Cloudinary.
 5. Las consultas viven en `programacion` (`secciones_del_docente`, `temas_de_secciones`, `material_de_secciones`);
    `evaluacion.service.material_del_docente` lo ensambla porque necesita los nombres de unidad y `programacion` no puede
-   importar `evaluacion`. La vista del estudiante (4.3) reutilizará las funciones de `programacion`.
+   importar `evaluacion`.
 6. `uv run python -m app.seed.cloudinary` sube un PDF ficticio como sílabo de las tres secciones del lienzo (las del
    Dr. Villanueva) y salta las que ya lo tienen; hay que repetirlo tras cada `app.seed`.
+
+**Sílabo y material del estudiante (RF-37, RF-38, RF-02)**
+1. `GET /api/v1/estudiante/material` (solo estudiante, sin parámetros: el alumno sale del token) entrega las secciones de
+   su matrícula `completado` del periodo en curso, por código de curso, cada una con su docente («Dr. Jorge Villanueva») y
+   lo mismo que ve el docente: sílabo (o `null`), 4 unidades y 16 semanas con tema y material. Solo lectura.
+2. Sin periodo en curso: `200` con `periodo: null` y `secciones: []`. Con periodo pero sin matrícula completada en él
+   (un borrador no cuenta): `periodo` con datos y `secciones: []`.
+3. `evaluacion.service.material_del_estudiante` lo ensambla con las secciones que le da
+   `matricula.service.secciones_matriculadas`. Las URL de archivos y sílabo van firmadas y no vencen.
 
 **Secciones y alumnos del docente (RF-24, RF-26, RF-37)**
 1. `GET /api/v1/docente/secciones` (solo docente) lista sus secciones del periodo en curso, por código de curso y de

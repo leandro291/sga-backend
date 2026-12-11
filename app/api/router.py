@@ -10,7 +10,7 @@ from app.api.docente import router as router_docente
 from app.modules.constancias import service as constancias
 from app.modules.constancias.schemas import Verificacion
 from app.modules.evaluacion import service as evaluacion
-from app.modules.evaluacion.schemas import MaterialDocente
+from app.modules.evaluacion.schemas import MaterialDocente, MaterialEstudiante
 from app.modules.identidad.schemas import Yo
 from app.modules.matricula import service as matricula
 from app.modules.matricula.exceptions import (
@@ -270,6 +270,19 @@ async def cursos_estudiante(
 ) -> CursosEstudiante:
     """«Mis Cursos»: los cursos del periodo actual y de los pasados."""
     return await matricula.cursos_del_estudiante(session, estudiante.persona_id)
+
+
+@api_router.get(
+    "/estudiante/material",
+    response_model=MaterialEstudiante,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def material_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> MaterialEstudiante:
+    """«Sílabo y material»: los cursos que lleva en el periodo en curso."""
+    return await evaluacion.material_del_estudiante(session, estudiante.persona_id)
 
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

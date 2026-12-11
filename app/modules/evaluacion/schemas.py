@@ -62,6 +62,20 @@ class MaterialDocente(BaseModel):
     secciones: list[SeccionMaterial]
 
 
+class SeccionEstudiante(SeccionMaterial):
+    """Una sección matriculada: cada curso tiene su docente."""
+
+    docente: str
+
+
+class MaterialEstudiante(BaseModel):
+    """«Sílabo y material»: las secciones del estudiante en el periodo en curso."""
+
+    periodo: PeriodoDocente | None
+    semana_actual: int | None
+    secciones: list[SeccionEstudiante]
+
+
 class SeccionDocente(BaseModel):
     """Una sección del selector; `dias` va de 1 (lunes) a 7."""
 
