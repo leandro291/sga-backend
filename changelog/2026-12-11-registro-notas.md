@@ -1,7 +1,7 @@
 # feat: registro de notas del docente (backend)
 
 - **Fecha:** 2026-12-11
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/34
 - **Spec:** 2026-12-11-registro-notas.md
 
 ## Qué cambió
