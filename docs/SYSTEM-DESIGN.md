@@ -137,10 +137,11 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
    vale si existe su fila en la tabla `estudiante` o `docente`; si no, `403`. A futuro la regla puede levantarse (p. ej.,
    un egresado que enseña): `estudiante` y `docente` ya son subtipos en tablas separadas, así que bastaría quitar la
    regla y su prueba.
-10. Las notas van de **0 a 20** y la aprobatoria es **11**. El promedio final es un **entero con redondeo
-    «mitad hacia arriba»: 10,5 sube a 11**. Se calcula igual aunque falte una unidad: la que quedó en blanco (no
-    publicada al vencer su plazo) **cuenta como 0**. Ej.: U1 14, U2 12, U3 15, U4 en blanco → (14+12+15+0)/4 = 10,25
-    → 10, desaprobado. El acta se cierra igual al vencer la U4.
+10. Las notas van de **0 a 20** y la aprobatoria es **11**. El promedio final es **ponderado con los pesos de la
+    fórmula**, `Σ(peso·nota) / Σ(peso)` de las evaluaciones, y **entero con redondeo «mitad hacia arriba»: 10,5 sube a
+    11**. Se calcula igual aunque falte una unidad: la que quedó en blanco (no publicada al vencer su plazo) **cuenta
+    como 0**, con su peso. Ej. con 4 × 25 %: U1 14, U2 12, U3 15, U4 en blanco → (14+12+15+0)/4 = 10,25 → 10,
+    desaprobado. Con 15/35/15/35 % y notas 14, 8, 14, 14 → 11,9 → 12. El acta se cierra igual al vencer la U4.
 11. La **unidad vigente** es la que corresponde a las semanas en curso (U1: 1–4, U2: 5–8, U3: 9–12, U4: 13–16) y el
     docente solo edita esa. La **fecha límite** de cada unidad es el último día de sus semanas (U1 al terminar la
     semana 4, U2 la 8, U3 la 12, U4 la 16, que en el lienzo es el 18 de dic), así que siempre hay una sola unidad
@@ -294,16 +295,31 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 4. **Nota de unidad** = `Σ(peso·nota) / Σ(peso)` de sus evaluaciones, o `null` si falta alguna. Una unidad **vencida**
    (`fin_unidad` anterior a hoy) con alguna evaluación sin publicar queda en blanco y **cuenta 0** (reglas 10 y 11); la
    unidad vigente muestra y cuenta su nota aunque no esté publicada, porque es el registro del docente.
-5. **Promedio** = media de las unidades que cuentan (las vencidas, con su 0, y las que ya tienen nota), entero con la mitad
-   hacia arriba; `null` si ninguna cuenta. `promedio_parcial` del resumen es la media de los promedios de la sección, con
+5. **Promedio** = `Σ(peso·nota) / Σ(peso)` de las evaluaciones de las unidades que cuentan (las vencidas y las que ya
+   tienen nota; una vencida en blanco aporta 0 con su peso), sin redondeos intermedios y entero con la mitad hacia arriba
+   (regla 10); `null` si ninguna cuenta. `promedio_parcial` del resumen es la media de los promedios de la sección, con
    un decimal.
 6. **Faltas** = marcas `F`; `J` no cuenta y `T` no es falta. **Asistencia %** = `100 − faltas / programadas`, entero con la
    mitad hacia arriba; las programadas de un alumno son 16 × (bloques de su sección + bloques de su grupo), no solo las
    dictadas (regla 8). Del resumen, «clases registradas» son los `(horario, semana)` con al menos una marca y las
    programadas suman 16 × los bloques de la sección y de todos sus grupos.
 7. La nota la calcula `evaluacion` y las faltas `asistencia`; no se importan entre sí, así que el router
-   (`app/api/docente.py`) las une por `detalle_id`. Cuando llegue la fórmula editable (lista 6), la nota de unidad con
-   pesos desiguales dejará de coincidir con la media de 4 unidades de la regla 10.
+   (`app/api/docente.py`) las une por `detalle_id`.
+
+**Fórmula de calificación (RF-21)**
+1. `GET /api/v1/secciones/{seccion_id}/formula` (solo docente, sección suya; si no existe o es ajena, `403`) devuelve las
+   evaluaciones con su peso, unidad y si están bloqueadas, y las `disponibles` para agregar.
+2. El catálogo es fijo: P1U1 a P1U4 (obligatorias, una por unidad), EP (U2), y EF, IF «Investigación formativa» y RS
+   «Responsabilidad social» (U4). El docente no crea evaluaciones, no las cambia de unidad ni renombra unidades.
+3. `PUT` en la misma ruta recibe la lista completa `{"evaluaciones": [{"codigo": "P1U4", "peso": 15}, …]}`; nombre y
+   unidad los pone el backend. `422` si los pesos no suman 100, alguno sale de 1 a 100, hay un código desconocido o
+   repetido o falta una obligatoria.
+4. **Bloqueo por unidad:** una unidad está cerrada si venció su fecha límite (regla 11) o tiene alguna evaluación
+   publicada. En ella no se cambian pesos ni se agrega o quita (`409`). Tampoco se quita una evaluación que ya tiene
+   notas (`409`). Sin unidades abiertas, o en una sección sin evaluaciones (periodo futuro), toda la fórmula sale
+   `bloqueada`.
+5. Cada guardado es una transacción (bloquea las filas `unidad` de la sección con `FOR UPDATE`) y deja una entrada de
+   auditoría `actualizar` en `seccion`, con la fórmula antes y después (RF-04). Si algo falla, nada cambia.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
