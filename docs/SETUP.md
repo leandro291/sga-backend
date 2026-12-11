@@ -148,6 +148,7 @@ CLERK_JWT_KEY=
 CLERK_AUTHORIZED_PARTIES=http://localhost:5173
 DEMO_CORREO_ESTUDIANTE=
 DEMO_CORREO_DOCENTE=
+DEMO_PASSWORD=
 VERIFICAR_URL_BASE=http://localhost:5173/verificar
 # Cloudinary: Console › Settings › API Keys
 CLOUDINARY_CLOUD_NAME=
@@ -163,7 +164,8 @@ o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo c
 
 **Clerk**: `verify_token_async` con `jwt_key` (la PEM de `CLERK_JWT_KEY`, verifica sin red) y `authorized_parties`
 (`CLERK_AUTHORIZED_PARTIES`, separados por comas). El claim `external_id` del token identifica a la persona en
-nuestra BD; si falta, `403`. `CLERK_SECRET_KEY` solo la usa el comando de las cuentas de demo; nunca va en git.
+nuestra BD; si falta, `403`. `CLERK_SECRET_KEY` y `DEMO_PASSWORD` (la contraseña de las dos cuentas de demo) solo las
+usa el comando de las cuentas de demo; nunca van en git.
 Todas son opcionales: la app y pytest arrancan sin ellas (sin `CLERK_JWT_KEY`, una petición con token responde `500`).
 Toda línea del `.env` debe ser un campo de `Settings`: una variable desconocida impide arrancar. Detalle en
 [ARCHITECTURE.md](ARCHITECTURE.md) §6.
@@ -185,7 +187,7 @@ responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 | `uv run fastapi dev` | API con recarga en http://localhost:8000 (docs en `/docs`) |
 | `uv run alembic upgrade head` | aplica migraciones |
 | `uv run python -m app.seed` | **vacía** la BD de `DATABASE_URL` (ya migrada) y la llena con datos ficticios, en una transacción; los `id` salen iguales cada vez; imprime las filas por tabla |
-| `uv run python -m app.seed.clerk` | crea en Clerk (si faltan) las cuentas de Alejandra Quispe y del Dr. Villanueva y las enlaza (`usuario` y `usuario_rol`); se puede repetir sin duplicar; **hay que volver a correrlo después de cada `app.seed`** |
+| `uv run python -m app.seed.clerk` | crea en Clerk (si faltan) las cuentas de Alejandra Quispe y del Dr. Villanueva, les pone su código y su contraseña, y las enlaza (`usuario` y `usuario_rol`); se puede repetir sin duplicar (las que ya existen se actualizan); **hay que volver a correrlo después de cada `app.seed`** |
 | `uv run python -m app.seed.cloudinary` | sube un PDF ficticio como sílabo de las tres secciones del lienzo (las del Dr. Villanueva) con `public_id` fijo `material/silabo-<curso>-<sección>.pdf`; salta las que ya tienen sílabo, así que se puede repetir; usa Cloudinary de verdad (necesita las tres `CLOUDINARY_*`) y **hay que repetirlo tras cada `app.seed`** |
 | `docker compose exec db createdb -U sga sga_test` | crea la base de pruebas, una sola vez |
 | `uv run pytest` | pruebas sobre `sga_test` (la migra sola; no toca `sga`) |
@@ -196,21 +198,34 @@ responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 
 **Clerk: pasos manuales (una vez).** En el Dashboard de la instancia de desarrollo `app_3N9VmMDn1ZDtAEE2jGBCGAOCDaB`:
 
-1. **User & authentication → Access mode**: **Invite-only** (`restricted`).
-2. **User & authentication**: activar «Sign-in with email» con «Email verification code» (las cuentas de demo no
-   tienen contraseña).
-3. **Sessions → Customize session token**: `{"external_id": "{{user.external_id}}"}` y guardar.
-4. **Settings**: comprobar que **Test mode** está activo (en desarrollo viene activo).
-5. **API keys**: en el `.env` (nunca en git), la Secret key va a `CLERK_SECRET_KEY` y «Show JWT public key → PEM Public
+1. **User & authentication → Access mode**: **Invite-only** (`restricted`). Sin esto, cualquiera con Google puede
+   crearse una cuenta (la API le respondería `403`).
+2. **User & authentication → Username**: activar el username y «Sign-in with username», dejarlo **opcional** (obligatorio
+   le pediría uno a las cuentas al entrar) y, en sus ajustes, permitir usernames **solo numéricos** (el username es el
+   código: 10 dígitos el estudiante, 6 el docente).
+3. **User & authentication → Password**: comprobar que está activa.
+4. **SSO connections → Google**: «Enable for sign-up and sign-in» activo y «Use custom credentials» apagado (en
+   desarrollo Clerk presta sus credenciales; producción pide propias). Google solo deja entrar a cuentas que ya
+   existen: Clerk lo vincula a la del mismo correo verificado.
+5. **User & authentication → Email**: «Sign-in with email» con «Email verification code» sigue activo.
+6. **Sessions → Customize session token**: `{"external_id": "{{user.external_id}}"}` y guardar.
+7. **Settings**: comprobar que **Test mode** está activo (en desarrollo viene activo).
+8. **API keys**: en el `.env` (nunca en git), la Secret key va a `CLERK_SECRET_KEY` y «Show JWT public key → PEM Public
    Key» va a `CLERK_JWT_KEY`, en una sola línea. `CLERK_AUTHORIZED_PARTIES` queda en `http://localhost:5173`.
-6. En el `.env`, `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (deben terminar en `@unac.edu.pe` y ser distintos:
+9. En el `.env`, `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (deben terminar en `@unac.edu.pe` y ser distintos:
    Clerk exige un correo por cuenta). Con un buzón propio, dos alias (`nombre+estudiante@unac.edu.pe`,
    `nombre+docente@unac.edu.pe`); sin buzón, direcciones `+clerk_test` (`demo+clerk_test@unac.edu.pe`), que en Test
-   mode no reciben correo y entran con el código `424242`. Luego, `uv run python -m app.seed.clerk`.
+   mode no reciben correo y su código de verificación es `424242`. Para entrar con Google, el correo de la cuenta debe
+   ser el de esa cuenta de Google.
+10. En el `.env`, `DEMO_PASSWORD`: 15 caracteres o más y que no sea una contraseña filtrada (Clerk la rechaza). Luego,
+    `uv run python -m app.seed.clerk`.
 
-El comando se detiene sin tocar nada si falta `CLERK_SECRET_KEY` o un correo, o si un correo no es `@unac.edu.pe`. Por
-cada cuenta imprime la persona, el correo, el `clerk_user_id` y si la creó o ya existía. Si Clerk la rechaza (p. ej.,
-el correo ya es de otra cuenta), muestra el error y termina con código 1.
+Cada cuenta entra con Google o con su código y la contraseña: la alumna con `2415210318`, el docente con `100001`.
+
+El comando se detiene sin tocar nada si falta `CLERK_SECRET_KEY`, un correo o `DEMO_PASSWORD`, o si un correo no es
+`@unac.edu.pe`. Por cada cuenta imprime la persona, el correo, el `clerk_user_id` y si la creó o ya existía; la
+contraseña no se imprime. Si Clerk la rechaza (p. ej., el correo ya es de otra cuenta), muestra el error y termina con
+código 1.
 
 ## 8. Pruebas
 

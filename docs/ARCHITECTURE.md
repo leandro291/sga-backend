@@ -137,8 +137,13 @@ El backend solo verifica el token; no emite tokens ni guarda contraseñas.
   y sus roles válidos; el front solo los usa para ocultar menús.
 - Modo **Invite-only** (`restricted`): nadie se registra solo. Sin webhooks ni correo de invitación: la persona
   existe primero en nuestra BD y `uv run python -m app.seed.clerk` crea su usuario en Clerk (con `external_id`, el
-  correo verificado y sin contraseña) y su `usuario` y `usuario_rol` (con la organización raíz). Entra con un
-  código que le llega al correo. Una invitación de Clerk no admite `external_id`.
+  correo verificado, su código como username y la contraseña de `DEMO_PASSWORD`) y su `usuario` y `usuario_rol` (con
+  la organización raíz). Si la cuenta ya existe, le actualiza username y contraseña sin cerrar sus sesiones. Una
+  invitación de Clerk no admite `external_id`.
+- Se entra con **Google**, o con **código y contraseña**; el código enviado al correo sigue funcionando. Google solo
+  deja entrar a cuentas que ya existen (Clerk lo vincula a la del mismo correo verificado). El código del estudiante es
+  `estudiante.codigo` (10 dígitos); el del docente (6 dígitos, desde `100001`) vive solo en Clerk, sin columna en la
+  base. La API no distingue cómo entró: identifica a la persona por `external_id`. La contraseña la guarda Clerk.
 - Solo los dos usuarios de demostración (Alejandra Quispe y el Dr. Villanueva) tienen cuenta; el resto del seed son
   personas sin cuenta. Sus correos van en `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (solo en el `.env`): por
   ejemplo, alias de un buzón propio (`nombre+estudiante@unac.edu.pe`, `nombre+docente@unac.edu.pe`) o, sin buzón,
@@ -207,7 +212,7 @@ material y miran su sección); si no existe o es ajena, `403` sin decir cuál. E
 `POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio`, `GET /api/v1/docente/inicio`, `GET /api/v1/estudiante/cursos`, `GET /api/v1/estudiante/material`, `GET /api/v1/estudiante/horario/excel` y `GET /api/v1/matricula/{periodo}/constancia`), `app/api/docente.py` (`GET /api/v1/docente/secciones` y `GET /api/v1/secciones/{seccion_id}/alumnos`, solo docente; una sección ajena o inexistente da `403` y un id fuera de 1 a 2^63 - 1, `422`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente`,
-`verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
+`demo_password`, `verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`), `app/core/excel.py` (`generar_xlsx`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
 `relationship()`), más `estructura_academica/service.py` (`nombre_sede`, `nombres_de_aulas`); `planes_estudio/service.py` (`cursos_del_plan`, `nombre_plan`, `nombres_de_cursos`, `codigos_de_cursos`); `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`, `nombres_de_docentes`, `nombres_con_apellidos`, `usuario_id_de`) y `schemas.py`
