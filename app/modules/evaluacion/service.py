@@ -215,13 +215,14 @@ def _nota_de_unidad(
     return (suma / pesos).quantize(_CENTESIMAS, ROUND_HALF_UP)
 
 
-def _promedio(unidades: list[Decimal]) -> int | None:
-    """Media de las unidades que cuentan, entera, mitad hacia arriba (regla 10)."""
-    if not unidades:
+def _promedio(evaluaciones: list[tuple[int, Decimal]]) -> int | None:
+    """`Σ(peso·nota) / Σ(peso)` de las evaluaciones (peso, nota) de las unidades que
+    cuentan, entero, mitad hacia arriba (regla 10)."""
+    if not evaluaciones:
         return None
-    return int(
-        (sum(unidades, Decimal(0)) / len(unidades)).quantize(_ENTERO, ROUND_HALF_UP)
-    )
+    pesos = sum(peso for peso, _ in evaluaciones)
+    suma = sum((peso * nota for peso, nota in evaluaciones), Decimal(0))
+    return int((suma / pesos).quantize(_ENTERO, ROUND_HALF_UP))
 
 
 def _parcial(promedios: list[int]) -> float | None:
@@ -276,11 +277,12 @@ async def alumnos_con_notas(
             n: _nota_de_unidad(evaluaciones.get(n, []), propias, vencida=vencida[n])
             for n in range(1, 5)
         }
-        # Cuenta la nota que hay; la unidad vencida sin nota cuenta 0.
+        # Cuentan las unidades con nota y las vencidas; en blanco, todo vale 0.
         cuentan = [
-            nota if nota is not None else Decimal(0)
+            (peso, Decimal(0) if nota is None else propias[i])
             for n, nota in por_unidad.items()
             if nota is not None or vencida[n]
+            for i, peso, _ in evaluaciones.get(n, [])
         ]
         resultado.append(
             AlumnoConNotas(
