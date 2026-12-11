@@ -80,6 +80,40 @@ async def test_unidad_vencida_sin_publicar_queda_en_blanco_y_cuenta_cero(
     assert alejandra.promedio == 8  # (13 + 0 + 12) / 3 = 8,33
 
 
+async def test_promedio_pondera_con_los_pesos_de_la_formula(
+    sesion_demo: AsyncSession,
+    villanueva: int,
+    secciones_2026b: dict[tuple[str, str], int],
+):
+    seccion = secciones_2026b["ISEE504", "02S"]
+    pesos = update(Evaluacion).where(Evaluacion.seccion_id == seccion)
+    await sesion_demo.execute(
+        pesos.where(Evaluacion.unidad_numero.in_((1, 3))).values(peso=15)
+    )
+    await sesion_demo.execute(
+        pesos.where(Evaluacion.unidad_numero.in_((2, 4))).values(peso=35)
+    )
+    try:
+        notas = await alumnos_con_notas(sesion_demo, villanueva, seccion)
+        # La U2 sin publicar queda en blanco: aporta 0 con su 35 %.
+        await sesion_demo.execute(
+            pesos.where(Evaluacion.unidad_numero == 2).values(publicada_en=None)
+        )
+        en_blanco = await alumnos_con_notas(sesion_demo, villanueva, seccion)
+    finally:
+        await sesion_demo.rollback()
+    # (15·13 + 35·8 + 15·12) / 65 = 10,08; la media simple daría 11.
+    assert next(a for a in notas.alumnos if a.codigo == ALEJANDRA).promedio == 10
+    # (15·13 + 35·0 + 15·12) / 65 = 5,77; la media simple daría 8.
+    assert next(a for a in en_blanco.alumnos if a.codigo == ALEJANDRA).promedio == 6
+
+
+def test_promedio_pondera_sin_redondeos_intermedios():
+    # (15·14 + 35·8 + 15·14 + 35·14) / 100 = 11,9; la media simple daría 12,5.
+    notas = [(15, 14), (35, 8), (15, 14), (35, 14)]
+    assert _promedio([(p, Decimal(n)) for p, n in notas]) == 12
+
+
 async def test_seccion_sin_alumnos_responde_vacio(
     sesion_demo: AsyncSession,
     villanueva: int,
@@ -152,7 +186,7 @@ async def test_selector_sin_periodo_en_curso_es_vacio(
 
 def test_promedio_y_parcial_redondean_la_mitad_hacia_arriba():
     # Mitades con piso par: el redondeo bancario daría 10 y 10,2.
-    assert _promedio([Decimal(10), Decimal(11)]) == 11
+    assert _promedio([(25, Decimal(10)), (25, Decimal(11))]) == 11
     assert _promedio([]) is None
     assert _parcial([10] * 15 + [11] * 5) == 10.3
     assert _parcial([]) is None
