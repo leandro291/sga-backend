@@ -149,6 +149,24 @@ async def test_sesiones_de_la_seccion_con_su_estado(
     }
 
 
+@pytest.mark.usefixtures("asistencia_intacta")
+async def test_bordes_exactos_del_fin_y_del_inicio_de_una_clase(
+    cuentas: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    seccion: int,
+    bloques: dict[str, int],
+):
+    """A las 9:40 en punto termina la teoría y empieza la práctica."""
+    monkeypatch.setattr(sesiones, "ahora", lambda: AHORA.replace(hour=9, minute=40))
+    lista = (await _pedir(cuentas[1], f"{seccion}/sesiones")).json()["sesiones"]
+    estados = {(s["semana"], s["tipo"]): (s["estado"], s["ahora"]) for s in lista}
+    assert estados[14, "T"] == ("registrada", False)
+    assert estados[14, "P"] == ("pendiente", True)
+    ruta = f"{seccion}/sesiones/{bloques['P']}/14"
+    marcas = _marcas((await _pedir(cuentas[1], ruta)).json())
+    assert (await _pedir(cuentas[1], ruta, marcas)).status_code == 200
+
+
 async def test_sesiones_solo_para_el_docente_de_la_seccion(
     cuentas: Any, sesion_demo: AsyncSession, seccion: int
 ):
@@ -242,6 +260,8 @@ async def test_sesion_de_laboratorio_trae_solo_a_los_alumnos_del_grupo(
         await sesion_demo.commit()
     assert len(sesion_t["alumnos"]) == 14
     assert len(sesion_l["alumnos"]) == 13
+    # Su marca sigue en la BD, pero ya no cuenta: no es de la sesión.
+    assert (sesion_t["marcados"], sesion_l["marcados"]) == (14, 13)
     assert sacado not in {a["detalle_id"] for a in sesion_l["alumnos"]}
     assert (sesion_l["tipo"], sesion_l["grupo"]) == ("L", "90G")
 
