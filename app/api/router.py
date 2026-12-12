@@ -10,12 +10,13 @@ from app.api.docente import router as router_docente
 from app.modules.constancias import service as constancias
 from app.modules.constancias.exceptions import SinReconocimiento
 from app.modules.constancias.schemas import Verificacion
-from app.modules.evaluacion import merito
+from app.modules.evaluacion import avance, merito
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.schemas import (
     MaterialDocente,
     MaterialEstudiante,
     OrdenDeMerito,
+    PlanAcademico,
 )
 from app.modules.identidad.schemas import Yo
 from app.modules.matricula import service as matricula
@@ -289,6 +290,19 @@ async def merito_estudiante(
 ) -> OrdenDeMerito:
     """«Orden de Mérito»: su puesto y promedio ponderado por periodo, y el acumulado."""
     return await merito.orden_de_merito(session, estudiante.persona_id)
+
+
+@api_router.get(
+    "/estudiante/plan-academico",
+    response_model=PlanAcademico,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def plan_academico_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> PlanAcademico:
+    """«Plan Académico»: su plan ciclo por ciclo con el estado de cada curso."""
+    return await avance.plan_academico(session, estudiante.persona_id)
 
 
 _SIN_RECONOCIMIENTO = "No figuras entre los tres primeros puestos de ese periodo."

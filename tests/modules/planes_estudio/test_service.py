@@ -1,13 +1,16 @@
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.matricula.models import Estudiante
-from app.modules.planes_estudio.models import Prerrequisito
+from app.modules.planes_estudio.models import PlanEstudios, Prerrequisito
 from app.modules.planes_estudio.service import (
     creditos_de_cursos,
     cursos_del_plan,
+    equivalencias_de,
     nombre_plan,
     nombres_de_cursos,
+    planes_de_la_carrera,
 )
 from app.seed.clerk import personas_demo
 
@@ -70,3 +73,35 @@ async def test_creditos_de_cursos(sesion_demo: AsyncSession):
         isee504.id: isee504.creditos
     }
     assert await creditos_de_cursos(sesion_demo, []) == {}
+
+
+async def test_planes_de_la_carrera_marca_el_propio(sesion_demo: AsyncSession):
+    planes = await planes_de_la_carrera(
+        sesion_demo, await _plan_de_alejandra(sesion_demo)
+    )
+    assert [(p.nombre[-4:], p.cursos, p.propio) for p in planes] == [
+        ("2019", 66, False),
+        ("2023", 66, True),
+        ("2026", 64, False),
+    ]
+
+
+async def test_equivalencias_del_plan_2023_y_plan_sin_ellas(sesion_demo: AsyncSession):
+    plan = await _plan_de_alejandra(sesion_demo)
+    filas = {e.curso_id: e for e in await equivalencias_de(sesion_demo, plan)}
+    cursos = {c.codigo: c.id for c in await cursos_del_plan(sesion_demo, plan)}
+    assert len(filas) == 65
+    assert cursos["ISEG206"] not in filas  # el seed no le da equivalente
+    for codigo in ("ISEE404", "ISEE504"):
+        e = filas[cursos[codigo]]
+        assert (e.codigo, e.tipo, e.plan) == (
+            "EL-301",
+            "contenido",
+            "Plan de estudios 2026",
+        )
+    plan_2026 = (await planes_de_la_carrera(sesion_demo, plan))[-1]
+    assert plan_2026.nombre == "Plan de estudios 2026"
+    ultimo = await sesion_demo.scalar(
+        select(PlanEstudios.id).where(PlanEstudios.nombre == plan_2026.nombre)
+    )
+    assert ultimo and await equivalencias_de(sesion_demo, ultimo) == []

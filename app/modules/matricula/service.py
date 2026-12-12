@@ -65,6 +65,22 @@ async def codigo_de(session: AsyncSession, persona_id: int) -> str:
     ).scalar_one()
 
 
+async def ficha_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> schemas.FichaEstudiante:
+    """Su código, su plan, su periodo de ingreso (`2024B`) y su sede."""
+    estudiante = await session.get_one(Estudiante, persona_id)
+    (ingreso,) = await programacion.periodos_por_id(
+        session, [estudiante.periodo_ingreso_id]
+    )
+    return schemas.FichaEstudiante(
+        codigo=estudiante.codigo,
+        plan_id=estudiante.plan_id,
+        ingreso=ingreso.codigo,
+        sede=await estructura_academica.nombre_sede(session, estudiante.sede_id),
+    )
+
+
 async def estudiante_de(session: AsyncSession, matricula_id: int) -> int | None:
     """El `persona_id` del estudiante de la matrícula, o `None` si no existe."""
     matricula = await session.get(Matricula, matricula_id)
@@ -770,10 +786,18 @@ async def secciones_matriculadas(
 ) -> list[int]:
     """Los `id` de las secciones de su matrícula `completado` de ese periodo; vacío si
     no la tiene (un borrador no cuenta)."""
+    return list(await detalles_matriculados(session, persona_id, periodo_id))
+
+
+async def detalles_matriculados(
+    session: AsyncSession, persona_id: int, periodo_id: int
+) -> dict[int, tuple[int, int | None]]:
+    """Sección → (detalle, grupo elegido) de su matrícula `completado` de ese periodo;
+    `{}` si no la tiene (un borrador no cuenta)."""
     matricula = await _matricula_de(session, persona_id, periodo_id)
     if matricula is None or matricula.estado != "completado":
-        return []
-    return list(await _detalles(session, matricula))
+        return {}
+    return await _detalles(session, matricula)
 
 
 async def periodos_del_estudiante(

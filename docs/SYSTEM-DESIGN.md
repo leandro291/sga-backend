@@ -402,6 +402,31 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    (`None` si el periodo no está publicado o el alumno no tiene matrícula completada ni notas en él). Solo lee: sin commit ni
    auditoría.
 
+**Plan académico (RF-28, RF-29)**
+1. `GET /api/v1/estudiante/plan-academico` (solo estudiante) devuelve `PlanAcademico {estudiante, plan, planes, resumen, ciclos,
+   cursos, equivalencias}` del plan del alumno. Todo se calcula al pedirlo: solo lee, sin `commit`, sin auditoría y sin crear
+   actas (el acta se deriva del calendario, no se llama `cerrar_actas_vencidas`). Lo arma `evaluacion/avance.py`.
+2. `estudiante {codigo, ingreso: "2024B", sede, ciclo_actual}` (`ciclo_actual` = ciclo de su matrícula `completado` en el periodo
+   en curso, o `null`); `plan {nombre, resolucion, vigente_desde, estado}`; `planes[] {…, cursos, propio}` lista los planes de su
+   carrera (solo su existencia: los cursos son los del plan del alumno).
+3. **Estado de cada curso** (`cursos[]`, por ciclo y código): **aprobado** = nota final ≥ 11 (`NOTA_APROBATORIA`, regla 10) en una
+   matrícula `completado` de un periodo **publicado** (venció la fecha límite de la U4, regla 11; una unidad vencida sin publicar
+   cuenta 0); trae `nota` y `periodo`. **Cursando** = matrícula `completado` de un periodo ya empezado y no publicado; trae
+   `periodo`. **Habilitado** = ni aprobado ni cursando y con todos sus prerrequisitos aprobados (uno cursando no habilita; los
+   correquisitos se envían pero no bloquean). **Pendiente** = el resto. Una nota sin publicar nunca cuenta como aprobada; un
+   curso desaprobado cuenta como no cursado (no hay estado «Desaprobado»); un borrador o un periodo futuro no cuentan.
+   «Habilitado» no promete matrícula: esta exige además ciclo, oferta, cupo y deuda. Su «aprobado» (matrícula completada de otro
+   periodo) no cambia.
+4. `resumen {cursos_total, cursos_aprobados, creditos_total, creditos_aprobados, creditos_electivos_requeridos,
+   creditos_electivos_aprobados, promedio_ponderado}`: cursos y créditos de los **obligatorios**; los créditos electivos van
+   aparte (`plan_estudios.creditos_electivos` y los electivos aprobados). `promedio_ponderado` es el `promedio_acumulado` de
+   `/estudiante/merito` (misma fórmula, `merito.ponderado`; incluye los cursos con promedio de los periodos publicados) o `null`.
+   `ciclos[] {ciclo, cursos, creditos, aprobados, cursando, por_llevar}` cuenta todos los cursos del ciclo (electivos incluidos);
+   `por_llevar` = habilitados + pendientes.
+5. `equivalencias {plan, filas: [{codigo, equivalente: {codigo, nombre, creditos}|null, tipo: "directa"|"contenido"|null}]}`: una
+   fila por curso del plan (sin equivalente, `null`); `null` entero si el plan no tiene filas en `equivalencia` (plan 2026).
+   Sin equivalencias en cadena. El front arma «es requisito de» invirtiendo `requisitos`.
+
 **Registro de asistencia (RF-26, RF-27)**
 1. **Sesión** = `(horario_id, semana)`: un bloque de la sección (teoría) o de uno de sus grupos (práctica o laboratorio),
    semanas 1 a 16; 16 × bloques son las «programadas» de la regla 8. `fecha` = `periodo.inicio + 7·(semana−1) + (dia−1)` y

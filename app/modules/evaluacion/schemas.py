@@ -144,3 +144,97 @@ class OrdenDeMerito(BaseModel):
 
     promedio_acumulado: float | None
     periodos: list[PeriodoMerito]
+
+
+EstadoCurso = Literal["aprobado", "cursando", "habilitado", "pendiente"]
+
+
+class EstudiantePlan(BaseModel):
+    codigo: str
+    ingreso: str
+    sede: str
+    ciclo_actual: int | None
+
+
+class DatosPlan(BaseModel):
+    nombre: str
+    resolucion: str
+    vigente_desde: str
+    estado: Literal["vigente", "cerrado"]
+
+
+class PlanDeLaCarrera(DatosPlan):
+    cursos: int
+    propio: bool
+
+
+class ResumenPlan(BaseModel):
+    """Créditos y cursos obligatorios; los electivos van aparte."""
+
+    cursos_total: int
+    cursos_aprobados: int
+    creditos_total: int
+    creditos_aprobados: int
+    creditos_electivos_requeridos: int
+    creditos_electivos_aprobados: int
+    promedio_ponderado: float | None
+
+
+class CicloPlan(BaseModel):
+    """`por_llevar` = habilitados + pendientes."""
+
+    ciclo: int
+    cursos: int
+    creditos: int
+    aprobados: int
+    cursando: int
+    por_llevar: int
+
+
+class CursoPlan(BaseModel):
+    """`nota` solo si está aprobado; `periodo`, si está aprobado o cursando."""
+
+    codigo: str
+    nombre: str
+    ciclo: int
+    creditos: int
+    condicion: Literal["obligatorio", "electivo"]
+    horas_teoria: int
+    horas_practica: int
+    horas_laboratorio: int
+    estado: EstadoCurso
+    nota: int | None
+    periodo: str | None
+    requisitos: list[str]
+    correquisitos: list[str]
+
+
+class CursoEquivalente(BaseModel):
+    codigo: str
+    nombre: str
+    creditos: int
+
+
+class FilaEquivalencia(BaseModel):
+    """Un curso del plan; sin equivalente, `equivalente` y `tipo` son `None`."""
+
+    codigo: str
+    equivalente: CursoEquivalente | None
+    tipo: Literal["directa", "contenido"] | None
+
+
+class Equivalencias(BaseModel):
+    plan: str
+    filas: list[FilaEquivalencia]
+
+
+class PlanAcademico(BaseModel):
+    """«Plan Académico»: el plan del alumno, calculado en el servidor."""
+
+    estudiante: EstudiantePlan
+    plan: DatosPlan
+    planes: list[PlanDeLaCarrera]
+    resumen: ResumenPlan
+    ciclos: list[CicloPlan]
+    cursos: list[CursoPlan]
+    equivalencias: Equivalencias | None

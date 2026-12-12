@@ -156,6 +156,13 @@ class DatosConstancia(BaseModel):
     total_creditos: int
 
 
+class FichaEstudiante(BaseModel):
+    codigo: str
+    plan_id: int
+    ingreso: str
+    sede: str
+
+
 EstadoPeriodo = Literal["en_curso", "finalizado"]
 
 
