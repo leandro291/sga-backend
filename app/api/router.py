@@ -10,9 +10,10 @@ from app.api.docente import router as router_docente
 from app.modules.constancias import service as constancias
 from app.modules.constancias.exceptions import SinReconocimiento
 from app.modules.constancias.schemas import Verificacion
-from app.modules.evaluacion import merito
+from app.modules.evaluacion import calificaciones, merito
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.schemas import (
+    CalificacionesEstudiante,
     MaterialDocente,
     MaterialEstudiante,
     OrdenDeMerito,
@@ -276,6 +277,21 @@ async def cursos_estudiante(
 ) -> CursosEstudiante:
     """«Mis Cursos»: los cursos del periodo actual y de los pasados."""
     return await matricula.cursos_del_estudiante(session, estudiante.persona_id)
+
+
+@api_router.get(
+    "/estudiante/calificaciones",
+    response_model=CalificacionesEstudiante,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def calificaciones_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> CalificacionesEstudiante:
+    """«Registro de Calificaciones»: la nota publicada de cada unidad y el promedio."""
+    return await calificaciones.calificaciones_del_estudiante(
+        session, estudiante.persona_id
+    )
 
 
 @api_router.get(
