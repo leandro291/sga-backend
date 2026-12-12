@@ -3,8 +3,13 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identidad.models import Persona
-from app.modules.matricula.models import Estudiante
-from app.modules.matricula.service import alumnos_de_seccion, contar_alumnos
+from app.modules.matricula.models import Estudiante, Matricula
+from app.modules.matricula.service import (
+    alumnos_de_seccion,
+    contar_alumnos,
+    cursadas_del_ciclo,
+    periodos_del_estudiante,
+)
 from app.seed import datos
 
 pytestmark = pytest.mark.anyio
@@ -64,3 +69,36 @@ async def test_alumno_con_grupo_trae_su_grupo(
     alumnos = await alumnos_de_seccion(sesion_demo, secciones_2026b["ISEE302", "03S"])
     assert alumnos
     assert all(a.grupo_id is not None for a in alumnos)
+
+
+async def test_periodos_del_estudiante_y_cursadas_del_ciclo(
+    sesion_demo: AsyncSession, matricula_2026b_alejandra: int
+):
+    m = await sesion_demo.get_one(Matricula, matricula_2026b_alejandra)
+    periodos = dict(await periodos_del_estudiante(sesion_demo, m.estudiante_id))
+    borradores = set(
+        await sesion_demo.scalars(
+            select(Matricula.periodo_id).where(
+                Matricula.estudiante_id == m.estudiante_id,
+                Matricula.estado == "borrador",
+            )
+        )
+    )
+    assert periodos[m.periodo_id] == m.ciclo
+    assert borradores and not borradores & periodos.keys()  # 2027A no sale
+    cursadas = await cursadas_del_ciclo(sesion_demo, m.periodo_id, m.ciclo)
+    assert m.estudiante_id in {e for e, _, _ in cursadas}
+    assert await cursadas_del_ciclo(sesion_demo, m.periodo_id, 99) == []
+
+
+@pytest.mark.usefixtures("en_borrador")
+async def test_un_borrador_no_sale_de_periodos_ni_de_cursadas(
+    sesion_demo: AsyncSession, matricula_2026b_alejandra: int
+):
+    m = await sesion_demo.get_one(Matricula, matricula_2026b_alejandra)
+    await sesion_demo.refresh(m)
+    assert m.periodo_id not in dict(
+        await periodos_del_estudiante(sesion_demo, m.estudiante_id)
+    )
+    cursadas = await cursadas_del_ciclo(sesion_demo, m.periodo_id, m.ciclo)
+    assert m.estudiante_id not in {e for e, _, _ in cursadas}
