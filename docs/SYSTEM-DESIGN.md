@@ -422,9 +422,16 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    sesión todavía no empieza; `422` si la lista está vacía, repite, trae un alumno ajeno o deja a uno sin marcar, o un estado no
    es A, T, F ni J. Se puede corregir cualquier sesión ya empezada, sin ventana de tiempo. Dos guardados a la vez: gana el último.
 6. No se audita (basta `registrada_en`), no se quitan marcas (solo se cambia de estado) y no hay tablas nuevas. Inhabilitar
-   solo informa: la etiqueta es del front. El estudiante verá su asistencia en la 8.2.
+   solo informa: la etiqueta es del front.
 7. **Seed:** en las 3 secciones del docente de la demo (ISEE504 01S y 02S, ISEE302 03S) la última sesión que ya empezó (3 dic,
    9:40) queda sin marcas, para que la demo tenga una `pendiente`; el resto del seed no cambia.
+8. **Asistencia del estudiante (8.2):** `GET /api/v1/estudiante/asistencia` (solo estudiante: sin token `401`, otro rol `403`; sin
+   parámetros, el alumno sale del token y el periodo es el actual) devuelve `{periodo, semana_actual, secciones}`. `periodo` es
+   `null` sin periodo en curso y `secciones` va vacío sin matrícula `completado` (un borrador no cuenta); ambos con `200`.
+   Cada sección, por código de curso, trae `programadas`, `totales {A, T, F, J}` (sus marcas guardadas, no las programadas),
+   `porcentaje` e `inhabilitado` (los de `asistencia_de_seccion`, sin repetir la regla 8) y sus `bloques`: los de la sección y
+   **los de su grupo**, no los de otros, cada uno con las 16 `semanas {semana, fecha, marca, ahora}`. `marca` es `null` si la clase
+   aún no tiene marca (futura o sin registrar) y `ahora` lo calcula el back. El alumno ve solo sus marcas; solo lee, sin auditoría.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
