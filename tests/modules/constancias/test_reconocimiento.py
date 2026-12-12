@@ -9,6 +9,7 @@ from app.modules.constancias.models import Documento
 from app.modules.constancias.pdf import generar_pdf, renderizar
 from app.modules.constancias.service import reconocimiento_pdf
 from app.modules.evaluacion.schemas import Merito
+from app.seed.datos import ALEJANDRA
 
 pytestmark = pytest.mark.anyio
 
@@ -42,14 +43,13 @@ def test_la_plantilla_dice_el_puesto_y_el_registro(puesto: int, frase: str):
     )  # sin la cabecera de la constancia
 
 
-def test_con_empate_dice_compartido_y_el_registro_distingue_por_codigo():
+def test_con_empate_dice_compartido():
     html = renderizar("reconocimiento.html", **_datos(2, empate=True))
     assert "segundo puesto (compartido)" in html
-    otro = renderizar(
-        "reconocimiento.html", **_datos(2, empate=True) | {"registro": "OM-2026A-002-9"}
-    )
-    assert "OM-2026A-002-9" in otro
-    assert "OM-2026A-002-2415210318" not in otro
+
+
+def test_la_cabecera_de_la_constancia_sigue_en_la_base():
+    assert "Sistema de Gestión Académica" in renderizar("base.html")
 
 
 async def test_el_pdf_es_de_una_sola_hoja_aun_con_un_nombre_de_45_letras():
@@ -59,12 +59,22 @@ async def test_el_pdf_es_de_una_sola_hoja_aun_con_un_nombre_de_45_letras():
     assert len(documento.pages) == 1
 
 
-async def test_el_podio_de_alejandra_da_el_pdf(sesion_demo: AsyncSession, cuentas):
+async def test_el_podio_de_alejandra_da_el_pdf_con_su_registro_y_fecha(
+    sesion_demo: AsyncSession, cuentas, monkeypatch: pytest.MonkeyPatch
+):
+    pedidos: list[dict] = []
+
+    async def falso(_plantilla: str, **datos) -> bytes:
+        pedidos.append(datos)
+        return b"%PDF-"
+
+    monkeypatch.setattr("app.modules.constancias.service.generar_pdf", falso)
     persona = int(cuentas[0]["external_id"])
-    for periodo in ("2026A", "2025A"):
+    for periodo, puesto in (("2026A", 2), ("2025A", 3)):
         pdf, nombre = await reconocimiento_pdf(sesion_demo, persona, periodo)
-        assert pdf.startswith(b"%PDF-")
-        assert nombre == f"Reconocimiento_{periodo}.pdf"
+        assert (pdf, nombre) == (b"%PDF-", f"Reconocimiento_{periodo}.pdf")
+        assert pedidos[-1]["registro"] == f"OM-{periodo}-{puesto:03d}-{ALEJANDRA}"
+        assert pedidos[-1]["fecha"] == "3 de diciembre de 2026"  # hoy() de las pruebas
 
 
 @pytest.mark.parametrize("periodo", ["2025B", "2024B", "2026B", "2099Z"])
