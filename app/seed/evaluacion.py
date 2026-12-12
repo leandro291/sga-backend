@@ -3,7 +3,8 @@
 import random
 from collections import defaultdict
 from datetime import datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from math import ceil, floor
 
 from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +48,40 @@ def _nota(
         return None
     ruido = rng.randint(-2, 2)
     return max(11, min(20, nivel + ruido)) if pasado else max(5, min(20, nivel + ruido))
+
+
+def _notas_del_podio(inscripciones: list[Inscripcion]) -> dict[tuple[str, str], int]:
+    """`(código, periodo)` → la nota final de todos los cursos de los demás alumnos de
+    la cohorte de Alejandra, para que ella quede en su puesto (`PUESTOS_ALEJANDRA`). Los
+    que van delante sacan un entero mayor que el promedio ponderado de ella y el resto,
+    uno menor (aprobatorio): nadie empata con ella."""
+    fijas: dict[tuple[str, str], int] = {}
+    for periodo, puesto in datos.PUESTOS_ALEJANDRA.items():
+        suyas = [
+            i
+            for i in inscripciones
+            if i.alumno.codigo == datos.ALEJANDRA and i.seccion.periodo == periodo
+        ]
+        creditos = sum(i.seccion.curso.creditos for i in suyas)
+        suma = sum(
+            datos.NOTAS_FINALES_ALEJANDRA[i.seccion.curso.codigo]
+            * i.seccion.curso.creditos
+            for i in suyas
+        )
+        propio = (Decimal(suma) / creditos).quantize(Decimal("0.01"), ROUND_HALF_UP)
+        delante = list(range(floor(propio) + 1, 21))  # mayores que su promedio
+        detras = list(range(11, ceil(propio)))  # menores que su promedio
+        otros = sorted(
+            {
+                i.alumno.codigo
+                for i in inscripciones
+                if i.alumno.cohorte == "2024B" and i.alumno.codigo != datos.ALEJANDRA
+            }
+        )
+        for n, codigo in enumerate(otros):
+            lista = delante if n < puesto - 1 else detras
+            fijas[codigo, periodo] = lista[n % len(lista)]
+    return fijas
 
 
 async def cargar(
@@ -105,6 +140,7 @@ async def cargar(
     for s, unidad, e in evaluaciones:
         por_seccion[s.id].append((unidad, e.id))
 
+    del_podio = _notas_del_podio(inscripciones)
     notas, asistencias = [], []
     for insc in (i for i in inscripciones if i.seccion.id in ids_iniciadas):
         s = insc.seccion
@@ -115,6 +151,8 @@ async def cargar(
         for unidad, evaluacion_id in por_seccion[s.id]:
             vigente = vencida(s, unidad)
             nota = _nota(insc, unidad, pasado, vigente, u4_en_curso, nivel, rng)
+            if (fija := del_podio.get((insc.alumno.codigo, s.periodo))) is not None:
+                nota = fija if nota is not None else None
             if nota is not None:
                 notas.append(
                     {

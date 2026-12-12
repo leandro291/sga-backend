@@ -346,6 +346,9 @@ NOTAS_FINALES_ALEJANDRA = {
     "ISEE407": 12,
 }
 
+# Orden de Mérito: el puesto de Alejandra entre los 44 de su cohorte (como el lienzo).
+PUESTOS_ALEJANDRA = {"2024B": 15, "2025A": 3, "2025B": 19, "2026A": 2}
+
 # Mis cursos, 2026A: curso → (sección, docente) de Alejandra. El horario se genera.
 SECCIONES_2026A = {
     "ISEE401": ("01S", "Dr. Raúl Medina"),
