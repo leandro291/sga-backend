@@ -55,6 +55,13 @@ def _notas_del_podio(inscripciones: list[Inscripcion]) -> dict[tuple[str, str], 
     la cohorte de Alejandra, para que ella quede en su puesto (`PUESTOS_ALEJANDRA`). Los
     que van delante sacan un entero mayor que el promedio ponderado de ella y el resto,
     uno menor (aprobatorio): nadie empata con ella."""
+    otros = sorted(
+        {
+            i.alumno.codigo
+            for i in inscripciones
+            if i.alumno.cohorte == "2024B" and i.alumno.codigo != datos.ALEJANDRA
+        }
+    )
     fijas: dict[tuple[str, str], int] = {}
     for periodo, puesto in datos.PUESTOS_ALEJANDRA.items():
         suyas = [
@@ -71,13 +78,6 @@ def _notas_del_podio(inscripciones: list[Inscripcion]) -> dict[tuple[str, str], 
         propio = (Decimal(suma) / creditos).quantize(Decimal("0.01"), ROUND_HALF_UP)
         delante = list(range(floor(propio) + 1, 21))  # mayores que su promedio
         detras = list(range(11, ceil(propio)))  # menores que su promedio
-        otros = sorted(
-            {
-                i.alumno.codigo
-                for i in inscripciones
-                if i.alumno.cohorte == "2024B" and i.alumno.codigo != datos.ALEJANDRA
-            }
-        )
         for n, codigo in enumerate(otros):
             lista = delante if n < puesto - 1 else detras
             fijas[codigo, periodo] = lista[n % len(lista)]
