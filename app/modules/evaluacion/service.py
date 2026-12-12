@@ -243,7 +243,7 @@ def _parcial(promedios: list[int]) -> float | None:
     return float(media.quantize(_DECIMA, ROUND_HALF_UP))
 
 
-async def _notas_de_detalles(
+async def notas_de_detalles(
     session: AsyncSession, periodo_id: int, seccion_de_detalle: dict[int, int]
 ) -> dict[int, tuple[dict[int, Decimal | None], int | None]]:
     """Por `detalle_id`, la nota de cada unidad (1 a 4) y el promedio entero de su curso
@@ -304,7 +304,7 @@ async def promedios_finales(
 ) -> dict[int, int | None]:
     """El promedio final entero de cada `detalle_id` en su sección (regla 10), el mismo
     de `alumnos_con_notas`; `None` si el curso no tiene evaluaciones. Solo lee."""
-    notas = await _notas_de_detalles(session, periodo_id, seccion_de_detalle)
+    notas = await notas_de_detalles(session, periodo_id, seccion_de_detalle)
     return {detalle_id: promedio for detalle_id, (_, promedio) in notas.items()}
 
 
@@ -318,7 +318,7 @@ async def alumnos_con_notas(
     sección no existe o es ajena."""
     seccion = await programacion.seccion_del_docente(session, persona_id, seccion_id)
     alumnos = await matricula.alumnos_de_seccion(session, seccion_id)
-    notas = await _notas_de_detalles(
+    notas = await notas_de_detalles(
         session, seccion.periodo_id, {a.detalle_id: seccion_id for a in alumnos}
     )
     resultado = [
