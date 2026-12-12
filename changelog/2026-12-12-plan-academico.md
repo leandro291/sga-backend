@@ -1,7 +1,7 @@
 # feat: plan académico del estudiante (9.1, backend)
 
 - **Fecha:** 2026-12-12
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/43
 - **Spec:** 2026-12-12-plan-academico-back.md
 
 ## Qué cambió
