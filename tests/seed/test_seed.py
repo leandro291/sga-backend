@@ -324,3 +324,26 @@ async def test_seed_clerk_pone_codigo_y_contrasena_al_crear_y_al_actualizar(
         for codigo in codigos
     ]
     assert "contraseña-de-prueba" not in capsys.readouterr().out
+
+
+async def test_alejandra_tiene_su_puesto_en_el_orden_de_merito(sesion: AsyncSession):
+    from app.modules.evaluacion.merito import merito_de
+
+    await sembrar(sesion)
+    persona = await _uno(
+        sesion, "SELECT persona_id FROM estudiante WHERE codigo = :c", c=ALEJANDRA
+    )
+    puestos: dict[str, tuple[int, int, bool] | None] = {}
+    for codigo in ("2024B", "2025A", "2025B", "2026A", "2026B"):
+        periodo = await _uno(
+            sesion, "SELECT id FROM periodo WHERE codigo = :c", c=codigo
+        )
+        m = await merito_de(sesion, int(str(persona)), int(str(periodo)))
+        puestos[codigo] = m and (m.puesto, m.total, m.empate)
+    assert puestos == {
+        "2024B": (15, 44, False),
+        "2025A": (3, 44, False),
+        "2025B": (19, 44, False),
+        "2026A": (2, 44, False),
+        "2026B": None,
+    }
