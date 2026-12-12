@@ -15,7 +15,7 @@ from app.modules.evaluacion.models import Acta, Calificacion, Evaluacion, Unidad
 from app.seed import datos
 from app.seed.estructura import Estructura
 from app.seed.matricula import Inscripcion
-from app.seed.programacion import Programacion, SeccionSeed
+from app.seed.programacion import BloqueSeed, Programacion, SeccionSeed
 
 
 def _nota(
@@ -50,6 +50,12 @@ def _nota(
     return max(11, min(20, nivel + ruido)) if pasado else max(5, min(20, nivel + ruido))
 
 
+def _empieza(inicio: date, b: BloqueSeed, semana: int) -> datetime:
+    """Comienzo de la clase de un bloque en una semana (`inicio`: el del periodo)."""
+    fecha = inicio + timedelta(weeks=semana - 1, days=b.dia)
+    return datetime.combine(fecha, b.inicio, LIMA)
+
+
 def _ultima_empezada(
     s: SeccionSeed, inicio: date, ahora: datetime
 ) -> tuple[int, int] | None:
@@ -61,12 +67,7 @@ def _ultima_empezada(
         (empieza, b.id, semana)
         for b in s.bloques
         for semana in range(1, 17)
-        if (
-            empieza := datetime.combine(
-                inicio + timedelta(weeks=semana - 1, days=b.dia), b.inicio, LIMA
-            )
-        )
-        <= ahora
+        if (empieza := _empieza(inicio, b, semana)) <= ahora
     ]
     return max(empezadas)[1:] if empezadas else None
 
@@ -186,12 +187,9 @@ async def cargar(
         pendiente = _ultima_empezada(s, inicio, ahora)
         for bloque in s.bloques:
             for semana in range(1, 17):
-                fecha = inicio + timedelta(weeks=semana - 1, days=bloque.dia)
-                empieza = datetime.combine(fecha, bloque.inicio, LIMA)
+                empieza = _empieza(inicio, bloque, semana)
                 if empieza >= ahora:
                     break
-                if (bloque.id, semana) == pendiente:
-                    continue
                 if insc.alumno.codigo == datos.ALEJANDRA and bloque.asistencia:
                     marcas = bloque.asistencia
                     estado = marcas[semana - 1] if semana <= len(marcas) else "A"
@@ -202,6 +200,9 @@ async def cargar(
                         "A" if sorteo < 0.90 else "T" if sorteo < 0.94
                         else "F" if sorteo < 0.98 else "J"
                     )  # fmt: skip
+                # Se salta después del sorteo: así no corre la secuencia del `rng`.
+                if (bloque.id, semana) == pendiente:
+                    continue
                 asistencias.append(
                     {
                         "horario_id": bloque.id,
