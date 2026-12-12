@@ -129,3 +129,18 @@ async def test_superar_el_30_por_ciento_de_faltas_inhabilita_y_j_y_t_no_suman(
         assert await inhabilitado()  # 10 de 32 = 31,25 %
     finally:
         await sesion_demo.rollback()
+
+
+async def test_las_clases_registradas_de_demo_dejan_una_pendiente_por_seccion(
+    sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
+):
+    registradas = {}
+    for clave, seccion in secciones_2026b.items():
+        pares, _ = await _pares(sesion_demo, seccion)
+        r = await asistencia_de_seccion(sesion_demo, seccion, pares)
+        registradas[clave] = (r.clases_registradas, r.clases_programadas)
+    assert registradas == {
+        ("ISEE504", "02S"): (27, 32),  # la práctica de las 9:40 aún no tiene marcas
+        ("ISEE504", "01S"): (27, 32),  # 28 con marcas menos la última empezada
+        ("ISEE302", "03S"): (25, 32),
+    }

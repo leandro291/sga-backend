@@ -2,7 +2,7 @@
 
 import random
 from collections import defaultdict
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from math import ceil, floor
 
@@ -48,6 +48,27 @@ def _nota(
         return None
     ruido = rng.randint(-2, 2)
     return max(11, min(20, nivel + ruido)) if pasado else max(5, min(20, nivel + ruido))
+
+
+def _ultima_empezada(
+    s: SeccionSeed, inicio: date, ahora: datetime
+) -> tuple[int, int] | None:
+    """`(horario, semana)` de la última sesión que ya empezó de las secciones del
+    docente de la demo: queda sin marcas para que tenga una `pendiente` (7.1)."""
+    if s.fija is None or s.fija.docente != datos.VILLANUEVA:
+        return None
+    empezadas = [
+        (empieza, b.id, semana)
+        for b in s.bloques
+        for semana in range(1, 17)
+        if (
+            empieza := datetime.combine(
+                inicio + timedelta(weeks=semana - 1, days=b.dia), b.inicio, LIMA
+            )
+        )
+        <= ahora
+    ]
+    return max(empezadas)[1:] if empezadas else None
 
 
 def _notas_del_podio(inscripciones: list[Inscripcion]) -> dict[tuple[str, str], int]:
@@ -162,12 +183,15 @@ async def cargar(
                     }
                 )
         inicio = est.periodos[s.periodo].inicio
+        pendiente = _ultima_empezada(s, inicio, ahora)
         for bloque in s.bloques:
             for semana in range(1, 17):
                 fecha = inicio + timedelta(weeks=semana - 1, days=bloque.dia)
                 empieza = datetime.combine(fecha, bloque.inicio, LIMA)
                 if empieza >= ahora:
                     break
+                if (bloque.id, semana) == pendiente:
+                    continue
                 if insc.alumno.codigo == datos.ALEJANDRA and bloque.asistencia:
                     marcas = bloque.asistencia
                     estado = marcas[semana - 1] if semana <= len(marcas) else "A"
