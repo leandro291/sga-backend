@@ -208,3 +208,24 @@ class BloquesDeSeccion(BaseModel):
 
     seccion: int
     grupos: dict[int, int]
+
+
+class HorarioDeSeccion(BaseModel):
+    """Un bloque de la sección o de uno de sus grupos, con su aula y el código del
+    grupo (`None` si es de la sección)."""
+
+    id: int
+    grupo_id: int | None
+    grupo: str | None
+    tipo: Literal["T", "P", "L"]
+    dia: int
+    inicio: time
+    fin: time
+    aula: str
+
+
+class HorariosDeSeccion(BaseModel):
+    """El periodo de una sección y todos sus bloques, por día y hora de inicio."""
+
+    periodo: PeriodoProgramado
+    horarios: list[HorarioDeSeccion]
