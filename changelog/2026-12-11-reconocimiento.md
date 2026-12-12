@@ -1,7 +1,7 @@
 # feat: reconocimiento al mérito en PDF (9.3, backend)
 
 - **Fecha:** 2026-12-11
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/39
 - **Spec:** 2026-12-11-reconocimiento.md
 
 ## Qué cambió
