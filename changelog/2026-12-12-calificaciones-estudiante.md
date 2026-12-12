@@ -1,7 +1,7 @@
 # feat: calificaciones del estudiante (8.1, back)
 
 - **Fecha:** 2026-12-12
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/42
 - **Spec:** 2026-12-12-calificaciones-estudiante-back.md
 
 ## Qué cambió
