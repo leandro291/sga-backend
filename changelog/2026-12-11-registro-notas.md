@@ -17,7 +17,10 @@
 - Código nuevo en `evaluacion/notas.py`; rutas en `app/api/docente.py`. `formula._evaluaciones` y `_unidades_cerradas`
   pasan a ser públicas (`evaluaciones_de`, `unidades_cerradas`) porque `notas.py` las usa, y `formula.unidad_vigente` define la
   unidad vigente por calendario (la menor cuya fecha límite no venció). Documentos: `ARCHITECTURE.md`,
-  `SYSTEM-DESIGN.md` §7 y `CLAUDE.md`.
+  `SYSTEM-DESIGN.md` §7 (regla 11 reescrita) y `CLAUDE.md`.
+- La unidad editable se define por calendario (regla 11), no por «no vencida ni publicada»: con fechas reales, las cuatro unidades
+  eran editables antes de vencer la U1. Publicar no cambia cuál es la vigente. `409` con «Solo se editan las notas de la unidad
+  vigente si no está publicada.». La fórmula (6.1) no cambia.
 
 ## Por qué
 Tarjeta 6.2 (RF-22 registro de notas, RF-47 Excel): el docente registra las notas de la unidad vigente y las descarga.
@@ -25,9 +28,3 @@ Tarjeta 6.2 (RF-22 registro de notas, RF-47 Excel): el docente registra las nota
 ## Riesgo
 Sin migraciones ni dependencias. Publicar la unidad, el bloqueo al vencer y el cierre del acta quedan para la 6.3: hasta
 entonces ninguna ruta pone `publicada_en`. El front (misma tarjeta) necesita estas rutas para su pantalla.
-
-## Corrección de hallazgos
-- La unidad editable se define por calendario (regla 11), no por «no vencida ni publicada»: antes, con fechas reales, las cuatro
-  unidades eran editables antes de vencer la U1. Publicar no cambia cuál es la vigente. `409` con «Solo se editan las notas de la
-  unidad vigente si no está publicada.». La fórmula (6.1) no cambia.
-- Título del changelog igual al del PR; regla 11 de `SYSTEM-DESIGN.md` reescrita.
