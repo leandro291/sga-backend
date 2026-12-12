@@ -1,7 +1,7 @@
 # feat: publicar unidad y cerrar acta (6.3, backend)
 
 - **Fecha:** 2026-12-11
-- **PR:** https://github.com/leandro291/sga-backend/pull/35
+- **PR:** https://github.com/leandro291/sga-backend/pull/37
 - **Spec:** Sin spec (decisión del director)
 
 ## Qué cambió
