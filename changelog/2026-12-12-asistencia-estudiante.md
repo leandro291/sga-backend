@@ -1,7 +1,7 @@
 # feat: asistencia del estudiante (8.2, back)
 
 - **Fecha:** 2026-12-12
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/41
 - **Spec:** 2026-12-12-asistencia-estudiante-back.md
 
 ## Qué cambió
