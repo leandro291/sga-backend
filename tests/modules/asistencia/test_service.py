@@ -3,7 +3,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.asistencia.models import Asistencia
-from app.modules.asistencia.service import asistencia_de_seccion
+from app.modules.asistencia.service import asistencia_de_seccion, esta_inhabilitado
 from app.modules.matricula.service import alumnos_de_seccion
 
 pytestmark = pytest.mark.anyio
@@ -44,6 +44,7 @@ async def test_alejandra_en_isee504_02s_tiene_2_faltas_de_32_programadas(
         "faltas": 2,  # semana 5, teoría y práctica
         "programadas": 32,
         "porcentaje": 94,  # 100 · 30/32 = 93,75
+        "inhabilitado": False,
     }
     assert (r.clases_registradas, r.clases_programadas) == (27, 32)
     assert len(r.alumnos) == 22
@@ -93,4 +94,53 @@ async def test_sin_alumnos_el_resumen_va_en_cero(
         "asistencia_promedio": 0,
         "clases_registradas": 0,
         "clases_programadas": 0,
+    }
+
+
+def test_el_borde_del_30_por_ciento_inhabilita_en_enteros():
+    assert esta_inhabilitado(3, 10)  # justo 30 %
+    assert not esta_inhabilitado(2, 10)
+    assert esta_inhabilitado(10, 32)  # 31,25 %
+    assert not esta_inhabilitado(9, 32)  # 28,1 %
+    assert not esta_inhabilitado(
+        0, 0
+    )  # sin sesiones programadas no hay nada que faltar
+
+
+async def test_superar_el_30_por_ciento_de_faltas_inhabilita_y_j_y_t_no_suman(
+    sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
+):
+    seccion = secciones_2026b["ISEE504", "02S"]
+    pares, detalle = await _pares(sesion_demo, seccion)
+
+    async def inhabilitado() -> bool:
+        r = await asistencia_de_seccion(sesion_demo, seccion, pares)
+        return r.alumnos[detalle].inhabilitado
+
+    try:
+        for semana in range(1, 9):  # 2 faltas del seed + 7 nuevas = 9 de 32
+            if semana != 5:
+                await _marca(sesion_demo, detalle, 204, semana, "F")
+        assert not await inhabilitado()  # 9 de 32 = 28,1 %
+        await _marca(sesion_demo, detalle, 205, 3, "J")
+        await _marca(sesion_demo, detalle, 205, 4, "T")
+        assert not await inhabilitado()  # J y T no suman
+        await _marca(sesion_demo, detalle, 205, 6, "F")
+        assert await inhabilitado()  # 10 de 32 = 31,25 %
+    finally:
+        await sesion_demo.rollback()
+
+
+async def test_las_clases_registradas_de_demo_dejan_una_pendiente_por_seccion(
+    sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
+):
+    registradas = {}
+    for clave, seccion in secciones_2026b.items():
+        pares, _ = await _pares(sesion_demo, seccion)
+        r = await asistencia_de_seccion(sesion_demo, seccion, pares)
+        registradas[clave] = (r.clases_registradas, r.clases_programadas)
+    assert registradas == {
+        ("ISEE504", "02S"): (27, 32),  # la práctica de las 9:40 aún no tiene marcas
+        ("ISEE504", "01S"): (27, 32),  # 28 con marcas menos la última empezada
+        ("ISEE302", "03S"): (25, 32),
     }

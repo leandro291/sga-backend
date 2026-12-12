@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from datetime import date
+from datetime import date, datetime, time
 from types import SimpleNamespace
 from typing import Any, Self
 
@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.db import engine, session_factory
-from app.core.fecha import hoy
+from app.core.fecha import LIMA, hoy
 from app.modules.evaluacion.merito import merito_de
 from app.seed import clerk, sembrar
 
@@ -346,3 +346,38 @@ async def test_alejandra_tiene_su_puesto_en_el_orden_de_merito(sesion: AsyncSess
         "2026A": (2, 44, False),
         "2026B": None,
     }
+
+
+async def test_cada_seccion_del_docente_de_demo_deja_una_sesion_pendiente(
+    sesion: AsyncSession,
+):
+    """7.1: de lo que ya empezó (3 dic, 9:40), una sesión por sección sin marcas."""
+    await sembrar(sesion)
+    filas = await sesion.execute(
+        text(
+            """
+            SELECT c.codigo, s.codigo, count(*)
+            FROM horario h
+            LEFT JOIN grupo g ON g.id = h.grupo_id
+            JOIN seccion s ON s.id = COALESCE(h.seccion_id, g.seccion_id)
+            JOIN curso c ON c.id = s.curso_id
+            JOIN periodo p ON p.id = s.periodo_id
+            CROSS JOIN generate_series(1, 16) AS w
+            WHERE p.codigo = '2026B'
+              AND (c.codigo, s.codigo) IN
+                  (('ISEE504', '02S'), ('ISEE504', '01S'), ('ISEE302', '03S'))
+              AND (p.inicio + 7 * (w - 1) + (h.dia - 1) + h.hora_inicio)
+                  AT TIME ZONE 'America/Lima' <= :ahora
+              AND NOT EXISTS (
+                  SELECT 1 FROM asistencia a
+                  WHERE a.horario_id = h.id AND a.semana = w)
+            GROUP BY 1, 2 ORDER BY 1, 2
+            """
+        ),
+        {"ahora": datetime.combine(hoy(), time(9, 40), LIMA)},
+    )
+    assert [tuple(f) for f in filas] == [
+        ("ISEE302", "03S", 1),
+        ("ISEE504", "01S", 1),
+        ("ISEE504", "02S", 1),
+    ]

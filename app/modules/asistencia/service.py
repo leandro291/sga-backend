@@ -5,7 +5,13 @@ from app.modules.asistencia.models import Asistencia
 from app.modules.asistencia.schemas import AsistenciaAlumno, AsistenciaDeSeccion
 from app.modules.programacion import service as programacion
 
-_SEMANAS = 16
+SEMANAS = 16
+
+
+def esta_inhabilitado(faltas: int, programadas: int) -> bool:
+    """Regla 8: al llegar al 30 % de las programadas. Va en enteros, sin redondeo: con
+    `porcentaje` (redondeado) 69,6 % de asistencia saldría 70 %."""
+    return programadas > 0 and faltas * 10 >= programadas * 3
 
 
 def _entero(numerador: int, denominador: int) -> int:
@@ -51,7 +57,7 @@ async def asistencia_de_seccion(
     por_alumno: dict[int, AsistenciaAlumno] = {}
     for detalle, grupo in alumnos:
         de_grupo = bloques.grupos[grupo] if grupo is not None else 0
-        programadas = _SEMANAS * (bloques.seccion + de_grupo)
+        programadas = SEMANAS * (bloques.seccion + de_grupo)
         n = faltas.get(detalle, 0)
         por_alumno[detalle] = AsistenciaAlumno(
             faltas=n,
@@ -59,6 +65,7 @@ async def asistencia_de_seccion(
             porcentaje=_entero(100 * (programadas - n), programadas)
             if programadas
             else 100,
+            inhabilitado=esta_inhabilitado(n, programadas),
         )
     return AsistenciaDeSeccion(
         alumnos=por_alumno,
@@ -66,5 +73,5 @@ async def asistencia_de_seccion(
             sum(a.porcentaje for a in por_alumno.values()), len(por_alumno)
         ),
         clases_registradas=registradas or 0,
-        clases_programadas=_SEMANAS * (bloques.seccion + sum(bloques.grupos.values())),
+        clases_programadas=SEMANAS * (bloques.seccion + sum(bloques.grupos.values())),
     )

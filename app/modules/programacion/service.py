@@ -42,6 +42,8 @@ from app.modules.programacion.schemas import (
     EstadoClase,
     EventoDeCalendario,
     GrupoOfertado,
+    HorarioDeSeccion,
+    HorariosDeSeccion,
     InicioDocente,
     MaterialDeSeccion,
     MaterialRenombrado,
@@ -875,3 +877,42 @@ async def secciones_con_unidad_vencida(
     if seccion_id is not None:
         consulta = consulta.where(Seccion.id == seccion_id)
     return [(i, fin) for i, fin in await session.execute(consulta)]
+
+
+async def horarios_de_seccion(
+    session: AsyncSession, persona_id: int, seccion_id: int
+) -> HorariosDeSeccion:
+    """El periodo y los bloques de una sección suya (los de la sección y los de sus
+    grupos, con aula y código de grupo), por día y hora de inicio. `SinPermiso` si no
+    existe o es ajena."""
+    seccion = await seccion_del_docente(session, persona_id, seccion_id)
+    (periodo,) = await periodos_por_id(session, [seccion.periodo_id])
+    filas = (
+        await session.execute(
+            select(Horario, Grupo.codigo)
+            .outerjoin(Grupo, Grupo.id == Horario.grupo_id)
+            .where(func.coalesce(Horario.seccion_id, Grupo.seccion_id) == seccion_id)
+            .order_by(Horario.dia, Horario.hora_inicio, Horario.id)
+        )
+    ).all()
+    aulas = await estructura_academica.nombres_de_aulas(
+        session, [h.aula_id for h, _ in filas]
+    )
+    return HorariosDeSeccion(
+        periodo=periodo,
+        horarios=[
+            HorarioDeSeccion.model_validate(
+                {
+                    "id": h.id,
+                    "grupo_id": h.grupo_id,
+                    "grupo": grupo,
+                    "tipo": h.tipo,
+                    "dia": h.dia,
+                    "inicio": h.hora_inicio,
+                    "fin": h.hora_fin,
+                    "aula": aulas[h.aula_id],
+                }
+            )
+            for h, grupo in filas
+        ],
+    )

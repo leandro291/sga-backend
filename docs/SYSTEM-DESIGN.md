@@ -132,6 +132,9 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
    para ese alumno en el periodo (teoría de su sección y práctica o laboratorio de su grupo), no solo las dictadas.
    Las faltas justificadas (J) no cuentan para ese porcentaje; las tardanzas (T) no equivalen a faltas y solo se
    registran.
+   En el código, **inhabilitado** = `faltas × 10 ≥ programadas × 3` (enteros, sin redondeo): el `porcentaje`
+   redondeado no sirve, porque 69,6 % de asistencia saldría 70 %. Solo informa (`inhabilitado` por alumno): no
+   bloquea marcar ni guardar.
 9. En el MVP una persona es estudiante o docente, nunca ambos; los roles futuros (coordinador, administrador…) no
    cuentan: un docente podría tenerlos. Al verificar permisos, el rol `estudiante` o `docente` de `usuario_rol` solo
    vale si existe su fila en la tabla `estudiante` o `docente`; si no, `403`. A futuro la regla puede levantarse (p. ej.,
@@ -398,6 +401,30 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 7. **Contrato para la 9.3 (reconocimiento):** `evaluacion.merito.merito_de(session, persona_id, periodo_id) -> Merito | None`
    (`None` si el periodo no está publicado o el alumno no tiene matrícula completada ni notas en él). Solo lee: sin commit ni
    auditoría.
+
+**Registro de asistencia (RF-26, RF-27)**
+1. **Sesión** = `(horario_id, semana)`: un bloque de la sección (teoría) o de uno de sus grupos (práctica o laboratorio),
+   semanas 1 a 16; 16 × bloques son las «programadas» de la regla 8. `fecha` = `periodo.inicio + 7·(semana−1) + (dia−1)` y
+   empieza en `fecha + hora_inicio` (Lima).
+2. `GET /api/v1/secciones/{seccion_id}/sesiones` (solo docente, sección suya; si no existe o es ajena, `403`) devuelve las
+   sesiones por semana, día y hora de inicio: `{horario_id, semana, tipo, grupo, fecha, inicio, fin, aula, estado, ahora}`.
+3. **Estado:** `registrada` si tiene alguna marca; si no, `programada` si empieza después de `ahora()` y `pendiente` si
+   ya empezó. `ahora` es verdadero entre el inicio y el fin de la clase (`ahora()` respeta `FECHA_DEMO`: la fecha es la
+   de la demo y la hora, la real).
+4. `GET …/sesiones/{horario_id}/{semana}` agrega `registrada_en` (la mayor de las marcas), `marcados` y los alumnos con su
+   marca (`A`, `T`, `F`, `J` o `null`), `faltas`, `programadas` e `inhabilitado` **del curso** (salen de
+   `asistencia_de_seccion`, sin repetir la regla 8). Alumnos: en teoría toda la matrícula `completado` de la sección; en
+   práctica o laboratorio, solo los del grupo del bloque. Un horario que no es de la sección da `403` (no revela qué
+   existe); semana fuera de 1 a 16 o id inválido, `422`.
+5. `PUT` en la misma ruta recibe `{"marcas": [{"detalle_id", "estado"}]}` con **todos** los alumnos de la sesión, una
+   marca cada uno, y guarda en una transacción (todo o nada) con un upsert que solo toca las filas cambiadas, así
+   `registrada_en` cambia solo en las marcas nuevas o corregidas. `409` si el periodo de la sección no es el actual o la
+   sesión todavía no empieza; `422` si la lista está vacía, repite, trae un alumno ajeno o deja a uno sin marcar, o un estado no
+   es A, T, F ni J. Se puede corregir cualquier sesión ya empezada, sin ventana de tiempo. Dos guardados a la vez: gana el último.
+6. No se audita (basta `registrada_en`), no se quitan marcas (solo se cambia de estado) y no hay tablas nuevas. Inhabilitar
+   solo informa: la etiqueta es del front. El estudiante verá su asistencia en la 8.2.
+7. **Seed:** en las 3 secciones del docente de la demo (ISEE504 01S y 02S, ISEE302 03S) la última sesión que ya empezó (3 dic,
+   9:40) queda sin marcas, para que la demo tenga una `pendiente`; el resto del seed no cambia.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
