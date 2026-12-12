@@ -1,10 +1,12 @@
 from datetime import date
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.modules.identidad.models import Persona
+from app.modules.programacion.models import Seccion
 from app.modules.programacion.service import inicio_docente
 from app.seed.clerk import personas_demo
 
@@ -46,6 +48,34 @@ async def test_secciones_del_docente_con_sus_bloques_y_aulas(
         ("T", 5),
         ("L", 5),
     ]
+
+
+async def test_cada_bloque_trae_su_grupo_y_cada_seccion_su_enlace(
+    sesion_demo: AsyncSession,
+):
+    villanueva = await _villanueva(sesion_demo)
+    inicio = await inicio_docente(sesion_demo, villanueva.id)
+    por_seccion = {s.seccion + s.curso_codigo: s for s in inicio.secciones}
+    fisica = por_seccion["03SISEE302"]
+    assert [(b.tipo, b.grupo) for b in fisica.bloques] == [("T", None), ("L", "90G")]
+    assert all(b.grupo is None for b in por_seccion["02SISEE504"].bloques)
+    assert [s.enlace_clase for s in inicio.secciones] == [None, None, None]
+
+    propia = por_seccion["02SISEE504"].id
+    enlace = "https://example.com/aula-virtual/isee504-02s"
+    try:
+        await sesion_demo.execute(
+            update(Seccion).where(Seccion.id == propia).values(enlace_clase=enlace)
+        )
+        await sesion_demo.commit()
+        con = await inicio_docente(sesion_demo, villanueva.id)
+        assert {s.id: s.enlace_clase for s in con.secciones}[propia] == enlace
+        assert [s.enlace_clase for s in con.secciones].count(None) == 2
+    finally:
+        await sesion_demo.execute(
+            update(Seccion).where(Seccion.id == propia).values(enlace_clase=None)
+        )
+        await sesion_demo.commit()
 
 
 async def test_persona_sin_secciones_en_el_periodo(sesion_demo: AsyncSession):
