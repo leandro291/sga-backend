@@ -384,7 +384,8 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 5. **Acta (regla 6):** existe si y solo si venció la fecha límite de la U4 de una sección con evaluaciones. Se crea con
    `cerrada_en` = ese día a las 23:59 de Lima y `cerrada_por` nulo (cierre automático), más una entrada `crear` en `acta` con
    `usuario_id` nulo. Sin planificador es **perezosa e idempotente**: la API la cierra al arrancar (todas las vencidas) y al leer o
-   escribir las notas de una sección; las tarjetas 9.x deben llamar `cerrar_actas_vencidas` o derivarla del calendario (la 8.1 la deriva). Con el acta cerrada, `acta_cerrada` es `true` y nada se edita ni se publica.
+   escribir las notas de una sección; las tarjetas 8.1 y 9.x deben llamar `cerrar_actas_vencidas` o derivarla del calendario. Con el acta cerrada, `acta_cerrada` es `true` y nada se edita ni se publica.
+6. Las calificaciones del estudiante (8.1) derivan el acta del calendario: no llaman `cerrar_actas_vencidas`.
 
 **Orden de mérito (RF-25)**
 1. `GET /api/v1/estudiante/merito` (solo estudiante) devuelve `{promedio_acumulado, periodos: [{periodo, ciclo, merito}]}` con
