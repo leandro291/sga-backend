@@ -856,3 +856,22 @@ async def fechas_limite(session: AsyncSession, periodo_id: int) -> dict[int, dat
         )
     )
     return {unidad: fin for unidad, fin in filas if unidad is not None}
+
+
+async def secciones_con_unidad_vencida(
+    session: AsyncSession, unidad: int, seccion_id: int | None = None
+) -> list[tuple[int, date]]:
+    """`(sección, fecha límite)` de las secciones cuyo `fin_unidad` de esa unidad ya
+    venció; con `seccion_id`, solo esa."""
+    consulta = (
+        select(Seccion.id, EventoCalendario.fin)
+        .join(EventoCalendario, EventoCalendario.periodo_id == Seccion.periodo_id)
+        .where(
+            EventoCalendario.tipo == "fin_unidad",
+            EventoCalendario.unidad_numero == unidad,
+            EventoCalendario.fin < hoy(),
+        )
+    )
+    if seccion_id is not None:
+        consulta = consulta.where(Seccion.id == seccion_id)
+    return [(i, fin) for i, fin in await session.execute(consulta)]
