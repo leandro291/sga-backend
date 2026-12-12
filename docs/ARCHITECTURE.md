@@ -40,7 +40,7 @@ Un módulo por dominio; nombres en español y `snake_case`.
 | `planes_estudio` | planes versionados, cursos, prerrequisitos y equivalencias |
 | `programacion` | periodos, calendario, secciones, grupos, horarios, temas por semana, sílabos y materiales |
 | `matricula` | estudiantes, matrículas y su detalle por sección y grupo; valida y cambia de estado; calcula el horario del estudiante y la nómina de una sección |
-| `evaluacion` | unidades, evaluaciones, notas y actas; calcula el orden de mérito, el historial y el avance, y las notas y el promedio de los alumnos de una sección; lee y guarda la fórmula de calificación (`formula.py`); registra las notas por evaluación y las exporta a Excel (`notas.py`); publica la unidad vigente (`publicacion.py`) y cierra las actas vencidas de forma perezosa (`actas.py`) |
+| `evaluacion` | unidades, evaluaciones, notas y actas; calcula el orden de mérito, el historial y el avance, y las notas y el promedio de los alumnos de una sección; lee y guarda la fórmula de calificación (`formula.py`); registra las notas por evaluación y las exporta a Excel (`notas.py`); publica la unidad vigente por calendario (`publicacion.py`; publicar no cambia cuál es la vigente) y cierra las actas vencidas de forma perezosa (`actas.py`) |
 | `asistencia` | asistencia por sesión e inhabilitación; calcula las faltas y el % de asistencia de una sección |
 | `constancias` | constancia de matrícula con QR (`documento`), reconocimiento sin QR y verificación pública |
 
@@ -241,3 +241,7 @@ el front de publicar notas (6.3). El orden por fases está en [SYSTEM-DESIGN.md]
   importa `app.api.deps`, pero el contrato de capas lo prohíbe (`modules` está debajo de `api`). Hay que llevarlos a
   `app/api/` o cambiar el contrato. Mientras tanto, los endpoints del docente que unen dos módulos (`docente.py`) van
   en `app/api/`.
+- El acta es **perezosa**: no hay planificador, se crea al arrancar la API y al leer o escribir las notas de una sección
+  (`actas.cerrar_actas_vencidas`). Las tarjetas que muestren el acta o lo que depende de ella (8.1 y 9.x) deben llamar a
+  `cerrar_actas_vencidas` o derivar el cierre del calendario (`fin_unidad` de la U4 anterior a `hoy()`), no leer la tabla
+  `acta` a pelo.
