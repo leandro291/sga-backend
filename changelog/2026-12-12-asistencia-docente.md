@@ -26,6 +26,7 @@ Tarjeta 7.1 (RF-26 y RF-27): el docente toma y corrige la asistencia de cada ses
 faltas. El front genera sus tipos con este contrato.
 
 ## Riesgo
-Sin migraciones, tablas ni dependencias. El seed cambia: hay que volver a correr `python -m app.seed`. `ahora()` mezcla la
+Sin migraciones, tablas ni dependencias. El seed cambia: hay que volver a correr `python -m app.seed` y, después,
+`python -m app.seed.clerk` y `python -m app.seed.cloudinary`. `ahora()` mezcla la
 fecha de la demo con la hora real, así que fuera de las 9:40 las sesiones de «hoy» cambian de estado (las pruebas la fijan).
 `app/api/docente.py` crece (unas 370 líneas); si molesta, partirlo en otra tarjeta.
