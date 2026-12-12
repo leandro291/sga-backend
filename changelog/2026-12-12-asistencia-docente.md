@@ -1,7 +1,7 @@
 # feat: registro de asistencia del docente (7.1, back)
 
 - **Fecha:** 2026-12-12
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/40
 - **Spec:** 2026-12-12-asistencia-docente-back.md
 
 ## Qué cambió
