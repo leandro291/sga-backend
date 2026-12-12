@@ -23,7 +23,7 @@ ALVARADO = "2415210302"  # 12, 14, 13 y 15
 CASTILLO = "2315210411"  # 9, 10, 8 y sin U4
 BENDEZU = "2415210305"  # 16, 15, 17 y 18
 RANGO = "La nota debe ser de 0 a 20, con hasta 2 decimales."
-CERRADA = "Solo se pueden cambiar las notas de la unidad vigente."
+CERRADA = "Solo se editan las notas de la unidad vigente si no está publicada."
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
