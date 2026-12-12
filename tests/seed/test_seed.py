@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.db import engine, session_factory
 from app.core.fecha import hoy
+from app.modules.evaluacion.merito import merito_de
 from app.seed import clerk, sembrar
 
 pytestmark = pytest.mark.anyio
@@ -327,8 +328,6 @@ async def test_seed_clerk_pone_codigo_y_contrasena_al_crear_y_al_actualizar(
 
 
 async def test_alejandra_tiene_su_puesto_en_el_orden_de_merito(sesion: AsyncSession):
-    from app.modules.evaluacion.merito import merito_de
-
     await sembrar(sesion)
     persona = await _uno(
         sesion, "SELECT persona_id FROM estudiante WHERE codigo = :c", c=ALEJANDRA
