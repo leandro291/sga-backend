@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class PeriodoDocente(BaseModel):
@@ -144,3 +144,50 @@ class OrdenDeMerito(BaseModel):
 
     promedio_acumulado: float | None
     periodos: list[PeriodoMerito]
+
+
+class UnidadCalificada(BaseModel):
+    """Una unidad del alumno. `nota` (0 a 20) solo sale si la unidad está `publicada`;
+    `sin_publicar` es una unidad vencida que el docente no publicó (cuenta 0) y
+    `pendiente`, la que aún no toca o está vigente. `limite` es su `fin_unidad`."""
+
+    numero: int = Field(ge=1, le=4)
+    nota: float | None
+    estado: Literal["publicada", "sin_publicar", "pendiente"]
+    limite: date | None
+    publicada_el: date | None
+
+
+class EvaluacionCalificada(BaseModel):
+    """Una evaluación de la fórmula del curso; los pesos suman 100."""
+
+    codigo: str
+    nombre: str
+    unidad: int
+    peso: int
+
+
+class CursoCalificado(BaseModel):
+    """Un curso con sus 4 unidades, su fórmula y su `promedio` final (entero), que solo
+    sale con todas las unidades resueltas."""
+
+    codigo: str
+    nombre: str
+    seccion: str
+    docente: str
+    unidades: list[UnidadCalificada]
+    evaluaciones: list[EvaluacionCalificada]
+    promedio: int | None
+
+
+class PeriodoCalificado(BaseModel):
+    periodo: str
+    estado: Literal["en_curso", "finalizado"]
+    cursos: list[CursoCalificado]
+
+
+class CalificacionesEstudiante(BaseModel):
+    """«Registro de Calificaciones»: sus periodos ya empezados, del más nuevo al más
+    viejo."""
+
+    periodos: list[PeriodoCalificado]
