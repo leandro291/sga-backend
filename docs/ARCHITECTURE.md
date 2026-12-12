@@ -18,7 +18,7 @@ sga-backend/
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, `/docente/inicio`, `/docente/material`, subir, agregar enlaces, renombrar y quitar material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/cursos`, `/estudiante/material`, `/estudiante/horario/excel`; incluye el router de `docente.py`
+│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, `/docente/inicio`, `/docente/material`, subir, agregar enlaces, renombrar y quitar material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/cursos`, `/estudiante/merito`, `/estudiante/material`, `/estudiante/horario/excel`; incluye el router de `docente.py`
 │   │   ├── docente.py       # `/docente/secciones`, `/secciones/{id}/alumnos` (une notas y faltas por `detalle_id`, sección 3) `/secciones/{id}/formula` y `/secciones/{id}/notas` (con su `/excel`) y `/secciones/{id}/unidades/{n}/publicar`
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
 │   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), Cloudinary (`archivos.py`), errores (*)
@@ -40,7 +40,7 @@ Un módulo por dominio; nombres en español y `snake_case`.
 | `planes_estudio` | planes versionados, cursos, prerrequisitos y equivalencias |
 | `programacion` | periodos, calendario, secciones, grupos, horarios, temas por semana, sílabos y materiales |
 | `matricula` | estudiantes, matrículas y su detalle por sección y grupo; valida y cambia de estado; calcula el horario del estudiante y la nómina de una sección |
-| `evaluacion` | unidades, evaluaciones, notas y actas; calcula el orden de mérito, el historial y el avance, y las notas y el promedio de los alumnos de una sección; lee y guarda la fórmula de calificación (`formula.py`); registra las notas por evaluación y las exporta a Excel (`notas.py`); publica la unidad vigente por calendario (`publicacion.py`; publicar no cambia cuál es la vigente) y cierra las actas vencidas de forma perezosa (`actas.py`) |
+| `evaluacion` | unidades, evaluaciones, notas y actas; calcula el historial y el avance, y las notas y el promedio de los alumnos de una sección; lee y guarda la fórmula de calificación (`formula.py`); registra las notas por evaluación y las exporta a Excel (`notas.py`); publica la unidad vigente por calendario (`publicacion.py`; publicar no cambia cuál es la vigente) y cierra las actas vencidas de forma perezosa (`actas.py`); calcula el orden de mérito al pedirlo, sin guardarlo (`merito.py`: `merito_de`, que usará la 9.3, y `orden_de_merito`) |
 | `asistencia` | asistencia por sesión e inhabilitación; calcula las faltas y el % de asistencia de una sección |
 | `constancias` | constancia de matrícula con QR (`documento`), reconocimiento sin QR y verificación pública |
 
