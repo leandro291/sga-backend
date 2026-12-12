@@ -11,7 +11,7 @@
   </style>
 </head>
 <body>
-  <header><strong>Sistema de Gestión Académica</strong></header>
+  {% block cabecera %}<header><strong>Sistema de Gestión Académica</strong></header>{% endblock %}
   <main>{% block contenido %}{% endblock %}</main>
   {% if qr %}
   <div class="qr">
