@@ -380,11 +380,11 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    evaluaciones}}`.
 4. Tras publicar, la unidad queda cerrada: no admite notas ni cambios de peso en la fórmula (`409`) y la fórmula sale `bloqueada`
    si no queda ninguna unidad abierta. **No pasa a ser editable la siguiente:** la vigente sigue siendo la misma hasta su
-   fecha límite (regla 11). Lo que el alumno ve es de la 8.1.
+   fecha límite (regla 11). Lo que el alumno ve está en el flujo «Calificaciones del estudiante (RF-24)».
 5. **Acta (regla 6):** existe si y solo si venció la fecha límite de la U4 de una sección con evaluaciones. Se crea con
    `cerrada_en` = ese día a las 23:59 de Lima y `cerrada_por` nulo (cierre automático), más una entrada `crear` en `acta` con
    `usuario_id` nulo. Sin planificador es **perezosa e idempotente**: la API la cierra al arrancar (todas las vencidas) y al leer o
-   escribir las notas de una sección; las tarjetas 8.1 y 9.x deben llamar `cerrar_actas_vencidas` o derivarla del calendario. Con el acta cerrada, `acta_cerrada` es `true` y nada se edita ni se publica.
+   escribir las notas de una sección; las tarjetas 9.x deben llamar `cerrar_actas_vencidas` o derivarla del calendario (la 8.1 la deriva). Con el acta cerrada, `acta_cerrada` es `true` y nada se edita ni se publica.
 
 **Orden de mérito (RF-25)**
 1. `GET /api/v1/estudiante/merito` (solo estudiante) devuelve `{promedio_acumulado, periodos: [{periodo, ciclo, merito}]}` con
@@ -401,6 +401,20 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 7. **Contrato para la 9.3 (reconocimiento):** `evaluacion.merito.merito_de(session, persona_id, periodo_id) -> Merito | None`
    (`None` si el periodo no está publicado o el alumno no tiene matrícula completada ni notas en él). Solo lee: sin commit ni
    auditoría.
+
+**Calificaciones del estudiante (RF-24)**
+1. `GET /api/v1/estudiante/calificaciones` (solo estudiante; el alumno sale del token) devuelve `{periodos: [{periodo, estado,
+   cursos: [{codigo, nombre, seccion, docente, unidades, evaluaciones, promedio}]}]}` con los periodos ya empezados de su
+   matrícula `completado`, del más nuevo al más viejo (borrador y periodo futuro no salen); `evaluaciones` son los pesos de la
+   fórmula. Solo lee: **sin `commit`, sin `cerrar_actas_vencidas` y sin crear actas**; el acta se deriva del calendario.
+2. **Unidad publicada** = alguna de sus evaluaciones tiene `publicada_en`. `nota` solo se llena si está publicada: la que el
+   docente escribió en la unidad vigente **no se ve nunca** hasta publicar (el docente sí la ve, `alumnos_con_notas`).
+3. **`estado` de la unidad:** `publicada`; `sin_publicar` si venció su `fin_unidad` sin publicar (queda en blanco y cuenta 0,
+   regla 11); `pendiente` si no (aún no toca o está vigente). Una unidad sin evaluaciones es `pendiente` y no cuenta ni
+   bloquea. `limite` es el `fin_unidad` y `publicada_el`, la fecha de Lima de la publicación.
+4. **`promedio`** (entero, regla 10, el mismo cálculo del docente) solo si ninguna unidad con evaluaciones está `pendiente`; si
+   no, `null`. Una unidad publicada con notas faltantes sale con `nota` `null` y cuenta 0.
+5. Sin campo «aprobado»: 11 es la nota aprobatoria (`NOTA_MINIMA`) y el front la usa solo para el color.
 
 **Registro de asistencia (RF-26, RF-27)**
 1. **Sesión** = `(horario_id, semana)`: un bloque de la sección (teoría) o de uno de sus grupos (práctica o laboratorio),
