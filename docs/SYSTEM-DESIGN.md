@@ -437,7 +437,12 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    le suma el titular y la fecha de emisión (hora de Lima), arma el HTML con la plantilla `constancia.html` y un QR que
    apunta a `/verificar/{código}`, y escribe el código también en texto por si el QR no se lee. Una hoja A4.
 3. WeasyPrint genera el PDF fuera del bucle async y se entrega. Detalle técnico: [ARCHITECTURE.md](ARCHITECTURE.md).
-4. El reconocimiento de mérito no se guarda: se genera en PDF al pedirlo, sin QR, y su N.º de registro se calcula.
+4. **Reconocimiento de mérito (RF-25, RF-32):** `GET /api/v1/estudiante/merito/{periodo}/reconocimiento` (solo estudiante;
+   `periodo` es el código) entrega un PDF A4 solo si `evaluacion.merito.merito_de` da `puesto ≤ 3` (con empate puede haber más
+   de tres en el podio; el texto dice «(compartido)»). Periodo inexistente, en curso o fuera del podio responde un solo `404`
+   «No figuras entre los tres primeros puestos de ese periodo.». Es de solo lectura: **sin QR, sin `documento`, sin auditoría
+   y sin `commit`**; se genera al pedirlo y su N.º de registro se calcula: `OM-{periodo}-{puesto:03d}-{código_estudiante}`.
+   La fecha de emisión es `hoy()`. Responde `Content-Disposition: inline; filename="Reconocimiento_{periodo}.pdf"`.
 
 **Verificación pública (`/verificar/{código}`)**
 1. Quien escanea el QR abre la página pública del front, sin sesión.
