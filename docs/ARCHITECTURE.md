@@ -207,7 +207,7 @@ material y miran su sección); si no existe o es ajena, `403` sin decir cuál. E
 
 ## 9. Qué existe hoy y qué viene
 
-**Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
+**Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra las actas vencidas al arrancar, sin impedir que la API suba si la BD no responde, y cierra el engine; CORS), `app/api/router.py`
 (`GET /api/v1/salud`, `GET /api/v1/yo`, el público `GET /api/v1/verificar/{codigo}`,
 `POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio`, `GET /api/v1/docente/inicio`, `GET /api/v1/estudiante/cursos`, `GET /api/v1/estudiante/material`, `GET /api/v1/estudiante/horario/excel` y `GET /api/v1/matricula/{periodo}/constancia`), `app/api/docente.py` (`GET /api/v1/docente/secciones`, `GET /api/v1/secciones/{seccion_id}/alumnos` y `GET` y `PUT /api/v1/secciones/{seccion_id}/formula`, `GET` y `PUT /api/v1/secciones/{seccion_id}/notas` `GET /api/v1/secciones/{seccion_id}/notas/excel` y `POST /api/v1/secciones/{seccion_id}/unidades/{numero}/publicar`, solo docente; una sección ajena o inexistente da `403` y un id fuera de 1 a 2^63 - 1, `422`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,

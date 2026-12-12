@@ -104,17 +104,7 @@ async def registro_de_notas(
     )
     notas = {(detalle, i): nota for detalle, i, nota in filas}
     editables = [e for e in evaluaciones if e.unidad_numero == abierta]
-    publicadas = {
-        n: max(
-            (
-                e.publicada_en
-                for e in evaluaciones
-                if e.unidad_numero == n and e.publicada_en
-            ),
-            default=None,
-        )
-        for n in range(1, 5)
-    }
+    publicadas = _publicadas(evaluaciones)
     alumnos = [
         AlumnoDeNotas(
             detalle_id=a.detalle_id,
@@ -172,8 +162,24 @@ def _unidad_abierta(
 ) -> int | None:
     """La única unidad que se edita: la vigente, si no tiene evaluaciones publicadas."""
     vigente = formula.unidad_vigente(limites)
-    publicada = any(e.publicada_en for e in evaluaciones if e.unidad_numero == vigente)
-    return None if publicada else vigente
+    if vigente is None or _publicadas(evaluaciones)[vigente]:
+        return None
+    return vigente
+
+
+def _publicadas(evaluaciones: list[Evaluacion]) -> dict[int, datetime | None]:
+    """Por unidad, cuándo se publicó (la última evaluación publicada) o `None`."""
+    return {
+        n: max(
+            (
+                e.publicada_en
+                for e in evaluaciones
+                if e.unidad_numero == n and e.publicada_en
+            ),
+            default=None,
+        )
+        for n in range(1, 5)
+    }
 
 
 def _a_float(nota: Decimal | None) -> float | None:

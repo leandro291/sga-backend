@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-11
 - **PR:** https://github.com/leandro291/sga-backend/pull/35
-- **Spec:** sin spec (corrección de hallazgos del reviewer; historial abajo)
+- **Spec:** Sin spec (decisión del director)
 
 ## Qué cambió
 - `POST /api/v1/secciones/{seccion_id}/unidades/{numero}/publicar` (solo docente, sección suya): pone `publicada_en` en todas las
@@ -33,3 +33,5 @@ llamar `cerrar_actas_vencidas` o derivarla del calendario. Lo que ve el alumno e
 - «Unidad vigente» pasa de «la menor no cerrada» (publicar la U1 en la semana 2 dejaba la U2 editable) a la definida por calendario.
 - Se quita la exigencia de unidad completa; `notas_faltantes` deja al front avisar cuántas faltan.
 - Regla 11 de `SYSTEM-DESIGN.md` reescrita; el acta perezosa queda documentada en `ARCHITECTURE.md` y `SYSTEM-DESIGN.md`.
+- Pruebas nuevas: unidad publicada con una evaluación sin nota (la que está cuenta, la que falta vale 0) y arranque de la API con la
+  BD caída. `ARCHITECTURE.md` y `SYSTEM-DESIGN.md` mencionan el cierre de actas al arrancar y las unidades publicadas en el promedio.

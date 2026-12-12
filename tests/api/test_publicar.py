@@ -11,7 +11,8 @@ from app.core.config import settings
 from app.core.fecha import LIMA
 from app.main import app
 from app.modules.auditoria.models import Auditoria
-from app.modules.evaluacion.models import Acta, Evaluacion
+from app.modules.evaluacion.models import Acta, Calificacion, Evaluacion
+from app.modules.evaluacion.service import alumnos_con_notas
 from app.modules.programacion.models import Seccion
 
 pytestmark = pytest.mark.anyio
@@ -156,6 +157,45 @@ async def test_publica_con_notas_faltantes_y_estas_cuentan_0(
     assert _alumno(cuerpo, CASTILLO)["notas"]["P1U4"] is None  # sigue en blanco
     assert _alumno(cuerpo, CASTILLO)["prom_final"] == 7  # (9 + 10 + 8 + 0) / 4
     assert (await _publicadas(sesion_demo, seccion))["P1U4"] is True
+
+
+async def test_unidad_publicada_con_una_evaluacion_sin_nota_cuenta_solo_esa_en_0(
+    seccion: int, sesion_demo: AsyncSession, villanueva: int
+):
+    """U4 con dos evaluaciones (P1U4 y EF), de 25 cada una, publicada: Castillo tiene
+    P1U4 = 12 y a EF le falta. La nota que está cuenta y la que falta vale 0."""
+    sesion_demo.add(
+        Evaluacion(
+            seccion_id=seccion,
+            codigo="EF",
+            nombre="Examen final",
+            peso=25,
+            unidad_numero=4,
+        )
+    )
+    await sesion_demo.flush()
+    try:
+        sin_notas = await alumnos_con_notas(sesion_demo, villanueva, seccion)
+        detalle = next(a.detalle_id for a in sin_notas.alumnos if a.codigo == CASTILLO)
+        p1u4 = await sesion_demo.scalar(
+            select(Evaluacion.id).where(
+                Evaluacion.seccion_id == seccion, Evaluacion.codigo == "P1U4"
+            )
+        )
+        assert p1u4
+        sesion_demo.add(Calificacion(evaluacion_id=p1u4, detalle_id=detalle, nota=12))
+        await sesion_demo.flush()
+        await sesion_demo.execute(
+            update(Evaluacion)
+            .where(Evaluacion.seccion_id == seccion, Evaluacion.unidad_numero == 4)
+            .values(publicada_en=datetime.now(LIMA))
+        )
+        publicada = await alumnos_con_notas(sesion_demo, villanueva, seccion)
+    finally:
+        await sesion_demo.rollback()
+    castillo = next(a for a in publicada.alumnos if a.codigo == CASTILLO)
+    assert castillo.unidades[3].nota is None  # la unidad sigue en blanco
+    assert castillo.promedio == 8  # (9 + 10 + 8 + 12 + 0) / 5 = 7,8; sin la rama, 5
 
 
 async def test_publicar_dos_veces_o_una_unidad_vencida_responde_409(

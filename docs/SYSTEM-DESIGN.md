@@ -311,8 +311,8 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    (`fin_unidad` anterior a hoy) con alguna evaluación sin publicar queda en blanco y **cuenta 0** (reglas 10 y 11); la
    unidad vigente muestra y cuenta su nota aunque no esté publicada, porque es el registro del docente. Una unidad
    **publicada** con notas faltantes sigue en blanco, pero cuenta con 0 solo en las evaluaciones que faltan.
-5. **Promedio** = `Σ(peso·nota) / Σ(peso)` de las evaluaciones de las unidades que cuentan (las vencidas y las que ya
-   tienen nota; una vencida en blanco aporta 0 con su peso), sin redondeos intermedios y entero con la mitad hacia arriba
+5. **Promedio** = `Σ(peso·nota) / Σ(peso)` de las evaluaciones de las unidades que cuentan (las vencidas, las que ya
+   tienen nota y las publicadas; una vencida en blanco aporta 0 con su peso y, en una publicada, las notas que faltan valen 0), sin redondeos intermedios y entero con la mitad hacia arriba
    (regla 10); `null` si ninguna cuenta. `promedio_parcial` del resumen es la media de los promedios de la sección, con
    un decimal.
 6. **Faltas** = marcas `F`; `J` no cuenta y `T` no es falta. **Asistencia %** = `100 − faltas / programadas`, entero con la
