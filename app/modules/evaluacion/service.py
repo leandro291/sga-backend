@@ -215,6 +215,16 @@ def _nota_de_unidad(
     return (suma / pesos).quantize(_CENTESIMAS, ROUND_HALF_UP)
 
 
+def _valor(
+    nota: Decimal | None, nota_unidad: Decimal | None, publicada: bool
+) -> Decimal:
+    """Lo que aporta una evaluación al promedio de una unidad que cuenta: su nota, o 0
+    si la unidad quedó en blanco o la unidad está publicada y a ella le falta."""
+    if nota is not None and (nota_unidad is not None or publicada):
+        return nota
+    return Decimal(0)
+
+
 def _promedio(evaluaciones: list[tuple[int, Decimal]]) -> int | None:
     """`Σ(peso·nota) / Σ(peso)` de las evaluaciones (peso, nota) de las unidades que
     cuentan, entero, mitad hacia arriba (regla 10)."""
@@ -239,7 +249,8 @@ async def alumnos_con_notas(
     """Los alumnos de una sección del docente con la nota de cada unidad (U1 a U4), su
     promedio y la media de los promedios. Solo lee. Una unidad no vencida muestra y
     cuenta su nota si existe, publicada o no; una vencida sin publicar queda en blanco
-    y cuenta 0. `SinPermiso` si la sección no existe o es ajena."""
+    y cuenta 0; una publicada con notas faltantes las cuenta 0. `SinPermiso` si la
+    sección no existe o es ajena."""
     seccion = await programacion.seccion_del_docente(session, persona_id, seccion_id)
     alumnos = await matricula.alumnos_de_seccion(session, seccion_id)
     limites = await programacion.fechas_limite(session, seccion.periodo_id)
@@ -270,6 +281,7 @@ async def alumnos_con_notas(
     for detalle_id, evaluacion_id, nota in filas:
         notas.setdefault(detalle_id, {})[evaluacion_id] = nota
 
+    publicada = {n: any(p for _, _, p in evaluaciones.get(n, [])) for n in range(1, 5)}
     resultado: list[AlumnoConNotas] = []
     for a in alumnos:
         propias = notas.get(a.detalle_id, {})
@@ -277,11 +289,12 @@ async def alumnos_con_notas(
             n: _nota_de_unidad(evaluaciones.get(n, []), propias, vencida=vencida[n])
             for n in range(1, 5)
         }
-        # Cuentan las unidades con nota y las vencidas; en blanco, todo vale 0.
+        # Cuentan las unidades con nota, las vencidas y las publicadas; en blanco vale 0
+        # (en una publicada, solo la nota que falta).
         cuentan = [
-            (peso, Decimal(0) if nota is None else propias[i])
+            (peso, _valor(propias.get(i), nota, publicada[n]))
             for n, nota in por_unidad.items()
-            if nota is not None or vencida[n]
+            if nota is not None or vencida[n] or publicada[n]
             for i, peso, _ in evaluaciones.get(n, [])
         ]
         resultado.append(

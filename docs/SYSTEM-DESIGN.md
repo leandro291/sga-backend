@@ -141,7 +141,7 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
     fórmula**, `Σ(peso·nota) / Σ(peso)` de las evaluaciones, y **entero con redondeo «mitad hacia arriba»: 10,5 sube a
     11**. Se calcula igual aunque falte una unidad: la que quedó en blanco (no publicada al vencer su plazo) **cuenta
     como 0**, con su peso. Ej. con 4 × 25 %: U1 14, U2 12, U3 15, U4 en blanco → (14+12+15+0)/4 = 10,25 → 10,
-    desaprobado. Con 15/35/15/35 % y notas 14, 8, 14, 14 → 11,9 → 12. El acta se cierra igual al vencer la U4.
+    desaprobado. Una unidad publicada con notas faltantes también las cuenta 0 (solo las que faltan). Con 15/35/15/35 % y notas 14, 8, 14, 14 → 11,9 → 12. El acta se cierra igual al vencer la U4.
 11. La **unidad vigente** se define **por calendario**: es la de menor número cuya **fecha límite** aún no venció, la
     que corresponde a las semanas en curso (U1: 1–4, U2: 5–8, U3: 9–12, U4: 13–16). La fecha límite de cada unidad es
     el último día de sus semanas (`fin_unidad` del calendario académico: semana 4, 8, 12 y 16; la de la U4 es el 18 de
@@ -311,9 +311,11 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 3. **Alumno** = detalle de una matrícula `completado` de la sección; un borrador reserva cupo pero no cuenta (§7, matrícula).
 4. **Nota de unidad** = `Σ(peso·nota) / Σ(peso)` de sus evaluaciones, o `null` si falta alguna. Una unidad **vencida**
    (`fin_unidad` anterior a hoy) con alguna evaluación sin publicar queda en blanco y **cuenta 0** (reglas 10 y 11); la
-   unidad vigente muestra y cuenta su nota aunque no esté publicada, porque es el registro del docente.
-5. **Promedio** = `Σ(peso·nota) / Σ(peso)` de las evaluaciones de las unidades que cuentan (las vencidas y las que ya
-   tienen nota; una vencida en blanco aporta 0 con su peso), sin redondeos intermedios y entero con la mitad hacia arriba
+   unidad vigente muestra y cuenta su nota aunque no esté publicada, porque es el registro del docente. Una unidad
+   **publicada** con notas faltantes sigue en blanco, pero cuenta con 0 solo en las evaluaciones que faltan.
+5. **Promedio** = `Σ(peso·nota) / Σ(peso)` de las evaluaciones de las unidades que cuentan (las vencidas, las que ya
+   tienen nota y las publicadas; una vencida en blanco aporta 0 con su peso y, en una publicada, las notas que faltan
+   valen 0), sin redondeos intermedios y entero con la mitad hacia arriba
    (regla 10); `null` si ninguna cuenta. `promedio_parcial` del resumen es la media de los promedios de la sección, con
    un decimal.
 6. **Faltas** = marcas `F`; `J` no cuenta y `T` no es falta. **Asistencia %** = `100 − faltas / programadas`, entero con la
@@ -340,8 +342,8 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 
 **Registro de notas (RF-22, RF-47)**
 1. `GET /api/v1/secciones/{seccion_id}/notas` (solo docente, sección suya; si no existe o es ajena, `403`) devuelve las
-   evaluaciones de la fórmula con su peso y si son `editable`, el estado de las 4 unidades (fecha límite, `publicada`,
-   `vencida`), el resumen (alumnos, notas `registradas` y `esperadas` de las evaluaciones editables) y, por alumno, su nota
+   evaluaciones de la fórmula con su peso y si son `editable`, `acta_cerrada`, el estado de las 4 unidades (fecha límite,
+   `publicada`, `publicada_en`, `vencida`, `notas_faltantes`), el resumen (alumnos, notas `registradas` y `esperadas` de las evaluaciones editables) y, por alumno, su nota
    en cada evaluación (`null` = sin nota) y su `prom_final` (regla 10, el mismo cálculo de «Secciones y alumnos»).
 2. `PUT` en la misma ruta recibe solo las celdas cambiadas, `{"notas": [{"detalle_id", "codigo", "nota"}]}`; `nota` vacía
    (`null`) borra la nota, no la deja en 0. Devuelve lo mismo que el `GET`.
@@ -360,6 +362,26 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 7. `GET /api/v1/secciones/{seccion_id}/notas/excel` (RF-47) entrega el `.xlsx` con `N.º`, `Código`, `Apellidos y nombres`,
    una columna por evaluación (`P1U4 (25 %)`) y `PROM FINAL`; las notas van como números. Nombre
    `Notas_{curso}_{sección}.xlsx`. El front no recalcula el promedio.
+
+**Publicar unidad y cierre del acta (RF-22, RF-23)**
+1. `POST /api/v1/secciones/{seccion_id}/unidades/{numero}/publicar` (solo docente, sección suya; `numero` de 1 a 4, si no `422`)
+   pone `publicada_en` en todas las evaluaciones de la unidad y devuelve el mismo cuerpo que `GET …/notas`. Sin cuerpo. No se
+   puede deshacer desde la app (despublicar y habilitar una unidad vencida son futuros).
+2. Solo se publica la **unidad vigente por calendario** (regla 11), y **se puede publicar con notas faltantes**: quedan en
+   blanco y cuentan 0 en el promedio (regla 10). `GET …/notas` expone cuántas faltan en `unidades[].notas_faltantes` (celdas
+   alumno por evaluación sin nota) para que el front pida confirmación; el backend solo valida. `409` con texto: «La unidad
+   no tiene evaluaciones.», «La unidad ya está publicada.», «La unidad venció: ya no se puede publicar.», «Solo se puede
+   publicar la unidad vigente.» o «La sección no tiene alumnos.».
+3. Una transacción que bloquea las filas `unidad` de la sección con `FOR UPDATE` (como el guardado de notas): una publicación y un
+   guardado no se cruzan. Deja una entrada `actualizar` en `seccion` con `cambios.publicacion = {antes: null, despues: {unidad,
+   evaluaciones}}`.
+4. Tras publicar, la unidad queda cerrada: no admite notas ni cambios de peso en la fórmula (`409`) y la fórmula sale `bloqueada`
+   si no queda ninguna unidad abierta. **No pasa a ser editable la siguiente:** la vigente sigue siendo la misma hasta su
+   fecha límite (regla 11). Lo que el alumno ve es de la 8.1.
+5. **Acta (regla 6):** existe si y solo si venció la fecha límite de la U4 de una sección con evaluaciones. Se crea con
+   `cerrada_en` = ese día a las 23:59 de Lima y `cerrada_por` nulo (cierre automático), más una entrada `crear` en `acta` con
+   `usuario_id` nulo. Sin planificador es **perezosa e idempotente**: la API la cierra al arrancar (todas las vencidas) y al leer o
+   escribir las notas de una sección; las tarjetas 8.1 y 9.x deben llamar `cerrar_actas_vencidas` o derivarla del calendario. Con el acta cerrada, `acta_cerrada` es `true` y nada se edita ni se publica.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de

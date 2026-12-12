@@ -2,7 +2,7 @@
 alumno, y su Excel. Solo se edita la unidad **vigente** por calendario (regla 11), y
 mientras no esté publicada."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, Field
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.excel import generar_xlsx
 from app.core.fecha import hoy
 from app.modules.auditoria import service as auditoria
-from app.modules.evaluacion import formula
+from app.modules.evaluacion import actas, formula
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.models import Calificacion, Evaluacion, Unidad
 from app.modules.identidad import service as identidad
@@ -36,7 +36,10 @@ class UnidadDeNotas(BaseModel):
     numero: int
     limite: date | None
     publicada: bool
+    publicada_en: datetime | None
     vencida: bool
+    # Celdas (alumno por evaluación) sin nota: el front avisa antes de publicar.
+    notas_faltantes: int
 
 
 class AlumnoDeNotas(BaseModel):
@@ -57,6 +60,8 @@ class ResumenDeNotas(BaseModel):
 
 class RegistroDeNotas(BaseModel):
     evaluaciones: list[EvaluacionDeNotas]
+    # Vencida la U4 (regla 6) nada se edita ni se publica.
+    acta_cerrada: bool
     unidades: list[UnidadDeNotas]
     resumen: ResumenDeNotas
     alumnos: list[AlumnoDeNotas]
@@ -86,9 +91,11 @@ async def registro_de_notas(
 ) -> RegistroDeNotas:
     """Las notas de una sección del docente. `SinPermiso` si no existe o es ajena."""
     seccion = await programacion.seccion_del_docente(session, persona_id, seccion_id)
+    await actas.cerrar_actas_vencidas(session, seccion_id)
     evaluaciones = await formula.evaluaciones_de(session, seccion_id)
     limites = await programacion.fechas_limite(session, seccion.periodo_id)
-    abierta = _unidad_abierta(evaluaciones, limites)
+    publicadas = _publicadas(evaluaciones)
+    abierta = _unidad_abierta(publicadas, limites)
     hoy_ = hoy()
     con_promedio = await evaluacion.alumnos_con_notas(session, persona_id, seccion_id)
     filas = await session.execute(
@@ -112,6 +119,7 @@ async def registro_de_notas(
         for a in con_promedio.alumnos
     ]
     return RegistroDeNotas(
+        acta_cerrada=await actas.acta_cerrada(session, seccion_id),
         evaluaciones=[
             EvaluacionDeNotas(
                 codigo=e.codigo,
@@ -126,10 +134,15 @@ async def registro_de_notas(
             UnidadDeNotas(
                 numero=n,
                 limite=limites.get(n),
-                publicada=any(
-                    e.publicada_en for e in evaluaciones if e.unidad_numero == n
-                ),
+                publicada=bool(publicadas.get(n)),
+                publicada_en=publicadas.get(n),
                 vencida=n in limites and limites[n] < hoy_,
+                notas_faltantes=sum(
+                    a.notas[e.codigo] is None
+                    for a in alumnos
+                    for e in evaluaciones
+                    if e.unidad_numero == n
+                ),
             )
             for n in range(1, 5)
         ],
@@ -145,12 +158,28 @@ async def registro_de_notas(
 
 
 def _unidad_abierta(
-    evaluaciones: list[Evaluacion], limites: dict[int, date]
+    publicadas: dict[int, datetime | None], limites: dict[int, date]
 ) -> int | None:
     """La única unidad que se edita: la vigente, si no tiene evaluaciones publicadas."""
     vigente = formula.unidad_vigente(limites)
-    publicada = any(e.publicada_en for e in evaluaciones if e.unidad_numero == vigente)
-    return None if publicada else vigente
+    if vigente is None or publicadas[vigente]:
+        return None
+    return vigente
+
+
+def _publicadas(evaluaciones: list[Evaluacion]) -> dict[int, datetime | None]:
+    """Por unidad, cuándo se publicó (la última evaluación publicada) o `None`."""
+    return {
+        n: max(
+            (
+                e.publicada_en
+                for e in evaluaciones
+                if e.unidad_numero == n and e.publicada_en
+            ),
+            default=None,
+        )
+        for n in range(1, 5)
+    }
 
 
 def _a_float(nota: Decimal | None) -> float | None:
@@ -206,7 +235,7 @@ async def guardar_notas(
     if not {d for d, _ in celdas} <= alumnos:
         raise NotaInvalida("Hay un alumno que no es de esta sección.")
     limites = await programacion.fechas_limite(session, seccion.periodo_id)
-    abierta = _unidad_abierta(evaluaciones, limites)
+    abierta = _unidad_abierta(_publicadas(evaluaciones), limites)
     if any(por_codigo[c].unidad_numero != abierta for _, c in celdas):
         raise NotaBloqueada(
             "Solo se editan las notas de la unidad vigente si no está publicada."
