@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-11
 - **PR:** https://github.com/leandro291/sga-backend/pull/36
-- **Spec:** 2026-12-11-programacion-horaria-docente.md
+- **Spec:** sin spec (corrección de hallazgos del reviewer; historial en este changelog)
 
 ## Qué cambió
 - `GET /api/v1/docente/inicio`: cada sección suma `enlace_clase` (su aula virtual, `null` si no tiene) y cada bloque suma
