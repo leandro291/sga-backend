@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-12-11
 - **PR:** https://github.com/leandro291/sga-backend/pull/34
-- **Spec:** sin spec (corrección de hallazgos del reviewer; historial abajo)
+- **Spec:** Sin spec (decisión del director)
 
 ## Qué cambió
 - `GET /api/v1/secciones/{seccion_id}/notas` (solo docente, sección suya): evaluaciones de la fórmula con su peso y si son
