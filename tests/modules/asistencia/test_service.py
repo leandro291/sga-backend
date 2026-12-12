@@ -1,10 +1,16 @@
+from datetime import time
+
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.asistencia.models import Asistencia
 from app.modules.asistencia.service import asistencia_de_seccion, esta_inhabilitado
 from app.modules.matricula.service import alumnos_de_seccion
+from app.modules.planes_estudio.models import Curso
+from app.modules.programacion import service as programacion
+from app.modules.programacion.models import Grupo, Horario, Periodo, Seccion
+from app.modules.programacion.service import bloques_del_alumno
 
 pytestmark = pytest.mark.anyio
 
@@ -144,3 +150,45 @@ async def test_las_clases_registradas_de_demo_dejan_una_pendiente_por_seccion(
         ("ISEE504", "01S"): (27, 32),  # 28 con marcas menos la última empezada
         ("ISEE302", "03S"): (25, 32),
     }
+
+
+async def test_el_alumno_ve_los_bloques_de_su_seccion_y_de_su_grupo(
+    sesion_demo: AsyncSession,
+):
+    seccion = await sesion_demo.scalar(  # ISEE502 01S 2026B: no es de Villanueva
+        select(Seccion.id)
+        .join(Curso, Curso.id == Seccion.curso_id)
+        .join(Periodo, Periodo.id == Seccion.periodo_id)
+        .where(Curso.codigo == "ISEE502", Seccion.codigo == "01S")
+        .where(Periodo.codigo == "2026B")
+    )
+    assert seccion
+    pares, detalle = await _pares(sesion_demo, seccion)
+    (grupo,) = (g for d, g in pares if d == detalle)
+    assert grupo is not None
+    todos = await programacion.bloques_por_seccion(sesion_demo, seccion)
+    aula = await sesion_demo.scalar(select(Horario.aula_id).limit(1))
+    assert aula
+    ajeno = Grupo(seccion_id=seccion, codigo="99P", cupo=5)
+    sesion_demo.add(ajeno)
+    await sesion_demo.flush()
+    sesion_demo.add(
+        Horario(
+            grupo_id=ajeno.id,
+            tipo="P",
+            dia=2,
+            hora_inicio=time(8),
+            hora_fin=time(10),
+            aula_id=aula,
+        )
+    )
+    try:
+        await sesion_demo.flush()
+        suyos = await bloques_del_alumno(sesion_demo, seccion, grupo)
+        assert [(b.tipo, b.grupo) for b in suyos if b.grupo is None] == [("T", None)]
+        assert {b.grupo for b in suyos} == {None, "02P"}  # sin el 99P
+        assert len(suyos) == 2  # la teoría y la práctica de su grupo
+        sin_grupo = await bloques_del_alumno(sesion_demo, seccion, None)
+        assert len(sin_grupo) == todos.seccion
+    finally:
+        await sesion_demo.rollback()
