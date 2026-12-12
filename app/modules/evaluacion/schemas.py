@@ -118,3 +118,29 @@ class NotasDeSeccion(BaseModel):
 
     promedio_parcial: float | None
     alumnos: list[AlumnoConNotas]
+
+
+class Merito(BaseModel):
+    """Su lugar entre quienes cursaron el mismo ciclo en un periodo: `puesto` de
+    `total`, su `promedio` ponderado (2 decimales) y si otro comparte ese promedio."""
+
+    puesto: int
+    total: int
+    promedio: float
+    ciclo: int
+    empate: bool
+
+
+class PeriodoMerito(BaseModel):
+    """Un periodo del alumno; `merito` es `None` mientras está en curso."""
+
+    periodo: str
+    ciclo: int
+    merito: Merito | None
+
+
+class OrdenDeMerito(BaseModel):
+    """«Orden de Mérito»: del periodo más nuevo al más viejo."""
+
+    promedio_acumulado: float | None
+    periodos: list[PeriodoMerito]
