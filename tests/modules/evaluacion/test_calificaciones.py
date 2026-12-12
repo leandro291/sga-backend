@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.fecha import LIMA
 from app.modules.evaluacion.calificaciones import (
     _unidad,  # pyright: ignore[reportPrivateUsage]
     calificaciones_del_estudiante,
@@ -53,6 +54,20 @@ async def _isee504(
     return secciones_2026b["ISEE504", "02S"], curso
 
 
+async def _detalle(session: AsyncSession, seccion: int) -> int:
+    """El `detalle_id` de Alejandra en esa sección."""
+    return (
+        await session.execute(
+            select(DetalleMatricula.id)
+            .join(Matricula, Matricula.id == DetalleMatricula.matricula_id)
+            .where(
+                DetalleMatricula.seccion_id == seccion,
+                Matricula.estudiante_id == await _alejandra(session),
+            )
+        )
+    ).scalar_one()
+
+
 async def _evaluaciones(session: AsyncSession, seccion: int, unidad: int) -> list[int]:
     return list(
         await session.scalars(
@@ -69,15 +84,7 @@ async def test_unidad_sin_publicar_no_muestra_la_nota(
     secciones_2026b: dict[tuple[str, str], int],
 ):
     seccion = secciones_2026b["ISEE504", "02S"]
-    detalle = await sesion_demo.scalar(
-        select(DetalleMatricula.id)
-        .join(Matricula, Matricula.id == DetalleMatricula.matricula_id)
-        .where(
-            DetalleMatricula.seccion_id == seccion,
-            Matricula.estudiante_id == await _alejandra(sesion_demo),
-        )
-    )
-    assert detalle
+    detalle = await _detalle(sesion_demo, seccion)
     for evaluacion in await _evaluaciones(sesion_demo, seccion, 4):
         sesion_demo.add(
             Calificacion(evaluacion_id=evaluacion, detalle_id=detalle, nota=Decimal(18))
@@ -147,6 +154,30 @@ async def test_vencida_sin_publicar_cuenta_cero(
         "sin_publicar",
     ]
     assert curso.promedio == 6
+
+
+@pytest.mark.parametrize(("u4", "promedio"), [(11, 11), (9, 11), (8, 10)])
+async def test_promedio_con_las_cuatro_resueltas_y_borde_de_11(
+    sesion_demo: AsyncSession,
+    secciones_2026b: dict[tuple[str, str], int],
+    u4: int,
+    promedio: int,
+):
+    seccion = secciones_2026b["ISEE504", "02S"]
+    detalle = await _detalle(sesion_demo, seccion)
+    for evaluacion in await _evaluaciones(sesion_demo, seccion, 4):
+        sesion_demo.add(
+            Calificacion(evaluacion_id=evaluacion, detalle_id=detalle, nota=Decimal(u4))
+        )
+    await sesion_demo.execute(
+        update(Evaluacion)
+        .where(Evaluacion.seccion_id == seccion, Evaluacion.unidad_numero == 4)
+        .values(publicada_en=datetime(2026, 12, 3, 18, tzinfo=LIMA))
+    )
+    _, curso = await _isee504(sesion_demo, secciones_2026b)
+    assert curso.unidades[3].nota == u4
+    # (13 + 8 + 12 + U4) / 4, mitad hacia arriba: 33 + 9 = 42 / 4 = 10,5 sube a 11.
+    assert curso.promedio == promedio
 
 
 async def test_publicada_con_nota_faltante(
