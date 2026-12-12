@@ -155,19 +155,21 @@ class ClaseDeHoy(BaseModel):
 
 
 class BloqueDelDocente(Bloque):
-    """Un bloque de horario con su aula."""
+    """Un bloque de horario con su aula y, si es de un grupo, su código (`90G`)."""
 
     aula: str
+    grupo: str | None
 
 
 class SeccionDelDocente(BaseModel):
     """Una sección que dicta el docente; `bloques` son los horarios de la sección y de
-    sus grupos, por día e inicio."""
+    sus grupos, por día e inicio; `enlace_clase` es su aula virtual."""
 
     id: int
     curso_codigo: str
     curso_nombre: str
     seccion: str
+    enlace_clase: str | None
     bloques: list[BloqueDelDocente]
 
 

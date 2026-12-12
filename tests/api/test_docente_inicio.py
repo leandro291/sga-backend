@@ -79,6 +79,12 @@ async def test_domingo_sin_clases_pero_con_secciones_y_calendario(
     assert inicio["clases"] == []
     assert len(inicio["secciones"]) == 3
     assert len(inicio["calendario"]) == 8
+    fisica = next(s for s in inicio["secciones"] if s["curso_codigo"] == "ISEE302")
+    assert fisica["enlace_clase"] is None
+    assert [(b["tipo"], b["grupo"]) for b in fisica["bloques"]] == [
+        ("T", None),
+        ("L", "90G"),
+    ]
 
 
 async def test_el_estudiante_recibe_403_y_sin_token_401(cuentas: Any):

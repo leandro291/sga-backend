@@ -702,6 +702,7 @@ async def inicio_docente(session: AsyncSession, persona_id: int) -> InicioDocent
                 inicio=c.inicio,
                 fin=c.fin,
                 aula=aulas[c.aula_id],
+                grupo=c.grupo,
             )
         )
     secciones = [
@@ -710,6 +711,7 @@ async def inicio_docente(session: AsyncSession, persona_id: int) -> InicioDocent
             curso_codigo=codigos[s.curso_id],
             curso_nombre=cursos[s.curso_id],
             seccion=s.codigo,
+            enlace_clase=s.enlace_clase,
             bloques=bloques.get((s.curso_id, s.codigo), []),
         )
         for s in dictadas
