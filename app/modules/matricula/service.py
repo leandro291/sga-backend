@@ -767,6 +767,38 @@ async def secciones_matriculadas(
     return list(await _detalles(session, matricula))
 
 
+async def periodos_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> list[tuple[int, int]]:
+    """`(periodo, ciclo)` de cada matrícula `completado` del estudiante, sin orden fijo
+    (un borrador no cuenta)."""
+    filas = await session.execute(
+        select(Matricula.periodo_id, Matricula.ciclo).where(
+            Matricula.estudiante_id == persona_id, Matricula.estado == "completado"
+        )
+    )
+    return [(periodo_id, ciclo) for periodo_id, ciclo in filas]
+
+
+async def cursadas_del_ciclo(
+    session: AsyncSession, periodo_id: int, ciclo: int
+) -> list[tuple[int, int, int]]:
+    """`(estudiante, detalle, sección)` de cada curso de las matrículas `completado` de
+    ese periodo y ciclo (un borrador no cuenta)."""
+    filas = await session.execute(
+        select(
+            Matricula.estudiante_id, DetalleMatricula.id, DetalleMatricula.seccion_id
+        )
+        .join(DetalleMatricula, DetalleMatricula.matricula_id == Matricula.id)
+        .where(
+            Matricula.periodo_id == periodo_id,
+            Matricula.ciclo == ciclo,
+            Matricula.estado == "completado",
+        )
+    )
+    return [(e, d, s) for e, d, s in filas]
+
+
 async def contar_alumnos(session: AsyncSession, ids: list[int]) -> dict[int, int]:
     """Cuántos alumnos (matrícula `completado`) tiene cada sección; 0 si ninguno."""
     filas = await session.execute(

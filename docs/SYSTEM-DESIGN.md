@@ -383,6 +383,22 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    `usuario_id` nulo. Sin planificador es **perezosa e idempotente**: la API la cierra al arrancar (todas las vencidas) y al leer o
    escribir las notas de una sección; las tarjetas 8.1 y 9.x deben llamar `cerrar_actas_vencidas` o derivarla del calendario. Con el acta cerrada, `acta_cerrada` es `true` y nada se edita ni se publica.
 
+**Orden de mérito (RF-25)**
+1. `GET /api/v1/estudiante/merito` (solo estudiante) devuelve `{promedio_acumulado, periodos: [{periodo, ciclo, merito}]}` con
+   los periodos ya empezados de su matrícula `completado`, del más nuevo al más viejo (el borrador no sale). `merito` es
+   `{puesto, total, promedio, ciclo, empate}` o `null` si el periodo está en curso. Se calcula al pedirlo y no se guarda.
+2. **Publicado:** el periodo cuya fecha límite de la U4 ya venció (regla 11, como el acta). Antes no hay puesto.
+3. **Promedio ponderado del periodo** = `Σ(nota final del curso × créditos) / Σ(créditos)`, a 2 decimales (mitad hacia
+   arriba). La nota final es el promedio entero de la regla 10 (unidad en blanco = 0); un curso sin evaluaciones no cuenta.
+4. **Grupo de comparación:** quienes tienen matrícula `completado` en el mismo periodo y el mismo `matricula.ciclo` (la carrera
+   es una sola en el MVP); `total` es cuántos tienen promedio.
+5. **Empate:** el mismo promedio a 2 decimales da el mismo `puesto` y el siguiente salta (1, 1, 3); `empate` es `true` para los
+   empatados. El podio (`puesto ≤ 3`) lo decide el front con ese número.
+6. **Promedio acumulado** = la misma fórmula sobre todos los cursos de los periodos publicados; `null` si no hay ninguno.
+7. **Contrato para la 9.3 (reconocimiento):** `evaluacion.merito.merito_de(session, persona_id, periodo_id) -> Merito | None`
+   (`None` si el periodo no está publicado o el alumno no tiene matrícula completada ni notas en él). Solo lee: sin commit ni
+   auditoría.
+
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de
    su matrícula `completado` de **cualquier periodo** (pasado, en curso o futuro). Periodo inexistente, sin matrícula o en

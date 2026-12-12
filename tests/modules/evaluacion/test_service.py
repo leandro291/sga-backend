@@ -12,6 +12,7 @@ from app.modules.evaluacion.service import (
     _parcial,
     _promedio,
     alumnos_con_notas,
+    promedios_finales,
     selector_de_secciones,
 )
 from app.modules.programacion.exceptions import SinPermiso
@@ -190,3 +191,31 @@ def test_promedio_y_parcial_redondean_la_mitad_hacia_arriba():
     assert _promedio([]) is None
     assert _parcial([10] * 15 + [11] * 5) == 10.3
     assert _parcial([]) is None
+
+
+async def test_promedios_finales_da_el_mismo_promedio_que_la_lista_del_docente(
+    sesion_demo: AsyncSession,
+    villanueva: int,
+    secciones_2026b: dict[tuple[str, str], int],
+):
+    seccion = secciones_2026b["ISEE504", "02S"]
+    # La U2 vencida sin publicar queda en blanco y cuenta 0 (Alejandra: 8, no 11).
+    await sesion_demo.execute(
+        update(Evaluacion)
+        .where(Evaluacion.seccion_id == seccion, Evaluacion.unidad_numero == 2)
+        .values(publicada_en=None)
+    )
+    try:
+        notas = await alumnos_con_notas(sesion_demo, villanueva, seccion)
+        periodo = await sesion_demo.scalar(
+            select(Seccion.periodo_id).where(Seccion.id == seccion)
+        )
+        assert periodo is not None
+        finales = await promedios_finales(
+            sesion_demo, periodo, {a.detalle_id: seccion for a in notas.alumnos}
+        )
+    finally:
+        await sesion_demo.rollback()
+    assert finales == {a.detalle_id: a.promedio for a in notas.alumnos}
+    alejandra = next(a for a in notas.alumnos if a.codigo == ALEJANDRA)
+    assert finales[alejandra.detalle_id] == 8
