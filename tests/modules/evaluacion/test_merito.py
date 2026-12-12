@@ -1,9 +1,11 @@
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.evaluacion import merito as modulo
 from app.modules.evaluacion.merito import merito_de, orden_de_merito, puestos
 from app.modules.matricula.models import DetalleMatricula, Estudiante, Matricula
 from app.modules.planes_estudio.models import Curso
@@ -105,4 +107,47 @@ async def test_orden_de_merito_lista_los_periodos_y_acumula_los_publicados(
     publicados = ["2026A", "2025B", "2025A", "2024B"]
     assert orden.promedio_acumulado == _a_mano(
         await _cursos_de_alejandra(sesion_demo, publicados)
+    )
+
+
+async def test_orden_de_merito_sin_periodos_publicados_no_tiene_acumulado(
+    sesion_demo: AsyncSession,
+):
+    """Un alumno de primer ciclo en 2026B (aún sin publicar) no acumula nada."""
+    nuevo = await sesion_demo.scalar(
+        select(Matricula.estudiante_id)
+        .join(Periodo, Periodo.id == Matricula.periodo_id)
+        .where(Matricula.estado == "completado")
+        .group_by(Matricula.estudiante_id)
+        .having(func.count() == 1, func.max(Periodo.codigo) == "2026B")
+        .order_by(Matricula.estudiante_id)
+    )
+    assert nuevo is not None
+    orden = await orden_de_merito(sesion_demo, nuevo)
+    assert orden.promedio_acumulado is None
+    assert [(p.periodo, p.merito) for p in orden.periodos] == [("2026B", None)]
+
+
+async def test_periodo_publicado_sin_promedio_sale_sin_merito_y_no_acumula(
+    sesion_demo: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    """Si 2026A (publicado) no le da promedio en ningún curso, sale `merito: None`."""
+    real = modulo.promedios_finales
+    sin_2026a = await _periodo(sesion_demo, "2026A")
+
+    async def sin_promedio(session: AsyncSession, periodo_id: int, d: Any):
+        finales = await real(session, periodo_id, d)
+        return {k: None for k in finales} if periodo_id == sin_2026a else finales
+
+    monkeypatch.setattr(modulo, "promedios_finales", sin_promedio)
+    orden = await orden_de_merito(sesion_demo, await _alejandra(sesion_demo))
+    assert [p.merito is None for p in orden.periodos] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert orden.promedio_acumulado == _a_mano(
+        await _cursos_de_alejandra(sesion_demo, ["2025B", "2025A", "2024B"])
     )
