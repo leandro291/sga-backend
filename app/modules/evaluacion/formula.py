@@ -2,6 +2,7 @@
 tiene y cuánto pesa cada una. Una unidad **cerrada** (vencida o con alguna evaluación
 publicada) no cambia."""
 
+from datetime import date
 from typing import NamedTuple
 
 from pydantic import BaseModel
@@ -88,6 +89,12 @@ async def unidades_cerradas(
     limites = await programacion.fechas_limite(session, periodo_id)
     vencidas = {n for n, limite in limites.items() if limite < hoy()}
     return vencidas | {e.unidad_numero for e in evaluaciones if e.publicada_en}
+
+
+def unidad_vigente(limites: dict[int, date]) -> int | None:
+    """La unidad que toca hoy por calendario (regla 11): la menor cuya fecha límite no
+    venció. Publicar no la cambia. `None` si ya venció la U4."""
+    return min((n for n, limite in limites.items() if limite >= hoy()), default=None)
 
 
 def _formula(evaluaciones: list[Evaluacion], cerradas: set[int]) -> Formula:

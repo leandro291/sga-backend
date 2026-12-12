@@ -189,7 +189,7 @@ async def ver_notas(
     responses={
         401: {"description": "Inicia sesión para continuar."},
         403: {"description": "No es docente, o la sección no existe o no es suya."},
-        409: {"description": "Una celda es de una unidad vencida o publicada."},
+        409: {"description": "Una celda no es de la unidad vigente o está publicada."},
         422: {"description": "Una nota, evaluación o alumno no vale."},
     },
 )
@@ -200,7 +200,7 @@ async def guardar_notas(
     docente: Annotated[Yo, Depends(requiere_rol("docente"))],
 ) -> notas.RegistroDeNotas:
     """Guarda las celdas cambiadas (`nota` vacía = borrar) de una sección suya. Todo o
-    nada: con una celda inválida o cerrada no se guarda ninguna."""
+    nada: con una celda inválida o bloqueada no se guarda ninguna."""
     try:
         return await notas.guardar_notas(
             session, docente.persona_id, seccion_id, nuevas
