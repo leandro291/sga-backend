@@ -142,18 +142,23 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
     11**. Se calcula igual aunque falte una unidad: la que quedó en blanco (no publicada al vencer su plazo) **cuenta
     como 0**, con su peso. Ej. con 4 × 25 %: U1 14, U2 12, U3 15, U4 en blanco → (14+12+15+0)/4 = 10,25 → 10,
     desaprobado. Con 15/35/15/35 % y notas 14, 8, 14, 14 → 11,9 → 12. El acta se cierra igual al vencer la U4.
-11. La **unidad vigente** es la que corresponde a las semanas en curso (U1: 1–4, U2: 5–8, U3: 9–12, U4: 13–16) y el
-    docente solo edita esa. La **fecha límite** de cada unidad es el último día de sus semanas (U1 al terminar la
-    semana 4, U2 la 8, U3 la 12, U4 la 16, que en el lienzo es el 18 de dic), así que siempre hay una sola unidad
-    editable y no hay ventana entre «vigente» y «bloqueada»: «solo edita la vigente» y «corrige hasta la fecha
-    límite» son lo mismo. En el MVP el seed carga esas fechas en el calendario académico (`evento_calendario`); a
-    futuro las pondrá la administración (rol futuro). Al vencer, la unidad queda **bloqueada**. **Solo el docente
-    publica**: publicar hace visibles las notas al alumno. Si el plazo vence sin publicar, la unidad se bloquea igual
-    y el alumno ve esas notas en blanco; el docente lo resuelve con la administración (habilitar una unidad vencida
-    es futuro).
-    Toda evaluación pertenece a una unidad: el examen parcial (EP) a la U2 y el examen final (EF) a la U4, para que
-    los gobierne la misma regla. El acta se cierra al vencer el plazo de la Unidad 4 (RF-23, regla 6); la corrección
-    autorizada tras el bloqueo sigue siendo futuro.
+11. La **unidad vigente** se define **por calendario**: es la de menor número cuya **fecha límite** aún no venció, la
+    que corresponde a las semanas en curso (U1: 1–4, U2: 5–8, U3: 9–12, U4: 13–16). La fecha límite de cada unidad es
+    el último día de sus semanas (`fin_unidad` del calendario académico: semana 4, 8, 12 y 16; la de la U4 es el 18 de
+    dic en el lienzo): ese día aún se edita y la unidad vence al terminarlo. En el MVP el seed carga esas fechas en el
+    calendario (`evento_calendario`); a futuro las pondrá la administración (rol futuro).
+    - **Solo la vigente se edita y se publica.** Las anteriores están vencidas y bloqueadas; las siguientes todavía no
+      les toca.
+    - **Publicar no cambia cuál es la vigente.** El docente puede publicar antes del plazo, pero eso solo hace visibles
+      las notas al alumno y deja la unidad sin edición (lo publicado no cambia, 6.1): no adelanta la siguiente, que se
+      abre cuando le toca por calendario. Entre publicar y la fecha límite no hay nada editable.
+    - Se puede publicar con notas faltantes (el front pide confirmación): las faltantes quedan en blanco y **cuentan 0**
+      en el promedio (regla 10), igual que una unidad vencida.
+    - **No hay publicación automática.** Si el plazo vence sin publicar, la unidad queda **bloqueada** y en blanco
+      (cuenta 0); el docente lo resuelve con la administración (habilitar una unidad vencida es futuro).
+    - Solo el docente publica. Toda evaluación pertenece a una unidad: el examen parcial (EP) a la U2 y el examen final
+      (EF) a la U4, para que los gobierne la misma regla. El acta se cierra al vencer la fecha límite de la Unidad 4
+      (RF-23, regla 6); la corrección autorizada tras el bloqueo sigue siendo futuro.
 
 ## 5. Entidades
 
@@ -332,6 +337,29 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    `bloqueada`.
 5. Cada guardado es una transacción (bloquea las filas `unidad` de la sección con `FOR UPDATE`) y deja una entrada de
    auditoría `actualizar` en `seccion`, con la fórmula antes y después (RF-04). Si algo falla, nada cambia.
+
+**Registro de notas (RF-22, RF-47)**
+1. `GET /api/v1/secciones/{seccion_id}/notas` (solo docente, sección suya; si no existe o es ajena, `403`) devuelve las
+   evaluaciones de la fórmula con su peso y si son `editable`, el estado de las 4 unidades (fecha límite, `publicada`,
+   `vencida`), el resumen (alumnos, notas `registradas` y `esperadas` de las evaluaciones editables) y, por alumno, su nota
+   en cada evaluación (`null` = sin nota) y su `prom_final` (regla 10, el mismo cálculo de «Secciones y alumnos»).
+2. `PUT` en la misma ruta recibe solo las celdas cambiadas, `{"notas": [{"detalle_id", "codigo", "nota"}]}`; `nota` vacía
+   (`null`) borra la nota, no la deja en 0. Devuelve lo mismo que el `GET`.
+3. **Valor:** de 0 a 20 con hasta 2 decimales; si no, `422` «La nota debe ser de 0 a 20, con hasta 2 decimales.». También
+   `422` si la evaluación no está en la fórmula, el `detalle_id` no es de un alumno con matrícula `completado` de esa
+   sección o una celda se repite.
+4. **Solo la unidad vigente por calendario** (regla 11) es `editable`, y mientras no esté publicada: editar otra celda
+   responde `409` «Solo se editan las notas de la unidad vigente si no está publicada.». Publicada la vigente, o vencida
+   la U4 (cierre del acta, regla 6), nada es editable. La fórmula (6.1) usa otra definición, la de unidad «cerrada»
+   (vencida o publicada), porque sus unidades futuras sí se pueden configurar.
+5. **Todo o nada:** una transacción que bloquea las filas `unidad` de la sección con `FOR UPDATE`. Con una celda inválida o
+   bloqueada no se guarda ninguna. Un guardado sin cambios reales no escribe ni audita.
+6. **Auditoría (RF-04):** una entrada `actualizar` en `seccion` por guardado, con las celdas cambiadas antes y después
+   (`{detalle_id, codigo, nota}`, la nota como texto). Va con `tabla = "seccion"` (el registro auditado es la sección, no
+   `calificacion`): igual la fórmula y, en la 6.3, la publicación.
+7. `GET /api/v1/secciones/{seccion_id}/notas/excel` (RF-47) entrega el `.xlsx` con `N.º`, `Código`, `Apellidos y nombres`,
+   una columna por evaluación (`P1U4 (25 %)`) y `PROM FINAL`; las notas van como números. Nombre
+   `Notas_{curso}_{sección}.xlsx`. El front no recalcula el promedio.
 
 **Constancia con PDF y QR (RF-19, RF-32)**
 1. `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; `periodo` es el código, p. ej. `2027A`) entrega el PDF de

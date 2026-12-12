@@ -2,6 +2,7 @@
 tiene y cuánto pesa cada una. Una unidad **cerrada** (vencida o con alguna evaluación
 publicada) no cambia."""
 
+from datetime import date
 from typing import NamedTuple
 
 from pydantic import BaseModel
@@ -74,7 +75,7 @@ class FormulaBloqueada(Exception):
     """El cambio toca una unidad cerrada o quita una evaluación con notas."""
 
 
-async def _evaluaciones(session: AsyncSession, seccion_id: int) -> list[Evaluacion]:
+async def evaluaciones_de(session: AsyncSession, seccion_id: int) -> list[Evaluacion]:
     """Las de la sección, en el orden del catálogo."""
     filas = await session.scalars(
         select(Evaluacion).where(Evaluacion.seccion_id == seccion_id)
@@ -82,12 +83,18 @@ async def _evaluaciones(session: AsyncSession, seccion_id: int) -> list[Evaluaci
     return sorted(filas, key=lambda e: _ORDEN.index(e.codigo))
 
 
-async def _unidades_cerradas(
+async def unidades_cerradas(
     session: AsyncSession, periodo_id: int, evaluaciones: list[Evaluacion]
 ) -> set[int]:
     limites = await programacion.fechas_limite(session, periodo_id)
     vencidas = {n for n, limite in limites.items() if limite < hoy()}
     return vencidas | {e.unidad_numero for e in evaluaciones if e.publicada_en}
+
+
+def unidad_vigente(limites: dict[int, date]) -> int | None:
+    """La unidad que toca hoy por calendario (regla 11): la menor cuya fecha límite no
+    venció. Publicar no la cambia. `None` si ya venció la U4."""
+    return min((n for n, limite in limites.items() if limite >= hoy()), default=None)
 
 
 def _formula(evaluaciones: list[Evaluacion], cerradas: set[int]) -> Formula:
@@ -120,8 +127,8 @@ async def formula_de_seccion(
 ) -> Formula:
     """La fórmula de una sección del docente. `SinPermiso` si no existe o es ajena."""
     seccion = await programacion.seccion_del_docente(session, persona_id, seccion_id)
-    evaluaciones = await _evaluaciones(session, seccion_id)
-    cerradas = await _unidades_cerradas(session, seccion.periodo_id, evaluaciones)
+    evaluaciones = await evaluaciones_de(session, seccion_id)
+    cerradas = await unidades_cerradas(session, seccion.periodo_id, evaluaciones)
     return _formula(evaluaciones, cerradas)
 
 
@@ -158,8 +165,8 @@ async def guardar_formula(
         .order_by(Unidad.numero)
         .with_for_update()
     )
-    actuales = {e.codigo: e for e in await _evaluaciones(session, seccion_id)}
-    cerradas = await _unidades_cerradas(
+    actuales = {e.codigo: e for e in await evaluaciones_de(session, seccion_id)}
+    cerradas = await unidades_cerradas(
         session, seccion.periodo_id, list(actuales.values())
     )
     if _formula(list(actuales.values()), cerradas).bloqueada:
@@ -214,7 +221,7 @@ async def guardar_formula(
         },
     )
     await session.commit()
-    return _formula(await _evaluaciones(session, seccion_id), cerradas)
+    return _formula(await evaluaciones_de(session, seccion_id), cerradas)
 
 
 def _para_auditar(pesos: dict[str, int]) -> list[dict[str, str | int]]:

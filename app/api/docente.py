@@ -1,5 +1,5 @@
-"""Secciones y alumnos del docente (RF-24, RF-26 y RF-37) y la fórmula de calificación
-(RF-21).
+"""Secciones y alumnos del docente (RF-24, RF-26 y RF-37), la fórmula de calificación
+(RF-21) y las notas (RF-22 y RF-47).
 
 Une la nota (`evaluacion`) y las faltas (`asistencia`) de cada alumno por `detalle_id`:
 los dos módulos están en la misma fila de capas y no se importan. Aquí solo se copian
@@ -7,12 +7,12 @@ campos, sin reglas de negocio."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from pydantic import BaseModel
 
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.modules.asistencia import service as asistencia
-from app.modules.evaluacion import formula
+from app.modules.evaluacion import formula, notas
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.schemas import SeccionesDocente, UnidadNota
 from app.modules.identidad.schemas import Yo
@@ -21,6 +21,7 @@ from app.modules.programacion.exceptions import SinPermiso
 router = APIRouter()
 
 SeccionId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 class ResumenSeccion(BaseModel):
@@ -158,3 +159,85 @@ async def guardar_formula(
         raise HTTPException(409, str(e)) from e
     except formula.FormulaInvalida as e:
         raise HTTPException(422, str(e)) from e
+
+
+@router.get(
+    "/secciones/{seccion_id}/notas",
+    response_model=notas.RegistroDeNotas,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente, o la sección no existe o no es suya."},
+        422: {"description": "El id no es un entero entre 1 y 2^63 - 1."},
+    },
+)
+async def ver_notas(
+    seccion_id: SeccionId,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> notas.RegistroDeNotas:
+    """Las notas de cada alumno de una sección suya por evaluación, su promedio final y
+    qué evaluaciones se pueden editar."""
+    try:
+        return await notas.registro_de_notas(session, docente.persona_id, seccion_id)
+    except SinPermiso as e:
+        raise prohibido() from e
+
+
+@router.put(
+    "/secciones/{seccion_id}/notas",
+    response_model=notas.RegistroDeNotas,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente, o la sección no existe o no es suya."},
+        409: {"description": "Una celda no es de la unidad vigente o está publicada."},
+        422: {"description": "Una nota, evaluación o alumno no vale."},
+    },
+)
+async def guardar_notas(
+    seccion_id: SeccionId,
+    nuevas: notas.NotasNuevas,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> notas.RegistroDeNotas:
+    """Guarda las celdas cambiadas (`nota` vacía = borrar) de una sección suya. Todo o
+    nada: con una celda inválida o bloqueada no se guarda ninguna."""
+    try:
+        return await notas.guardar_notas(
+            session, docente.persona_id, seccion_id, nuevas
+        )
+    except SinPermiso as e:
+        raise prohibido() from e
+    except notas.NotaBloqueada as e:
+        raise HTTPException(409, str(e)) from e
+    except notas.NotaInvalida as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.get(
+    "/secciones/{seccion_id}/notas/excel",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "El Excel de las notas de la sección.",
+            "content": {_XLSX: {"schema": {"type": "string", "format": "binary"}}},
+        },
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente, o la sección no existe o no es suya."},
+        422: {"description": "El id no es un entero entre 1 y 2^63 - 1."},
+    },
+)
+async def notas_excel(
+    seccion_id: SeccionId,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> Response:
+    """Las notas de una sección suya, en Excel."""
+    try:
+        xlsx, nombre = await notas.notas_xlsx(session, docente.persona_id, seccion_id)
+    except SinPermiso as e:
+        raise prohibido() from e
+    return Response(
+        xlsx,
+        media_type=_XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+    )
