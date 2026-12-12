@@ -7,6 +7,7 @@
 {% set medalla = {1: "#D2A646", 2: "#AEB8DE", 3: "#7A5A10"}[puesto] %}
 {% set ordinal = {1: "primer", 2: "segundo", 3: "tercer"}[puesto] %}
 {% set largo = nombre|length %}
+{# Tamaño del nombre por largo (spec): hasta 28 letras 22pt, hasta 40 letras 18pt, más 15pt. #}
 {% set tamano = "22pt" if largo <= 28 else ("18pt" if largo <= 40 else "15pt") %}
 <style>
   @page { size: A4; margin: 0.7cm; }
