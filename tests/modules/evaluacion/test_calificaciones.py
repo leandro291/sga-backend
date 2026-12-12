@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.fecha import LIMA
+from app.modules.auditoria.models import Auditoria
 from app.modules.evaluacion.calificaciones import (
     _unidad,  # pyright: ignore[reportPrivateUsage]
     calificaciones_del_estudiante,
@@ -181,29 +182,21 @@ async def test_promedio_con_las_cuatro_resueltas_y_borde_de_11(
 
 
 async def test_publicada_con_nota_faltante(
-    sesion_demo: AsyncSession,
-    secciones_2026b: dict[tuple[str, str], int],
-    monkeypatch: pytest.MonkeyPatch,
+    sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
 ):
+    """La U4 (límite 18 dic, aún no vencida el 3 dic) se publica sin notas: es la
+    rama «publicada», no la de «vencida»."""
     seccion = secciones_2026b["ISEE504", "02S"]
-    detalles = select(DetalleMatricula.id).join(
-        Matricula, Matricula.id == DetalleMatricula.matricula_id
-    )
     await sesion_demo.execute(
-        delete(Calificacion).where(
-            Calificacion.evaluacion_id.in_(
-                await _evaluaciones(sesion_demo, seccion, 3)
-            ),
-            Calificacion.detalle_id.in_(
-                detalles.where(Matricula.estudiante_id == await _alejandra(sesion_demo))
-            ),
-        )
+        update(Evaluacion)
+        .where(Evaluacion.seccion_id == seccion, Evaluacion.unidad_numero == 4)
+        .values(publicada_en=datetime(2026, 12, 3, 18, tzinfo=LIMA))
     )
-    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))
     _, curso = await _isee504(sesion_demo, secciones_2026b)
-    u3 = curso.unidades[2]
-    assert (u3.nota, u3.estado) == (None, "publicada")
-    assert curso.promedio == 5  # (13 + 8 + 0 + 0) / 4 = 5,25
+    u4 = curso.unidades[3]
+    assert u4.limite and u4.limite > date(2026, 12, 3)
+    assert (u4.nota, u4.estado) == (None, "publicada")
+    assert curso.promedio == 8  # (13 + 8 + 12 + 0) / 4 = 8,25
 
 
 async def test_periodo_pasado_da_el_promedio_del_docente(sesion_demo: AsyncSession):
@@ -237,6 +230,21 @@ async def test_periodo_pasado_da_el_promedio_del_docente(sesion_demo: AsyncSessi
     notas = await alumnos_con_notas(sesion_demo, docente, seccion)
     suya = next(a for a in notas.alumnos if a.codigo == datos.ALEJANDRA)
     assert suya.promedio == curso.promedio
+
+
+async def test_leer_vencido_no_crea_actas_ni_auditoria(
+    sesion_demo: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    """Con la U4 de 2026B vencida, cerrar las actas sí escribiría; leer no."""
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))
+    cuentas = select(
+        select(func.count()).select_from(Acta).scalar_subquery(),
+        select(func.count()).select_from(Auditoria).scalar_subquery(),
+    )
+    antes = (await sesion_demo.execute(cuentas)).one()
+    await calificaciones_del_estudiante(sesion_demo, await _alejandra(sesion_demo))
+    assert (await sesion_demo.execute(cuentas)).one() == antes
+    assert not (sesion_demo.new or sesion_demo.dirty)
 
 
 async def test_sin_matricula_completada_o_sin_evaluaciones(

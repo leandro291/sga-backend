@@ -58,7 +58,7 @@ async def calificaciones_del_estudiante(
     `pendiente`. Solo lee."""
     ciclos = dict(await matricula.periodos_del_estudiante(session, persona_id))
     periodos: list[PeriodoCalificado] = []
-    # ponytail: varias consultas por periodo (son unos 5); juntarlas si llegan a pesar.
+    # ponytail: varias consultas por periodo (unos 5) y por sección; juntarlas si pesan.
     for p in await programacion.periodos_por_id(session, list(ciclos)):
         if p.inicio > hoy():  # aún no empieza: no se muestra, aunque esté matriculado
             continue
