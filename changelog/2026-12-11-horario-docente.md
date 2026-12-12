@@ -1,7 +1,7 @@
 # feat: grupo y enlace de clase en la portada del docente (5.3, backend)
 
 - **Fecha:** 2026-12-11
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/36
 - **Spec:** 2026-12-11-programacion-horaria-docente.md
 
 ## Qué cambió
