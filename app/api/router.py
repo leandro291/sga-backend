@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.api.docente import router as router_docente
 from app.modules.constancias import service as constancias
+from app.modules.constancias.exceptions import SinReconocimiento
 from app.modules.constancias.schemas import Verificacion
 from app.modules.evaluacion import merito
 from app.modules.evaluacion import service as evaluacion
@@ -288,6 +289,42 @@ async def merito_estudiante(
 ) -> OrdenDeMerito:
     """«Orden de Mérito»: su puesto y promedio ponderado por periodo, y el acumulado."""
     return await merito.orden_de_merito(session, estudiante.persona_id)
+
+
+_SIN_RECONOCIMIENTO = "No figuras entre los tres primeros puestos de ese periodo."
+
+
+@api_router.get(
+    "/estudiante/merito/{periodo}/reconocimiento",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "El PDF del reconocimiento al mérito, sin QR.",
+            "content": {
+                "application/pdf": {"schema": {"type": "string", "format": "binary"}}
+            },
+        },
+        **{k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+        404: {"description": _SIN_RECONOCIMIENTO},
+    },
+)
+async def reconocimiento_estudiante(
+    periodo: str,
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> Response:
+    """El reconocimiento al mérito de ese periodo (código), en PDF; solo el podio."""
+    try:
+        pdf, nombre = await constancias.reconocimiento_pdf(
+            session, estudiante.persona_id, periodo
+        )
+    except SinReconocimiento as e:
+        raise HTTPException(404, _SIN_RECONOCIMIENTO) from e
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{nombre}"'},
+    )
 
 
 @api_router.get(
