@@ -1,7 +1,7 @@
 # feat: orden de mérito del estudiante (9.2, backend)
 
 - **Fecha:** 2026-12-11
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/38
 - **Spec:** 2026-12-11-orden-merito.md
 
 ## Qué cambió
