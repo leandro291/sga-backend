@@ -122,6 +122,41 @@ async def test_la_practica_trae_solo_el_bloque_de_su_grupo(
     assert despues["programadas"] == 32
 
 
+@pytest.mark.parametrize(
+    ("hora", "teoria", "practica"),
+    [
+        (time(7, 59), False, False),
+        (time(8, 0), True, False),  # el inicio cuenta
+        (
+            time(9, 40),
+            False,
+            True,
+        ),  # el fin de la teoría no; el inicio de la práctica sí
+        (time(13, 0), False, False),  # el fin de la práctica no
+    ],
+)
+async def test_ahora_incluye_el_inicio_y_excluye_el_fin(
+    cuentas: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    hora: time,
+    teoria: bool,
+    practica: bool,
+):
+    monkeypatch.setattr(
+        estudiante, "ahora", lambda: datetime.combine(AHORA.date(), hora, LIMA)
+    )
+    bloques = (await _seccion(cuentas, "ISEE504"))["bloques"]
+    assert [b["semanas"][13]["ahora"] for b in bloques] == [teoria, practica]
+
+
+async def test_semana_16_es_la_actual_el_lunes_de_la_ultima_semana(
+    cuentas: Any, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 14))
+    r = await _asistencia(cuentas[0])
+    assert r.json()["semana_actual"] == 16
+
+
 @pytest.fixture
 async def marcas_intactas(
     sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
