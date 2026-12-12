@@ -8,6 +8,7 @@ from app.modules.matricula.service import (
     alumnos_de_seccion,
     contar_alumnos,
     cursadas_del_ciclo,
+    detalles_del_estudiante,
     periodos_del_estudiante,
 )
 from app.seed import datos
@@ -102,3 +103,40 @@ async def test_un_borrador_no_sale_de_periodos_ni_de_cursadas(
     )
     cursadas = await cursadas_del_ciclo(sesion_demo, m.periodo_id, m.ciclo)
     assert m.estudiante_id not in {e for e, _, _ in cursadas}
+
+
+async def test_detalles_del_estudiante(
+    sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
+):
+    alejandra = (
+        await sesion_demo.execute(
+            select(Estudiante.persona_id).where(Estudiante.codigo == datos.ALEJANDRA)
+        )
+    ).scalar_one()
+    otro = (
+        await sesion_demo.execute(
+            select(Estudiante.persona_id).where(Estudiante.codigo == "2415210302")
+        )
+    ).scalar_one()
+    periodo = (
+        await sesion_demo.execute(
+            select(Matricula.periodo_id).where(
+                Matricula.numero == datos.NUMEROS_ALEJANDRA["2026B"]
+            )
+        )
+    ).scalar_one()
+    detalles = await detalles_del_estudiante(sesion_demo, alejandra, periodo)
+    assert secciones_2026b["ISEE504", "02S"] in detalles
+    assert set(detalles.values()).isdisjoint(
+        (await detalles_del_estudiante(sesion_demo, otro, periodo)).values()
+    )
+    assert await detalles_del_estudiante(sesion_demo, alejandra, 999_999) == {}
+    # Su matrícula 2027A es un borrador.
+    borrador = (
+        await sesion_demo.execute(
+            select(Matricula.periodo_id).where(
+                Matricula.numero == datos.NUMEROS_ALEJANDRA["2027A"]
+            )
+        )
+    ).scalar_one()
+    assert await detalles_del_estudiante(sesion_demo, alejandra, borrador) == {}
