@@ -9,8 +9,13 @@ from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.api.docente import router as router_docente
 from app.modules.constancias import service as constancias
 from app.modules.constancias.schemas import Verificacion
+from app.modules.evaluacion import merito
 from app.modules.evaluacion import service as evaluacion
-from app.modules.evaluacion.schemas import MaterialDocente, MaterialEstudiante
+from app.modules.evaluacion.schemas import (
+    MaterialDocente,
+    MaterialEstudiante,
+    OrdenDeMerito,
+)
 from app.modules.identidad.schemas import Yo
 from app.modules.matricula import service as matricula
 from app.modules.matricula.exceptions import (
@@ -270,6 +275,19 @@ async def cursos_estudiante(
 ) -> CursosEstudiante:
     """«Mis Cursos»: los cursos del periodo actual y de los pasados."""
     return await matricula.cursos_del_estudiante(session, estudiante.persona_id)
+
+
+@api_router.get(
+    "/estudiante/merito",
+    response_model=OrdenDeMerito,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def merito_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> OrdenDeMerito:
+    """«Orden de Mérito»: su puesto y promedio ponderado por periodo, y el acumulado."""
+    return await merito.orden_de_merito(session, estudiante.persona_id)
 
 
 @api_router.get(
