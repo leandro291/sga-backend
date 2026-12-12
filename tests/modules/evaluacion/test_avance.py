@@ -137,6 +137,21 @@ async def test_aprobado_con_11_y_no_con_10(
     assert len(con_10.con_promedio) == 26  # ...pero su promedio sí cuenta al acumulado
 
 
+async def test_curso_de_otro_plan_no_rompe_el_historial(
+    sesion_demo: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    """Un curso matriculado que no está en `creditos` (de otro plan) se ignora en el
+    promedio en vez de lanzar `KeyError`."""
+    persona = await _alejandra(sesion_demo)
+    creditos = await _creditos(sesion_demo, persona)
+    _con_nota(monkeypatch, 11)
+    completo = await historial_de(sesion_demo, persona, creditos)
+    ajeno = next(iter(completo.aprobados))
+    sin_uno = {c: n for c, n in creditos.items() if c != ajeno}
+    h = await historial_de(sesion_demo, persona, sin_uno)
+    assert len(h.con_promedio) == len(completo.con_promedio) - 1
+
+
 async def test_una_nota_sin_publicar_nunca_aprueba(
     sesion_demo: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ):

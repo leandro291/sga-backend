@@ -33,6 +33,7 @@ NOTA_APROBATORIA = 11  # regla 10
 class Historial:
     """Lo que el alumno cursó, por `curso_id`; solo periodos ya empezados."""
 
+    ciclos: dict[int, int] = field(default_factory=dict)  # periodo_id → ciclo, todos
     aprobados: dict[int, tuple[int, str]] = field(default_factory=dict)  # nota, periodo
     cursando: dict[int, str] = field(default_factory=dict)  # periodo
     con_promedio: list[merito.Curso] = field(default_factory=list)  # (créditos, nota)
@@ -45,11 +46,12 @@ async def historial_de(
     ≥ 11; uno empezado y sin publicar los deja «cursando». Una nota sin publicar nunca
     aprueba. Un curso desaprobado no cuenta, pero su promedio sí entra en `con_promedio`
     (el acumulado de `/estudiante/merito`)."""
-    historial = Historial()
-    ciclos = await matricula.periodos_del_estudiante(session, persona_id)
+    historial = Historial(
+        ciclos=dict(await matricula.periodos_del_estudiante(session, persona_id))
+    )
     # ponytail: unas consultas por periodo (son unos 5); juntarlas si llegan a pesar.
     for p in reversed(
-        await programacion.periodos_por_id(session, [i for i, _ in ciclos])
+        await programacion.periodos_por_id(session, list(historial.ciclos))
     ):
         if p.inicio > hoy():  # aún no empieza: no cuenta, aunque esté matriculado
             continue
@@ -69,7 +71,8 @@ async def historial_de(
             if nota is None:
                 continue
             curso_id = cursos[seccion]
-            historial.con_promedio.append((creditos[curso_id], nota))
+            if curso_id in creditos:  # un curso de otro plan no pesa en el promedio
+                historial.con_promedio.append((creditos[curso_id], nota))
             if nota >= NOTA_APROBATORIA:
                 historial.aprobados.setdefault(curso_id, (nota, p.codigo))
     return historial
@@ -202,15 +205,12 @@ async def plan_academico(session: AsyncSession, persona_id: int) -> PlanAcademic
     propio = next(p for p in planes if p.propio)
     promedio = merito.ponderado(historial.con_promedio)
     actual = await programacion.periodo_actual(session)
-    ciclos_matriculados = dict(
-        await matricula.periodos_del_estudiante(session, persona_id)
-    )
     return PlanAcademico(
         estudiante=EstudiantePlan(
             codigo=ficha.codigo,
             ingreso=ficha.ingreso,
             sede=ficha.sede,
-            ciclo_actual=ciclos_matriculados.get(actual.id) if actual else None,
+            ciclo_actual=historial.ciclos.get(actual.id) if actual else None,
         ),
         plan=DatosPlan.model_validate(propio, from_attributes=True),
         planes=[
