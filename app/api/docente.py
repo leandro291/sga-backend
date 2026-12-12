@@ -251,7 +251,8 @@ async def notas_excel(
         401: {"description": "Inicia sesión para continuar."},
         403: {"description": "No es docente, o la sección no existe o no es suya."},
         409: {
-            "description": "No es la unidad vigente, ya está cerrada o faltan notas."
+            "description": "No es la unidad vigente, ya está publicada o venció, "
+            "no tiene evaluaciones o la sección no tiene alumnos."
         },
         422: {"description": "El id o el número de unidad no valen."},
     },
@@ -263,7 +264,8 @@ async def publicar_unidad(
     docente: Annotated[Yo, Depends(requiere_rol("docente"))],
 ) -> notas.RegistroDeNotas:
     """Publica la unidad vigente de una sección suya: sus notas pasan a verlas los
-    alumnos y la unidad se bloquea. No se puede deshacer desde la app."""
+    alumnos y la unidad se bloquea; las notas que falten quedan en blanco y cuentan 0.
+    No se puede deshacer desde la app."""
     try:
         return await publicacion.publicar_unidad(
             session, docente.persona_id, seccion_id, numero

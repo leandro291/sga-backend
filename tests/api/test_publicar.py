@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
@@ -16,7 +16,10 @@ from app.modules.programacion.models import Seccion
 
 pytestmark = pytest.mark.anyio
 
-VENCIDA = "La unidad ya está publicada o venció."
+PUBLICADA = "La unidad ya está publicada."
+VENCIDA = "La unidad venció: ya no se puede publicar."
+NO_VIGENTE = "Solo se puede publicar la unidad vigente."
+CASTILLO = "2315210411"  # 9, 10, 8 y sin U4
 
 
 async def _pedir(
@@ -52,6 +55,15 @@ async def _completar(claims: dict[str, str], seccion_id: int) -> None:
     ]
     assert celdas
     assert (await _pedir(claims, seccion_id, notas=celdas)).status_code == 200
+
+
+def _celda(cuerpo: dict[str, Any], codigo: str, nota: int) -> dict[str, Any]:
+    detalle = cuerpo["alumnos"][0]["detalle_id"]
+    return {"detalle_id": detalle, "codigo": codigo, "nota": nota}
+
+
+def _alumno(cuerpo: dict[str, Any], codigo: str) -> dict[str, Any]:
+    return next(a for a in cuerpo["alumnos"] if a["codigo"] == codigo)
 
 
 async def _publicadas(session: AsyncSession, seccion_id: int) -> dict[str, bool]:
@@ -94,7 +106,7 @@ async def test_publica_la_unidad_completa_y_la_deja_bloqueada_y_auditada(
     }
 
 
-async def test_tras_publicar_ya_no_se_cambian_notas_ni_fórmula(
+async def test_tras_publicar_ya_no_se_cambian_notas_ni_formula(
     cuentas: Any, seccion: int
 ):
     await _completar(cuentas[1], seccion)
@@ -127,25 +139,23 @@ async def test_tras_publicar_ya_no_se_cambian_notas_ni_fórmula(
         app.dependency_overrides.clear()
 
 
-async def test_con_notas_faltantes_responde_409_y_nada_cambia(
+async def test_publica_con_notas_faltantes_y_estas_cuentan_0(
     cuentas: Any, seccion: int, sesion_demo: AsyncSession
 ):
     leida = (await _pedir(cuentas[1], seccion)).json()
     faltan = sum(a["notas"]["P1U4"] is None for a in leida["alumnos"])
     assert faltan > 1
+    assert [u["notas_faltantes"] for u in leida["unidades"]] == [0, 0, 0, faltan]
+    assert _alumno(leida, CASTILLO)["prom_final"] == 9  # (9 + 10 + 8) / 3
+
     r = await _pedir(cuentas[1], seccion, unidad=4)
-    assert (r.status_code, r.json()) == (
-        409,
-        {
-            "detail": "Faltan notas por registrar: "
-            f"Práctica calificada 1 · Unidad 4 ({faltan} alumnos)."
-        },
-    )
-    assert (await _publicadas(sesion_demo, seccion))["P1U4"] is False
-    hay = await sesion_demo.scalar(
-        select(func.count()).where(Auditoria.tabla == "seccion")
-    )
-    assert hay == 0
+    assert r.status_code == 200, r.text
+    cuerpo = r.json()
+    assert cuerpo["unidades"][3]["publicada_en"] is not None
+    assert cuerpo["unidades"][3]["notas_faltantes"] == faltan
+    assert _alumno(cuerpo, CASTILLO)["notas"]["P1U4"] is None  # sigue en blanco
+    assert _alumno(cuerpo, CASTILLO)["prom_final"] == 7  # (9 + 10 + 8 + 0) / 4
+    assert (await _publicadas(sesion_demo, seccion))["P1U4"] is True
 
 
 async def test_publicar_dos_veces_o_una_unidad_vencida_responde_409(
@@ -153,9 +163,17 @@ async def test_publicar_dos_veces_o_una_unidad_vencida_responde_409(
 ):
     await _completar(cuentas[1], seccion)
     assert (await _pedir(cuentas[1], seccion, unidad=4)).status_code == 200
-    for unidad in (4, 1, 2, 3):  # la U4 ya publicada y las U1 a U3 vencidas
+    for unidad in (4, 1, 2, 3):  # la U4 ya publicada y las U1 a U3 del seed
         r = await _pedir(cuentas[1], seccion, unidad=unidad)
-        assert (r.status_code, r.json()) == (409, {"detail": VENCIDA})
+        assert (r.status_code, r.json()) == (409, {"detail": PUBLICADA})
+
+
+async def test_una_unidad_vencida_sin_publicar_ya_no_se_publica(
+    cuentas: Any, seccion: int, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))  # venció la U4
+    r = await _pedir(cuentas[1], seccion, unidad=4)
+    assert (r.status_code, r.json()) == (409, {"detail": VENCIDA})
 
 
 async def test_solo_se_publica_la_unidad_vigente(
@@ -178,9 +196,46 @@ async def test_solo_se_publica_la_unidad_vigente(
     r = await _pedir(cuentas[1], seccion, unidad=4)
     assert (r.status_code, r.json()) == (
         409,
-        {"detail": "Solo se puede publicar la unidad vigente."},
+        {"detail": NO_VIGENTE},
     )
     assert not any((await _publicadas(sesion_demo, seccion)).values())
+
+
+async def test_publicar_la_u1_temprano_no_cambia_la_vigente_ni_abre_la_u2(
+    cuentas: Any,
+    seccion: int,
+    sesion_demo: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    limite = date.fromisoformat(
+        (await _pedir(cuentas[1], seccion)).json()["unidades"][0]["limite"]
+    )
+    await sesion_demo.execute(
+        update(Evaluacion)
+        .where(Evaluacion.seccion_id == seccion)
+        .values(publicada_en=None)
+    )
+    await sesion_demo.commit()
+
+    def editables(cuerpo: dict[str, Any]) -> list[str]:
+        return [e["codigo"] for e in cuerpo["evaluaciones"] if e["editable"]]
+
+    monkeypatch.setattr(settings, "fecha_demo", limite - timedelta(days=3))
+    antes = (await _pedir(cuentas[1], seccion)).json()
+    assert editables(antes) == ["P1U1"]
+    cuerpo = (await _pedir(cuentas[1], seccion, unidad=1)).json()
+    assert cuerpo["unidades"][0]["publicada_en"] is not None
+    # La U1 sigue siendo la vigente: publicada, y la U2 todavía no le toca.
+    assert editables(cuerpo) == []
+    r = await _pedir(cuentas[1], seccion, unidad=2)
+    assert (r.status_code, r.json()) == (409, {"detail": NO_VIGENTE})
+    celda = _celda(cuerpo, "P1U2", 10)
+    r = await _pedir(cuentas[1], seccion, notas=[celda])
+    assert r.status_code == 409
+
+    monkeypatch.setattr(settings, "fecha_demo", limite + timedelta(days=1))
+    cuerpo = (await _pedir(cuentas[1], seccion)).json()
+    assert editables(cuerpo) == ["P1U2"]
 
 
 async def test_unidad_fuera_de_rango_422_y_sin_evaluaciones_409(

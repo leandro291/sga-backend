@@ -33,10 +33,10 @@ async def test_cerrar_actas_vencidas_crea_las_que_faltan_una_sola_vez(
         esperadas = len(set(await sesion_demo.scalars(con_evaluaciones)))
         assert cerradas == esperadas > 0
         assert await cerrar_actas_vencidas(sesion_demo) == 0
-        conActa = await sesion_demo.scalar(
+        con_acta = await sesion_demo.scalar(
             select(func.count()).where(Acta.seccion_id.in_(de_2026b))
         )
-        assert conActa == esperadas
+        assert con_acta == esperadas
         entradas = await sesion_demo.scalar(
             select(func.count()).where(
                 Auditoria.tabla == "acta", Auditoria.usuario_id.is_(None)

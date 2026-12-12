@@ -1,26 +1,21 @@
 """Publicar una unidad (RF-22): sus notas pasan a verlas los alumnos y la unidad queda
-bloqueada. Solo la unidad vigente, y solo si está completa."""
-
-from collections import Counter
+bloqueada. Solo la unidad vigente por calendario (regla 11); publicar no cambia cuál es
+la vigente. Se puede publicar con notas faltantes: quedan en blanco y cuentan 0."""
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.fecha import ahora
+from app.core.fecha import ahora, hoy
 from app.modules.auditoria import service as auditoria
 from app.modules.evaluacion import formula, notas
-from app.modules.evaluacion.models import Calificacion, Unidad
+from app.modules.evaluacion.models import Unidad
 from app.modules.identidad import service as identidad
 from app.modules.matricula import service as matricula
 from app.modules.programacion import service as programacion
 
 
 class NoSePuedePublicar(Exception):
-    """La unidad no es la vigente, ya está cerrada o le faltan notas."""
-
-
-def _alumnos(n: int) -> str:
-    return f"{n} alumno" if n == 1 else f"{n} alumnos"
+    """La unidad no es la vigente, ya está publicada o venció, o no hay qué publicar."""
 
 
 async def publicar_unidad(
@@ -41,33 +36,15 @@ async def publicar_unidad(
     de_unidad = [e for e in evaluaciones if e.unidad_numero == numero]
     if not de_unidad:
         raise NoSePuedePublicar("La unidad no tiene evaluaciones.")
-    cerradas = await formula.unidades_cerradas(
-        session, seccion.periodo_id, evaluaciones
-    )
-    if numero in cerradas:
-        raise NoSePuedePublicar("La unidad ya está publicada o venció.")
-    if numero != formula.unidad_vigente(evaluaciones, cerradas):
+    if any(e.publicada_en for e in de_unidad):
+        raise NoSePuedePublicar("La unidad ya está publicada.")
+    limites = await programacion.fechas_limite(session, seccion.periodo_id)
+    if numero in limites and limites[numero] < hoy():
+        raise NoSePuedePublicar("La unidad venció: ya no se puede publicar.")
+    if numero != formula.unidad_vigente(limites):
         raise NoSePuedePublicar("Solo se puede publicar la unidad vigente.")
-    alumnos = [
-        a.detalle_id for a in await matricula.alumnos_de_seccion(session, seccion_id)
-    ]
-    if not alumnos:
+    if not await matricula.alumnos_de_seccion(session, seccion_id):
         raise NoSePuedePublicar("La sección no tiene alumnos.")
-    con_nota = Counter(
-        await session.scalars(
-            select(Calificacion.evaluacion_id).where(
-                Calificacion.evaluacion_id.in_([e.id for e in de_unidad]),
-                Calificacion.detalle_id.in_(alumnos),
-            )
-        )
-    )
-    faltan = [
-        f"{e.nombre} ({_alumnos(len(alumnos) - con_nota[e.id])})"
-        for e in de_unidad
-        if con_nota[e.id] < len(alumnos)
-    ]
-    if faltan:
-        raise NoSePuedePublicar(f"Faltan notas por registrar: {', '.join(faltan)}.")
 
     momento = ahora()
     for e in de_unidad:

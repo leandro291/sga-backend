@@ -243,6 +243,18 @@ async def test_la_u4_publicada_o_vencida_ya_no_se_edita(
     assert (r.status_code, r.json()) == (409, {"detail": CERRADA})
 
 
+async def test_solo_la_unidad_vigente_por_calendario_es_editable(
+    cuentas: Any, seccion: int, monkeypatch: pytest.MonkeyPatch
+):
+    # Semana 2: la vigente es la U1 (publicada en el seed); la U4, sin publicar ni
+    # vencer, todavía no le toca.
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 9, 10))
+    leida = (await _pedir(cuentas[1], seccion)).json()
+    assert not any(e["editable"] for e in leida["evaluaciones"])
+    r = await _pedir(cuentas[1], seccion, [_celda(leida, ALVARADO, "P1U4", 10)])
+    assert (r.status_code, r.json()) == (409, {"detail": CERRADA})
+
+
 async def test_el_detalle_de_otra_seccion_no_se_acepta(
     cuentas: Any, seccion: int, sesion_demo: AsyncSession
 ):

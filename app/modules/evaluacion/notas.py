@@ -38,6 +38,8 @@ class UnidadDeNotas(BaseModel):
     publicada: bool
     publicada_en: datetime | None
     vencida: bool
+    # Celdas (alumno por evaluación) sin nota: el front avisa antes de publicar.
+    notas_faltantes: int
 
 
 class AlumnoDeNotas(BaseModel):
@@ -145,6 +147,12 @@ async def registro_de_notas(
                 publicada=bool(publicadas.get(n)),
                 publicada_en=publicadas.get(n),
                 vencida=n in limites and limites[n] < hoy_,
+                notas_faltantes=sum(
+                    a.notas[e.codigo] is None
+                    for a in alumnos
+                    for e in evaluaciones
+                    if e.unidad_numero == n
+                ),
             )
             for n in range(1, 5)
         ],
