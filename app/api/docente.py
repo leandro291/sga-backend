@@ -1,5 +1,5 @@
 """Secciones y alumnos del docente (RF-24, RF-26 y RF-37), la fórmula de calificación
-(RF-21) y las notas (RF-22 y RF-47).
+(RF-21), las notas (RF-22 y RF-47) y la asistencia por sesión (RF-26 y RF-27).
 
 Une la nota (`evaluacion`) y las faltas (`asistencia`) de cada alumno por `detalle_id`:
 los dos módulos están en la misma fila de capas y no se importan. Aquí solo se copian
@@ -12,6 +12,8 @@ from pydantic import BaseModel
 
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.modules.asistencia import service as asistencia
+from app.modules.asistencia import sesiones
+from app.modules.asistencia.schemas import SesionDetalle, SesionesDeSeccion
 from app.modules.evaluacion import formula, notas, publicacion
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.schemas import SeccionesDocente, UnidadNota
@@ -22,6 +24,8 @@ router = APIRouter()
 
 SeccionId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 UnidadNumero = Annotated[int, Path(ge=1, le=4)]
+HorarioId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+Semana = Annotated[int, Path(ge=1, le=16)]
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -274,3 +278,92 @@ async def publicar_unidad(
         raise prohibido() from e
     except publicacion.NoSePuedePublicar as e:
         raise HTTPException(409, str(e)) from e
+
+
+@router.get(
+    "/secciones/{seccion_id}/sesiones",
+    response_model=SesionesDeSeccion,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "No es docente, o la sección no existe o no es suya."},
+        422: {"description": "El id no es un entero entre 1 y 2^63 - 1."},
+    },
+)
+async def ver_sesiones(
+    seccion_id: SeccionId,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> SesionesDeSeccion:
+    """Las sesiones (clases de cada semana) de una sección suya, con su estado."""
+    try:
+        return await sesiones.sesiones_de_seccion(
+            session, docente.persona_id, seccion_id
+        )
+    except SinPermiso as e:
+        raise prohibido() from e
+
+
+@router.get(
+    "/secciones/{seccion_id}/sesiones/{horario_id}/{semana}",
+    response_model=SesionDetalle,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {
+            "description": "No es docente, o la sección o la sesión no existen o no "
+            "son suyas."
+        },
+        422: {"description": "El id no vale o la semana no es de 1 a 16."},
+    },
+)
+async def ver_sesion(
+    seccion_id: SeccionId,
+    horario_id: HorarioId,
+    semana: Semana,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> SesionDetalle:
+    """Una sesión de una sección suya con sus alumnos, la marca de cada uno y sus
+    faltas del curso."""
+    try:
+        return await sesiones.sesion_de_seccion(
+            session, docente.persona_id, seccion_id, horario_id, semana
+        )
+    except SinPermiso as e:
+        raise prohibido() from e
+
+
+@router.put(
+    "/secciones/{seccion_id}/sesiones/{horario_id}/{semana}",
+    response_model=SesionDetalle,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {
+            "description": "No es docente, o la sección o la sesión no existen o no "
+            "son suyas."
+        },
+        409: {"description": "La sesión no empezó o no es del periodo en curso."},
+        422: {
+            "description": "Falta, sobra o se repite un alumno, o una marca no vale."
+        },
+    },
+)
+async def guardar_sesion(
+    seccion_id: SeccionId,
+    horario_id: HorarioId,
+    semana: Semana,
+    nuevas: sesiones.MarcasNuevas,
+    session: SesionBD,
+    docente: Annotated[Yo, Depends(requiere_rol("docente"))],
+) -> SesionDetalle:
+    """Guarda o corrige la asistencia de una sesión ya empezada: una marca por cada
+    alumno. Todo o nada: con una marca inválida no se guarda ninguna."""
+    try:
+        return await sesiones.guardar_sesion(
+            session, docente.persona_id, seccion_id, horario_id, semana, nuevas
+        )
+    except SinPermiso as e:
+        raise prohibido() from e
+    except sesiones.SesionBloqueada as e:
+        raise HTTPException(409, str(e)) from e
+    except sesiones.MarcasInvalidas as e:
+        raise HTTPException(422, str(e)) from e
