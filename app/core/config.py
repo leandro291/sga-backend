@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -7,6 +8,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True)
 
     database_url: str
+    # `produccion` hace que `python -m app.seed` (vacía la BD) se niegue a correr.
+    entorno: Literal["desarrollo", "produccion"] = "desarrollo"
     # Orígenes permitidos separados por coma.
     cors_origins: str = "http://localhost:5173"
     # Día que la demo toma como «hoy»; vacío = la fecha real (usa `app.core.fecha.hoy`).
