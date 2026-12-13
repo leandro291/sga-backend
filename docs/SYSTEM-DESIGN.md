@@ -191,12 +191,15 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
 ## 7. Flujos
 
 **Inicio de sesión (Clerk)**
-1. La persona existe en la BD (por el seed) y el backend crea su usuario en Clerk con su `external_id` (`app.seed.clerk`).
-2. Entra en el front, sin invitación, con Google o con su código (10 dígitos el estudiante, 6 el docente) y contraseña;
-   también con un código que le llega al correo. Son los flujos de Clerk (incluida la recuperación de acceso, RF-01).
-3. El front envía el token de sesión en `Authorization: Bearer`; el backend lo verifica (si falta `external_id`, `403`).
-4. Con `external_id` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
-   si no, `403` (regla 9).
+1. El director crea el usuario en Clerk (correo `@unac.edu.pe`, nombres y apellidos) y le escribe `{"rol": "estudiante"}` o
+   `{"rol": "docente"}` en la metadata pública. Las cuentas del seed ya existen en la BD (`app.seed.clerk`, con `external_id`).
+2. Entra en el front, sin invitación, con Google o con correo y contraseña (las del seed, también con su código de 10 o
+   6 dígitos). Son los flujos de Clerk (incluida la recuperación de acceso, RF-01).
+3. El front envía el token de sesión en `Authorization: Bearer`; el backend lo verifica. En el primer ingreso de quien no
+   tiene `external_id`, `GET /yo` crea la persona, su subtipo y su cuenta (estudiante sin matrícula; docente sin secciones).
+   Sin `rol` válido, correo verificado `@unac.edu.pe` o con un correo que ya es de otra persona, `403`; sin periodo en curso, `503` solo para el estudiante.
+4. Con `external_id` o `sub` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
+   si no, `403` (regla 9); si el token trae `rol`, debe coincidir con el de la BD.
 
 **Matrícula (RF-16, RF-20)**
 1. El estudiante arma su matrícula (borrador) eligiendo secciones; es regular (RF-17 es futuro). Se matricula el

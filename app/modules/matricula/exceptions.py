@@ -38,3 +38,7 @@ class NoSePuedeMatricular(Exception):
 
 class SinMatriculaCompletada(Exception):
     """Periodo inexistente, sin matrícula o en borrador: no hay constancia."""
+
+
+class SinCodigoLibre(Exception):
+    """Ya no quedan números de código de estudiante libres para ese año."""

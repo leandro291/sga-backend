@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.db import engine, session_factory
-from app.modules.estructura_academica.models import Organizacion
+from app.modules.estructura_academica.service import organizacion_raiz
 from app.modules.identidad import service as identidad
 from app.modules.identidad.models import Docente, Persona
 from app.modules.matricula.models import Estudiante
@@ -56,14 +56,6 @@ async def personas_demo(session: AsyncSession) -> dict[str, Persona]:
         "estudiante": alejandra.scalar_one(),
         "docente": villanueva.scalar_one(),
     }
-
-
-async def organizacion_raiz(session: AsyncSession) -> int:
-    """La UNAC: un rol global apunta a la raíz (MODELO-DATOS §4)."""
-    raiz = await session.execute(
-        select(Organizacion.id).where(Organizacion.padre_id.is_(None))
-    )
-    return raiz.scalar_one()
 
 
 async def codigos_de_docentes(session: AsyncSession) -> list[tuple[Persona, str]]:

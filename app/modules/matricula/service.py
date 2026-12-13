@@ -22,6 +22,7 @@ from app.modules.matricula.exceptions import (
     MatriculaCongelada,
     NoSePuedeMatricular,
     SeccionInvalida,
+    SinCodigoLibre,
     SinCupo,
     SinMatriculaCompletada,
     SinPeriodo,
@@ -74,6 +75,49 @@ class _Elegido:
 
 async def es_estudiante(session: AsyncSession, persona_id: int) -> bool:
     return await session.get(Estudiante, persona_id) is not None
+
+
+# Los códigos `AA15210NNN` del 101 al 212 son del seed; los del alta automática
+# empiezan en el 301.
+_PRIMER_NUMERO = 301
+_ULTIMO_NUMERO = 999
+
+
+async def crear_estudiante(
+    session: AsyncSession,
+    nombres: str,
+    paterno: str,
+    materno: str,
+    correo: str,
+    plan_id: int,
+    sede_id: int,
+    periodo_id: int,
+    anio: str,
+) -> int:
+    """Crea la persona y su fila `estudiante` (código siguiente `AA15210NNN`, con `AA`
+    = `anio`), sin matrícula, con `flush` (sin `commit`). El `usuario` y el rol los pone
+    `enlazar_usuario`. Da el `persona.id`. Quien llama serializa las altas (candado):
+    sin él, dos altas a la vez tomarían el mismo número y la `unique` frenaría a una.
+    Sin números libres, lanza `SinCodigoLibre`."""
+    prefijo = f"{anio}15210"
+    usados = await session.scalars(
+        select(Estudiante.codigo).where(Estudiante.codigo.like(f"{prefijo}%"))
+    )
+    numero = max([_PRIMER_NUMERO - 1, *(int(c[-3:]) for c in usados)]) + 1
+    if numero > _ULTIMO_NUMERO:
+        raise SinCodigoLibre
+    persona = await identidad.crear_persona(session, nombres, paterno, materno, correo)
+    session.add(
+        Estudiante(
+            persona_id=persona.id,
+            codigo=f"{prefijo}{numero:03d}",
+            plan_id=plan_id,
+            sede_id=sede_id,
+            periodo_ingreso_id=periodo_id,
+        )
+    )
+    await session.flush()
+    return persona.id
 
 
 async def codigo_de(session: AsyncSession, persona_id: int) -> str:

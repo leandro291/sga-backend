@@ -146,24 +146,40 @@ El backend solo verifica el token; no emite tokens ni guarda contraseñas.
   en cada petición. El front envía `Authorization: Bearer`; `api/deps.py` lo toma con `HTTPBearer(auto_error=False)`
   (el candado de `/docs`). No se usa `authenticate_request_async`: el token ya llega separado y así no se aceptan
   cookies `__session`. Si falta `CLERK_JWT_KEY`, `500` (error de configuración, no de token).
-- El token lleva solo el claim `external_id` (el `persona.id`), puesto en el panel de Clerk (Sessions → Customize
-  session token): `{"external_id": "{{user.external_id}}"}`. El correo sale de `persona`.
-- `usuario_actual` busca la fila `usuario` por `external_id` y exige que su `clerk_user_id` sea el `sub` del token.
-  `401`: falta el token o no es válido (con `WWW-Authenticate: Bearer`). `403`: sin `external_id`, cuenta sin
-  enlazar, `sub` distinto o rol que falta o sin su fila de subtipo (regla 9). El `detail` no dice el motivo técnico.
+- Claims propios (Sessions → Customize session token, ~250 bytes de los 1,2 KB que Clerk deja): `external_id`, `rol`
+  (`{{user.public_metadata.rol}}`), `email`, `email_verified`, `nombres` y `apellidos`. El rol sale **solo** de la
+  metadata **pública** (solo se escribe desde el backend de Clerk); la `unsafe_metadata` la edita el usuario y nunca se
+  lee. Solo `estudiante` y `docente` valen: cualquier otra cosa (nulo, lista, shortcode sin resolver) es «sin rol».
+- `usuario_actual` (`api/deps.py`, `identificar`) tiene dos caminos y **nunca escribe**. Con `external_id` numérico (las
+  cuentas del seed): busca el `usuario` por él y exige que su `clerk_user_id` sea el `sub`; si el token trae un `rol`
+  válido, debe ser el único de la base. Sin `external_id` (nulo o vacío): busca el `usuario` por `sub` y exige un `rol`
+  válido igual al de la base. `401`: falta el token o no es válido (con `WWW-Authenticate: Bearer`). `403`: sin `sub`,
+  cuenta sin enlazar, `sub` distinto, rol que falta, distinto o sin su fila de subtipo (regla 9), o ambos roles. El
+  `detail` no dice el motivo técnico.
+- **Solo `GET /yo` crea** (`api/primer_ingreso.py`, `usuario_que_se_crea`): sin cuenta y con `rol` válido, exige
+  `email_verified` (bool `True` o texto `"true"`) y un correo `@unac.edu.pe`, toma `pg_advisory_xact_lock`, relee por
+  `sub` (cubre el doble ingreso y el código secuencial), rechaza con `403` un correo que ya es de una persona (no se
+  vincula ni se duplica) y crea persona, subtipo, `usuario` y `usuario_rol` en una transacción con un solo `commit`
+  (`IntegrityError` → rollback → `403`). Estudiante: `matricula.service.crear_estudiante` (plan vigente más reciente,
+  sede única, periodo en curso (solo el estudiante lo pide), código `AA15210NNN` desde el 301, sin matrícula). Docente: `identidad.service.crear_docente`
+  (grado `Lic.`, el departamento de la estructura). Sin periodo en curso, el estudiante recibe `503` y nada se crea; el docente entra. El correo debe ser ASCII y los nombres se recortan a 100. Quitar el `rol` en Clerk
+  corta el acceso nuevo en ≤1 min (el token se renueva cada 60 s); el registro queda.
 - Permisos: en el MVP, el permiso es el propio rol. Cada endpoint declara `requiere_rol("docente")` (alias
   `UsuarioActual` para leer a la persona). La regla 9 la combina `api/deps.py` con `identidad.service.es_docente` y
   `matricula.service.es_estudiante`: `identidad` no puede importar `matricula`. `GET /api/v1/yo` devuelve la persona
   y sus roles válidos; el front solo los usa para ocultar menús.
-- Modo **Invite-only** (`restricted`): nadie se registra solo. Sin webhooks ni correo de invitación: la persona
-  existe primero en nuestra BD y `uv run python -m app.seed.clerk` crea su usuario en Clerk (con `external_id`, el
-  correo verificado, su código como username y la contraseña de `DEMO_PASSWORD`) y su `usuario` y `usuario_rol` (con
-  la organización raíz). Si la cuenta ya existe, le actualiza username y contraseña sin cerrar sus sesiones. Una
-  invitación de Clerk no admite `external_id`.
+- Modo **Invite-only** (`restricted`): nadie se registra solo. El director crea el usuario en Clerk (correo
+  `@unac.edu.pe` verificado, nombres y apellidos) y le escribe el `rol` en la metadata pública; la API no llama a Clerk
+  (sin `CLERK_SECRET_KEY` en el servidor) y crea el registro en el primer ingreso (SETUP §7, «Dar de alta a alguien con
+  rol»). Las cuentas de demo y reales siguen naciendo por `app.seed.clerk`, que sí crea el usuario de Clerk con su
+  `external_id`, el correo verificado, su código como username y la contraseña de `DEMO_PASSWORD`, y su `usuario` y
+  `usuario_rol` (con la organización raíz). Si la cuenta ya existe, le actualiza username y contraseña sin cerrar sus
+  sesiones. Una invitación de Clerk no admite `external_id`.
 - Se entra con **Google**, o con **código y contraseña**; el código enviado al correo sigue funcionando. Google solo
-  deja entrar a cuentas que ya existen (Clerk lo vincula a la del mismo correo verificado). El código del estudiante es
+  deja entrar a cuentas que ya existen (Clerk lo vincula a la del mismo correo verificado). Los usuarios del alta con
+  rol no tienen username: entran con Google o con correo y contraseña. El código del estudiante es
   `estudiante.codigo` (10 dígitos); el del docente (6 dígitos, desde `100001`) vive solo en Clerk, sin columna en la
-  base. La API no distingue cómo entró: identifica a la persona por `external_id`. La contraseña la guarda Clerk.
+  base. La API no distingue cómo entró: identifica a la persona por `external_id` o, sin él, por `sub`. La contraseña la guarda Clerk.
 - Solo los dos usuarios de demostración (Alejandra Quispe y el Dr. Villanueva) tienen cuenta; el resto del seed son
   personas sin cuenta. Sus correos van en `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (solo en el `.env`): por
   ejemplo, alias de un buzón propio (`nombre+estudiante@unac.edu.pe`, `nombre+docente@unac.edu.pe`) o, sin buzón,
