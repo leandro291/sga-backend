@@ -1,7 +1,7 @@
 # fix: la API se reconecta cuando la base cierra las conexiones del pool
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/49
 - **Spec:** build normal (sin spec)
 
 ## Qué cambió
