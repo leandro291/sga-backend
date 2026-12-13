@@ -199,7 +199,7 @@ claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el
 - La cadena es `postgresql+asyncpg://…?ssl=require`: asyncpg no acepta `sslmode` ni `channel_binding`, así que de la
   que da Neon se cambia el esquema, se quita `channel_binding` y `sslmode=require` pasa a `ssl=require`.
 - Usa la conexión directa (host sin `-pooler`).
-- Guárdala fuera del repo y expórtala junto a `ENTORNO=produccion`, solo en esa terminal. Nunca en el `.env`: lo usan
+- Guárdala fuera del repo y expórtala como `DATABASE_URL` junto a `ENTORNO=produccion`, solo en esa terminal. Nunca en el `.env`: lo usan
   las pruebas y el seed de demo. En esa terminal no corras `pytest` (tomaría la URL exportada).
 - Neon suspende el cómputo sin actividad y cierra las conexiones: el engine usa `pool_pre_ping` y abre otra.
 

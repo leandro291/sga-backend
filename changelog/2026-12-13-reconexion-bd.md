@@ -13,7 +13,7 @@
 
 ## Por qué
 La base pasa a Neon, que suspende el cómputo sin actividad y cierra las conexiones: la primera petición podía fallar con
-«SSL connection has been closed unexpectedly».
+«InterfaceError: connection is closed» (con asyncpg).
 
 ## Riesgo
 Bajo: una consulta mínima más al tomar cada conexión. No cubre una conexión que se corte a mitad de una transacción. Sin
