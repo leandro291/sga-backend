@@ -3,6 +3,7 @@ from datetime import date
 
 import pytest
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.fecha import hoy
@@ -66,3 +67,18 @@ async def test_sin_concepto_lanza_error_y_no_deja_deuda(sesion: AsyncSession):
             sesion, persona.id, "2715210301", periodo, VENCE
         )
     assert await _deudas(sesion, "2715210301") == []
+
+
+async def test_codigo_de_otra_persona_falla_y_no_deja_deuda(sesion: AsyncSession):
+    ana = await identidad.crear_persona(sesion, "Ana", "Paz", "", "a@unac.edu.pe")
+    eva = await identidad.crear_persona(sesion, "Eva", "Gil", "", "e@unac.edu.pe")
+    periodo = await programacion.periodo_de_matricula(sesion)
+    assert periodo
+    await pagos.emitir_derecho_de_matricula(
+        sesion, ana.id, "2715210301", periodo, VENCE
+    )
+    # Mismo código, otra persona: no pasa en silencio (nacería sin deuda).
+    with pytest.raises(IntegrityError):
+        await pagos.emitir_derecho_de_matricula(
+            sesion, eva.id, "2715210301", periodo, VENCE
+        )

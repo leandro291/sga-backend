@@ -46,16 +46,23 @@ async def emitir_derecho_de_matricula(
     vence_el: date,
 ) -> None:
     """Emite hoy la deuda del derecho de matrícula del periodo, con el monto y la moneda
-    del concepto (nunca de quien la pide); si ya existe, no repite. Con `flush`, sin
-    `commit`. El código de pago es `{código}-{AA}{A|B}-0001`: una por estudiante y
-    periodo. Sin el concepto, lanza `SinConceptoDeMatricula`."""
+    del concepto (nunca de quien la pide); si ya existe la suya, no repite. Con
+    `flush`, sin `commit`. El código de pago es `{código}-{AA}{A|B}-0001`: una por
+    estudiante y periodo; si ese código ya es de otra persona, el `unique` falla
+    (`IntegrityError`) en lugar de dejar al estudiante sin deuda. Sin el concepto,
+    lanza `SinConceptoDeMatricula`."""
     concepto = await session.scalar(
         select(ConceptoPago).where(ConceptoPago.nombre == DERECHO_DE_MATRICULA)
     )
     if concepto is None:
         raise SinConceptoDeMatricula
     codigo_pago = f"{codigo}-{periodo.codigo[2:]}-0001"
-    if await session.scalar(select(Deuda.id).where(Deuda.codigo_pago == codigo_pago)):
+    # De esta persona: si el código fuera de otra, el `unique` hace fallar el alta en
+    # lugar de dejar al estudiante nuevo sin deuda.
+    ya = select(Deuda.id).where(
+        Deuda.codigo_pago == codigo_pago, Deuda.persona_id == persona_id
+    )
+    if await session.scalar(ya):
         return
     session.add(
         Deuda(
