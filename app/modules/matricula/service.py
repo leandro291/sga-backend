@@ -1,5 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date
 from itertools import combinations
 from typing import cast
 from unicodedata import combining, normalize
@@ -18,6 +19,7 @@ from app.modules.matricula import schemas
 from app.modules.matricula.exceptions import (
     MatriculaCompletada,
     MatriculaConcurrente,
+    MatriculaCongelada,
     NoSePuedeMatricular,
     SeccionInvalida,
     SinCupo,
@@ -40,6 +42,23 @@ from app.modules.programacion.schemas import (
     PeriodoMatricula,
     SeccionOfertada,
 )
+
+
+@dataclass(frozen=True)
+class Congelada:
+    """Su matrícula de `periodo_id` sigue en curso: matricula otra desde `desde`."""
+
+    periodo_id: int
+    desde: date
+
+
+@dataclass(frozen=True)
+class Acceso:
+    """Lo que `evaluacion` sabe del alumno y `matricula` no puede importar: los cursos
+    aprobados (`curso_id`, regla 10) y si su matrícula está congelada."""
+
+    aprobados: frozenset[int]
+    congelada: Congelada | None
 
 
 @dataclass(frozen=True)
@@ -135,26 +154,15 @@ async def _ciclo(session: AsyncSession, estudiante: Estudiante, periodo_id: int)
 
 
 async def _oferta(
-    session: AsyncSession, estudiante: Estudiante, periodo_id: int
-) -> tuple[list[CursoDelPlan], set[int], dict[int, list[SeccionOfertada]]]:
+    session: AsyncSession, estudiante: Estudiante, periodo_id: int, acceso: Acceso
+) -> tuple[list[CursoDelPlan], frozenset[int], dict[int, list[SeccionOfertada]]]:
     """Cursos que puede matricular, cursos aprobados y secciones de cada curso.
 
-    Aprobado = de una matrícula completada de otro periodo. Se lista un curso sin
+    Aprobado = `acceso.aprobados` (nota final ≥ 11 publicada). Se lista un curso sin
     aprobar, con todos sus prerrequisitos aprobados, de su ciclo o anterior (o
     electivo de cualquier ciclo) y con al menos una sección en el periodo.
     """
-    completadas = (
-        select(DetalleMatricula.seccion_id)
-        .join(Matricula, Matricula.id == DetalleMatricula.matricula_id)
-        .where(
-            Matricula.estudiante_id == estudiante.persona_id,
-            Matricula.estado == "completado",
-            Matricula.periodo_id != periodo_id,
-        )
-    )
-    aprobados = await programacion.cursos_de_secciones(
-        session, list(await session.scalars(completadas))
-    )
+    aprobados = acceso.aprobados
     ciclo = await _ciclo(session, estudiante, periodo_id)
     candidatos = [
         c
@@ -169,6 +177,37 @@ async def _oferta(
     ):
         por_curso[seccion.curso_id].append(seccion)
     return [c for c in candidatos if c.id in por_curso], aprobados, por_curso
+
+
+async def _matriculados(
+    session: AsyncSession,
+    estudiante: Estudiante,
+    periodo_id: int,
+    elegidas: dict[int, tuple[int, int | None]],
+) -> tuple[list[CursoDelPlan], dict[int, SeccionOfertada]]:
+    """Sus cursos de ese periodo y, de cada uno, solo su sección y su grupo elegidos."""
+    curso_ids = await programacion.cursos_de_secciones(session, list(elegidas))
+    secciones = {
+        s.curso_id: s.model_copy(
+            update={"grupos": [g for g in s.grupos if g.id == elegidas[s.id][1]]}
+        )
+        for s in await programacion.secciones_de(session, periodo_id, list(curso_ids))
+        if s.id in elegidas
+    }
+    cursos = [
+        c
+        for c in await planes_estudio.cursos_del_plan(session, estudiante.plan_id)
+        if c.id in secciones
+    ]
+    return cursos, secciones
+
+
+async def _revisar_congelada(session: AsyncSession, acceso: Acceso) -> None:
+    if acceso.congelada is not None:
+        [periodo] = await programacion.periodos_por_id(
+            session, [acceso.congelada.periodo_id]
+        )
+        raise MatriculaCongelada(periodo.codigo, acceso.congelada.desde)
 
 
 async def _ocupados(
@@ -205,12 +244,33 @@ def _validar(elegidos: list[_Elegido]) -> schemas.Validacion:
     )
 
 
-async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matricula:
-    """La matrícula del periodo que se matricula; no escribe nada."""
-    periodo = await _periodo(session)
+async def ver_matricula(
+    session: AsyncSession, persona_id: int, acceso: Acceso
+) -> schemas.Matricula:
+    """La matrícula del periodo que se matricula; no escribe nada.
+
+    Congelada, es su matrícula completada del periodo en curso, solo con sus cursos
+    (cada uno con su sección y su grupo), y `habilita_desde` con la fecha.
+    """
     estudiante = await session.get_one(Estudiante, persona_id)
-    matricula = await _matricula_de(session, persona_id, periodo.id)
-    cursos, aprobados, por_curso = await _oferta(session, estudiante, periodo.id)
+    aprobados = acceso.aprobados
+    if acceso.congelada is not None:
+        periodo = await programacion.periodo_de_matricula(
+            session, acceso.congelada.periodo_id
+        )
+        if periodo is None:
+            raise SinPeriodo
+        matricula = await _matricula_de(session, persona_id, periodo.id)
+        cursos, de_curso = await _matriculados(
+            session, estudiante, periodo.id, await _detalles(session, matricula)
+        )
+        por_curso = {i: [s] for i, s in de_curso.items()}
+    else:
+        periodo = await _periodo(session)
+        matricula = await _matricula_de(session, persona_id, periodo.id)
+        cursos, aprobados, por_curso = await _oferta(
+            session, estudiante, periodo.id, acceso
+        )
     ofertadas = [s for secciones in por_curso.values() for s in secciones]
     de_seccion = await _ocupados(
         session, DetalleMatricula.seccion_id, [s.id for s in ofertadas]
@@ -255,6 +315,7 @@ async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matri
         validacion=_validar(elegidos),
         numero=matricula.numero if matricula else None,
         estado=cast(schemas.EstadoMatricula | None, matricula and matricula.estado),
+        habilita_desde=acceso.congelada.desde if acceso.congelada else None,
         cursos=[
             schemas.CursoMatricula(
                 codigo=c.codigo,
@@ -368,26 +429,31 @@ async def _revisar_cupos(
 
 
 async def guardar_borrador(
-    session: AsyncSession, persona_id: int, secciones: list[schemas.Eleccion]
+    session: AsyncSession,
+    persona_id: int,
+    secciones: list[schemas.Eleccion],
+    acceso: Acceso,
 ) -> schemas.Matricula:
     """Reemplaza las secciones y grupos del borrador (lo crea si falta) y lo audita.
 
     Valida la forma (`_revisar_forma`) y que las secciones y grupos que entran tengan
     cupo: bloquea la matrícula y esas secciones, así dos a la vez no pasan el cupo.
+    Lanza `MatriculaCongelada` antes que cualquier otra revisión.
     """
+    await _revisar_congelada(session, acceso)
     periodo = await _periodo(session)
     estudiante = await session.get_one(Estudiante, persona_id)
     matricula = await _matricula_de(session, persona_id, periodo.id, bloquear=True)
     if matricula is not None and matricula.estado == "completado":
         raise MatriculaCompletada
-    _, _, por_curso = await _oferta(session, estudiante, periodo.id)
+    _, _, por_curso = await _oferta(session, estudiante, periodo.id, acceso)
     ofertadas = _revisar_forma(por_curso, secciones)
 
     pedidas = {e.seccion: e.grupo for e in secciones}
     detalles = await _detalles(session, matricula)
     guardadas = {seccion: grupo for seccion, (_, grupo) in detalles.items()}
     if matricula is not None and guardadas == pedidas:
-        return await ver_matricula(session, persona_id)
+        return await ver_matricula(session, persona_id, acceso)
     salen = guardadas.keys() - pedidas.keys()
     cambian = {
         s for s in guardadas.keys() & pedidas.keys() if guardadas[s] != pedidas[s]
@@ -444,7 +510,7 @@ async def guardar_borrador(
     except IntegrityError as e:
         await session.rollback()
         raise MatriculaConcurrente from e
-    return await ver_matricula(session, persona_id)
+    return await ver_matricula(session, persona_id, acceso)
 
 
 def _motivos(m: schemas.Matricula) -> list[str]:
@@ -463,24 +529,28 @@ def _motivos(m: schemas.Matricula) -> list[str]:
     return motivos
 
 
-async def completar(session: AsyncSession, persona_id: int) -> schemas.Matricula:
+async def completar(
+    session: AsyncSession, persona_id: int, acceso: Acceso
+) -> schemas.Matricula:
     """Pasa el borrador a `completado` si cumple las reglas; desde ahí queda bloqueado.
 
     Bloquea la matrícula, así un `PUT` y un «Matricular» a la vez no se mezclan. Sin
-    matrícula cuenta como 0 créditos y no se puede matricular.
+    matrícula cuenta como 0 créditos y no se puede matricular. Lanza
+    `MatriculaCongelada` antes que cualquier otra revisión.
     """
+    await _revisar_congelada(session, acceso)
     periodo = await _periodo(session)
     estudiante = await session.get_one(Estudiante, persona_id)
     matricula = await _matricula_de(session, persona_id, periodo.id, bloquear=True)
     if matricula is not None and matricula.estado == "completado":
         raise MatriculaCompletada
-    _, _, por_curso = await _oferta(session, estudiante, periodo.id)
+    _, _, por_curso = await _oferta(session, estudiante, periodo.id, acceso)
     guardadas = await _detalles(session, matricula)
     _revisar_forma(
         por_curso,
         [schemas.Eleccion(seccion=s, grupo=g) for s, (_, g) in guardadas.items()],
     )
-    actual = await ver_matricula(session, persona_id)
+    actual = await ver_matricula(session, persona_id, acceso)
     if motivos := _motivos(actual):
         raise NoSePuedeMatricular(f"No puedes matricularte: {'; '.join(motivos)}")
     if matricula is None:  # sin matrícula son 0 créditos
@@ -496,7 +566,7 @@ async def completar(session: AsyncSession, persona_id: int) -> schemas.Matricula
         cambios={"estado": {"antes": "borrador", "despues": "completado"}},
     )
     await session.commit()
-    return await ver_matricula(session, persona_id)
+    return await ver_matricula(session, persona_id, acceso)
 
 
 async def inicio_estudiante(
@@ -583,16 +653,11 @@ async def datos_constancia(
         raise SinMatriculaCompletada
     estudiante = await session.get_one(Estudiante, persona_id)
     elegidas = await _detalles(session, matricula)
-    curso_ids = await programacion.cursos_de_secciones(session, list(elegidas))
-    secciones = {
-        s.curso_id: s
-        for s in await programacion.secciones_de(session, actual.id, list(curso_ids))
-        if s.id in elegidas
-    }
+    cursos_del_periodo, secciones = await _matriculados(
+        session, estudiante, actual.id, elegidas
+    )
     cursos: list[schemas.CursoConstancia] = []
-    for c in await planes_estudio.cursos_del_plan(session, estudiante.plan_id):
-        if c.id not in secciones:
-            continue
+    for c in cursos_del_periodo:
         s = secciones[c.id]
         grupo = next((g for g in s.grupos if g.id == elegidas[s.id][1]), None)
         cursos.append(

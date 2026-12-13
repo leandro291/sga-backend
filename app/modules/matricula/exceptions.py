@@ -1,9 +1,23 @@
+from datetime import date
+
+
 class SinPeriodo(Exception):
     """No hay un periodo que empiece después de hoy, con su plazo de matrícula."""
 
 
 class MatriculaCompletada(Exception):
     """La matrícula del periodo ya no es un borrador."""
+
+
+class MatriculaCongelada(Exception):
+    """Su matrícula del periodo en curso sigue abierta: no puede matricular otro."""
+
+    def __init__(self, periodo: str, desde: date) -> None:
+        super().__init__(
+            f"Aún no puedes matricularte en el siguiente periodo: tu matrícula "
+            f"{periodo} sigue en curso. Se habilita el {desde:%d/%m/%Y}, cuando se "
+            f"cierren las actas."
+        )
 
 
 class SeccionInvalida(Exception):
