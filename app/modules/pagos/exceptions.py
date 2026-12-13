@@ -12,3 +12,7 @@ class DeudaPagada(Exception):
 
 class PagoEnConfirmacion(Exception):
     """Stripe ya cobró y su aviso aún no llega."""
+
+
+class SinConceptoDeMatricula(Exception):
+    """No existe el concepto «Derecho de matrícula»: no hay con qué emitir la deuda."""

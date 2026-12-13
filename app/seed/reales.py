@@ -25,11 +25,12 @@ from app.core.fecha import ahora, hoy
 from app.modules.identidad.models import Persona
 from app.modules.matricula import service as matricula
 from app.modules.matricula.models import Estudiante, Matricula
-from app.modules.pagos.models import ConceptoPago, Deuda
+from app.modules.pagos import service as pagos
+from app.modules.pagos.exceptions import SinConceptoDeMatricula
 from app.modules.programacion import service as programacion
 from app.modules.programacion.models import Grupo, Seccion
 from app.modules.programacion.schemas import PeriodoEnCurso
-from app.seed import clerk, datos
+from app.seed import clerk
 from app.seed.produccion import (
     CODIGOS_FICTICIOS,
     PREFIJO_CODIGO,
@@ -86,10 +87,7 @@ async def registrar(
     base = await session.scalar(
         select(Estudiante).where(Estudiante.codigo == CODIGOS_FICTICIOS[0])
     )
-    concepto = await session.scalar(
-        select(ConceptoPago).where(ConceptoPago.nombre == datos.MATRICULA)
-    )
-    if base is None or concepto is None:
+    if base is None:
         raise SystemExit("Falta el seed de producción (app.seed.produccion).")
     oferta = (
         await session.execute(
@@ -165,25 +163,14 @@ async def registrar(
             )
             for s in ocupados:
                 ocupados[s] += 1
-        codigo_pago = f"{codigo}-{periodo.codigo[2:]}-0001"
-        if (
-            await session.scalar(
-                select(Deuda.id).where(Deuda.codigo_pago == codigo_pago)
+        try:
+            await pagos.emitir_derecho_de_matricula(
+                session, persona.id, codigo, periodo, hoy() + timedelta(days=30)
             )
-            is None
-        ):
-            session.add(
-                Deuda(
-                    persona_id=persona.id,
-                    concepto_id=concepto.id,
-                    periodo_id=periodo.id,
-                    codigo_pago=codigo_pago,
-                    monto_centimos=concepto.monto_centimos,
-                    moneda=concepto.moneda,
-                    emitida_el=hoy(),
-                    vence_el=hoy() + timedelta(days=30),
-                )
-            )
+        except SinConceptoDeMatricula:
+            raise SystemExit(
+                "Falta el seed de producción (app.seed.produccion)."
+            ) from None
         alumnos.append((persona, codigo))
     await session.flush()
     return alumnos

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,8 @@ from app.modules.identidad.models import (
 from app.modules.identidad.service import enlazar_usuario
 from app.modules.matricula.exceptions import SinCodigoLibre
 from app.modules.matricula.models import Estudiante, Matricula
+from app.modules.pagos import service as pagos
+from app.modules.pagos.models import ConceptoPago, Deuda
 from app.modules.planes_estudio.models import PlanEstudios
 from app.modules.programacion.models import Periodo, Seccion
 from app.seed.clerk import personas_demo
@@ -42,6 +44,7 @@ async def bd(sesion_demo: AsyncSession) -> AsyncIterator[AsyncSession]:
     yield sesion_demo
     await sesion_demo.rollback()
     nuevas = Persona.id > ultimo
+    await sesion_demo.execute(delete(Deuda).where(Deuda.persona_id > ultimo))
     for tabla in (UsuarioRol, Usuario):
         await sesion_demo.execute(delete(tabla))
     await sesion_demo.execute(delete(Estudiante).where(Estudiante.persona_id > ultimo))
@@ -81,11 +84,11 @@ async def _yo(claims: dict[str, Any]) -> Response:
 
 
 async def _conteos(session: AsyncSession) -> tuple[int, ...]:
-    """Personas, usuarios, roles de usuario, estudiantes y docentes."""
+    """Personas, usuarios, roles de usuario, estudiantes, docentes y deudas."""
     return tuple(
         [
             await session.scalar(select(func.count()).select_from(t)) or 0
-            for t in (Persona, Usuario, UsuarioRol, Estudiante, Docente)
+            for t in (Persona, Usuario, UsuarioRol, Estudiante, Docente, Deuda)
         ]
     )
 
@@ -165,9 +168,9 @@ async def test_alta_estudiante(bd: AsyncSession):
         select(Periodo.codigo).where(Periodo.id == est.periodo_ingreso_id)
     )
     assert (est.codigo, est.plan_id, ingreso) == (
-        "2615210301",
+        "2715210301",
         await _plan_2026(bd),
-        "2026B",
+        "2027A",
     )
     assert est.sede_id == await estructura.sede_id(bd)
     usuario = await bd.scalar(
@@ -181,7 +184,9 @@ async def test_alta_estudiante(bd: AsyncSession):
     )
     assert rol == "estudiante"
     despues = await _conteos(bd)
-    assert despues == tuple(a + n for a, n in zip(antes, (1, 1, 1, 1, 0), strict=True))
+    assert despues == tuple(
+        a + n for a, n in zip(antes, (1, 1, 1, 1, 0, 1), strict=True)
+    )
     assert (
         await bd.scalar(
             select(func.count())
@@ -380,6 +385,28 @@ async def test_sin_codigos_libres_da_503_y_no_deja_nada(
     assert await _conteos(bd) == antes
 
 
+# --- La deuda del alta ---
+
+
+async def _deudas_de(session: AsyncSession, persona_id: int) -> list[Deuda]:
+    consulta = select(Deuda).where(Deuda.persona_id == persona_id)
+    return list(await session.scalars(consulta))
+
+
+async def test_primer_ingreso_crea_la_deuda_y_ignora_un_monto_del_claim(
+    bd: AsyncSession,
+):
+    r = await _yo(_claims(monto=1, monto_centimos=1, amount=1, deuda=0))
+    assert r.status_code == 200
+    (deuda,) = await _deudas_de(bd, r.json()["persona_id"])
+    assert deuda.codigo_pago == "2715210301-27A-0001"
+    assert (deuda.monto_centimos, deuda.moneda) == (12000, "pen")
+    assert (await _get("/estudiante/deuda", _claims())).json()["deuda_pendiente"]
+    # Un segundo ingreso no emite otra.
+    assert (await _yo(_claims())).status_code == 200
+    assert len(await _deudas_de(bd, r.json()["persona_id"])) == 1
+
+
 # --- Revocar y cambiar de rol ---
 
 
@@ -423,7 +450,7 @@ async def test_ambos_roles_dan_403(bd: AsyncSession):
 # --- Concurrencia ---
 
 
-async def test_doble_ingreso(bd: AsyncSession):
+async def test_primer_ingreso_doble_deja_una_sola_deuda(bd: AsyncSession):
     uno, dos = await asyncio.gather(_yo(_claims()), _yo(_claims()))
     assert uno.status_code == dos.status_code == 200
     assert uno.json() == dos.json()
@@ -438,6 +465,7 @@ async def test_doble_ingreso(bd: AsyncSession):
         .where(Persona.correo == "ana.paz@unac.edu.pe")
     )
     assert (cuentas, personas) == (1, 1)
+    assert len(await _deudas_de(bd, uno.json()["persona_id"])) == 1
 
 
 async def test_doble_ingreso_de_dos_cuentas_da_codigos_distintos(bd: AsyncSession):
@@ -455,19 +483,40 @@ async def test_doble_ingreso_de_dos_cuentas_da_codigos_distintos(bd: AsyncSessio
             )
         )
     ).all()
-    assert sorted(codigos) == ["2615210301", "2615210302"]
+    assert sorted(codigos) == ["2715210301", "2715210302"]
 
 
 # --- Sin periodo ---
 
 
-async def test_sin_periodo_el_estudiante_da_503_y_no_crea(
+async def test_primer_ingreso_sin_periodo_de_matricula_da_503_y_no_crea(
     bd: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(settings, "fecha_demo", date(2030, 1, 1))
     antes = await _conteos(bd)
-    assert (await _yo(_claims("estudiante"))).status_code == 503
+    r = await _yo(_claims("estudiante"))
+    assert r.status_code == 503
+    assert r.json() == {"detail": "No hay una matrícula abierta. Inténtalo más tarde."}
     assert await _conteos(bd) == antes
+
+
+async def test_primer_ingreso_sin_concepto_da_503_y_no_crea(bd: AsyncSession):
+    renombrar = update(ConceptoPago).where(
+        ConceptoPago.nombre.in_((pagos.DERECHO_DE_MATRICULA, "Pausado"))
+    )
+    await bd.execute(renombrar.values(nombre="Pausado"))
+    await bd.commit()
+    try:
+        antes = await _conteos(bd)
+        assert (await _yo(_claims())).status_code == 503
+        assert await _conteos(bd) == antes
+    finally:
+        await bd.execute(
+            update(ConceptoPago)
+            .where(ConceptoPago.nombre == "Pausado")
+            .values(nombre=pagos.DERECHO_DE_MATRICULA)
+        )
+        await bd.commit()
 
 
 async def test_sin_periodo_el_docente_entra(

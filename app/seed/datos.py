@@ -7,6 +7,8 @@ Días: 0 = lunes. Franjas: índice en `FRANJAS`; un `largo` de 2 ocupa dos segui
 from datetime import date, time
 from typing import NamedTuple
 
+from app.modules.pagos.service import DERECHO_DE_MATRICULA
+
 SEMILLA = 2026
 MESES = (
     "ene",
@@ -318,7 +320,7 @@ ALEJANDRA = "2415210318"
 
 # Deudas y pagos (lienzo, «Deudas y pagos»): montos en céntimos.
 MONEDA = "pen"
-MATRICULA = "Derecho de matrícula"
+MATRICULA = DERECHO_DE_MATRICULA
 CONSTANCIA_NOTAS = "Constancia de notas"
 CARNE = "Carné universitario"
 CONCEPTOS = ((MATRICULA, 12000), (CONSTANCIA_NOTAS, 1000), (CARNE, 1500))
