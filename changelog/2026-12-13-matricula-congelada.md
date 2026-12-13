@@ -1,7 +1,7 @@
 # feat: matrícula congelada hasta cerrar el periodo en curso (backend)
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/47
 - **Spec:** 2026-12-13-matricula-congelada.md
 
 ## Qué cambió
