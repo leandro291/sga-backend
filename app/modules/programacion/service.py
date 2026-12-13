@@ -6,7 +6,7 @@ from datetime import date, time
 from typing import IO, Literal
 
 from cloudinary.exceptions import Error as ErrorDeCloudinary
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -879,6 +879,42 @@ async def secciones_con_unidad_vencida(
     return [(i, fin) for i, fin in await session.execute(consulta)]
 
 
+async def _bloques(
+    session: AsyncSession, seccion_id: int, *filtros: ColumnElement[bool]
+) -> list[HorarioDeSeccion]:
+    """Los bloques de la sección y de sus grupos que cumplen los `filtros`, con aula y
+    código de grupo, por día y hora de inicio."""
+    filas = (
+        await session.execute(
+            select(Horario, Grupo.codigo)
+            .outerjoin(Grupo, Grupo.id == Horario.grupo_id)
+            .where(
+                func.coalesce(Horario.seccion_id, Grupo.seccion_id) == seccion_id,
+                *filtros,
+            )
+            .order_by(Horario.dia, Horario.hora_inicio, Horario.id)
+        )
+    ).all()
+    aulas = await estructura_academica.nombres_de_aulas(
+        session, [h.aula_id for h, _ in filas]
+    )
+    return [
+        HorarioDeSeccion.model_validate(
+            {
+                "id": h.id,
+                "grupo_id": h.grupo_id,
+                "grupo": grupo,
+                "tipo": h.tipo,
+                "dia": h.dia,
+                "inicio": h.hora_inicio,
+                "fin": h.hora_fin,
+                "aula": aulas[h.aula_id],
+            }
+        )
+        for h, grupo in filas
+    ]
+
+
 async def horarios_de_seccion(
     session: AsyncSession, persona_id: int, seccion_id: int
 ) -> HorariosDeSeccion:
@@ -887,32 +923,17 @@ async def horarios_de_seccion(
     existe o es ajena."""
     seccion = await seccion_del_docente(session, persona_id, seccion_id)
     (periodo,) = await periodos_por_id(session, [seccion.periodo_id])
-    filas = (
-        await session.execute(
-            select(Horario, Grupo.codigo)
-            .outerjoin(Grupo, Grupo.id == Horario.grupo_id)
-            .where(func.coalesce(Horario.seccion_id, Grupo.seccion_id) == seccion_id)
-            .order_by(Horario.dia, Horario.hora_inicio, Horario.id)
-        )
-    ).all()
-    aulas = await estructura_academica.nombres_de_aulas(
-        session, [h.aula_id for h, _ in filas]
-    )
     return HorariosDeSeccion(
-        periodo=periodo,
-        horarios=[
-            HorarioDeSeccion.model_validate(
-                {
-                    "id": h.id,
-                    "grupo_id": h.grupo_id,
-                    "grupo": grupo,
-                    "tipo": h.tipo,
-                    "dia": h.dia,
-                    "inicio": h.hora_inicio,
-                    "fin": h.hora_fin,
-                    "aula": aulas[h.aula_id],
-                }
-            )
-            for h, grupo in filas
-        ],
+        periodo=periodo, horarios=await _bloques(session, seccion_id)
     )
+
+
+async def bloques_del_alumno(
+    session: AsyncSession, seccion_id: int, grupo_id: int | None
+) -> list[HorarioDeSeccion]:
+    """Los bloques que ve un alumno: los de la sección y los de su grupo (no los de
+    otros), por día y hora de inicio."""
+    suyo = Horario.grupo_id.is_(None)
+    if grupo_id is not None:
+        suyo = suyo | (Horario.grupo_id == grupo_id)
+    return await _bloques(session, seccion_id, suyo)

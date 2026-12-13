@@ -12,7 +12,7 @@
   cuando ninguna unidad con evaluaciones está `pendiente`. Solo lee: no escribe ni crea actas (se derivan del calendario).
 - `evaluacion/calificaciones.py` (nuevo) reutiliza `service.notas_de_detalles` (antes privada, solo renombrada) para que el
   promedio sea el mismo que ve el docente.
-- `matricula.service.detalles_del_estudiante`: sección → `detalle_id` de su matrícula `completado` de un periodo.
+- Los detalles de su matrícula salen de `matricula.service.detalles_matriculados` (de la 8.2).
 - Documentos: `SYSTEM-DESIGN.md` (flujo «Calificaciones del estudiante»), `ARCHITECTURE.md` y `CLAUDE.md`.
 
 ## Por qué

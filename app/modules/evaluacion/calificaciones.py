@@ -62,7 +62,8 @@ async def calificaciones_del_estudiante(
     for p in await programacion.periodos_por_id(session, list(ciclos)):
         if p.inicio > hoy():  # aún no empieza: no se muestra, aunque esté matriculado
             continue
-        detalles = await matricula.detalles_del_estudiante(session, persona_id, p.id)
+        matriculados = await matricula.detalles_matriculados(session, persona_id, p.id)
+        detalles = {s: detalle for s, (detalle, _) in matriculados.items()}
         secciones = await programacion.secciones_por_id(session, list(detalles))
         notas = await notas_de_detalles(
             session, p.id, {d: s for s, d in detalles.items()}
