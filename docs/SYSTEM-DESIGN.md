@@ -564,6 +564,8 @@ todos aprueban (notas de 11 a 20).
 2026, de unos 66 cursos cada uno. Periodos de 2024B a 2027A. Unos 12 docentes y unos 90 estudiantes; cupo de 22 por sección.
 Incluye a Alejandra Quispe Huamán (2415210318) y al Dr. Jorge Villanueva. Correos `@unac.edu.pe` ficticios.
 
+**Decidido: seed de producción.** Además del demo, `app.seed.produccion` deja un estado limpio sin vaciar la base: 4 docentes, 7 cursos del ciclo 1 (plan 2026, cupo 22) con horario sin cruces y 70 estudiantes ficticios (10 distintos por curso, cada uno en una sola sección), sin notas, asistencia, actas ni deudas. Los estudiantes reales (hasta 12, correo `@unac.edu.pe`) se dan de alta con `app.seed.reales` y reciben la deuda del derecho de matrícula; las cuentas de los docentes y de los reales se crean en Clerk (RF-01, sin cambios). Se niega si la base ya tiene datos.
+
 **Pendiente: desbloquear una matrícula completada.** Hoy no hay forma de hacerlo desde la app (regla de **Bloqueo** en
 §7, «Matrícula (RF-16, RF-20)», punto 3). Lo hará personal administrativo, rol futuro, después del MVP. Mientras tanto, para
 repetir una demo hay que correr el seed otra vez.
