@@ -1,7 +1,7 @@
 # chore: prepara la API para publicarla en Render
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/51
 - **Spec:** 2026-12-13-despliegue.md
 
 ## Qué cambió
