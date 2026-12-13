@@ -165,8 +165,8 @@ PAGOS_URL_RETORNO=http://localhost:5173/deudas
 `VERIFICAR_URL_BASE` es la página pública del front que verifica un documento: el QR del PDF lleva a
 `{VERIFICAR_URL_BASE}/{código}`. Opcional; al desplegar, se cambia por la URL pública del front.
 
-`FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía
-o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
+`FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía en el
+`.env` o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
 
 **Clerk**: `verify_token_async` con `jwt_key` (la PEM de `CLERK_JWT_KEY`, verifica sin red) y `authorized_parties`
 (`CLERK_AUTHORIZED_PARTIES`, separados por comas). El claim `external_id` del token identifica a la persona en
@@ -295,17 +295,22 @@ que empieza en `--inicio` (un lunes; `2026B` si cae de julio a diciembre, `2026A
 vacía nada: si la base ya tiene personas o periodos, se niega. `--inicio` no puede ser un periodo ya terminado.
 
 Solo variables de modo local: `DATABASE_URL` y `ENTORNO=produccion` (solo para esta terminal), `DEMO_PASSWORD`,
-`CLERK_SECRET_KEY` y `CLOUDINARY_*` del `.env` actual. `FECHA_DEMO` vacía al correr el comando. Con `ENTORNO=produccion`, un
+`CLERK_SECRET_KEY` y `CLOUDINARY_*` del `.env` actual. Sin `FECHA_DEMO` al correr el comando (el paso 2 dice cómo): con la
+del demo puesta, «hoy» sería esa fecha y el seed se negaría con un `--inicio` posterior. Con `ENTORNO=produccion`, un
 `uv run python -m app.seed` olvidado en esa terminal se niega en vez de vaciar `sga_prod`.
 
 1. Crear la base, una vez: `docker compose exec db createdb -U sga sga_prod`.
-2. Apuntar esa terminal a ella: la URL de tu `.env` cambiando solo el nombre de la base a `sga_prod` (la variable de
-   entorno pisa a `.env`), y marcarla como producción:
-   `export DATABASE_URL=<esa URL> ENTORNO=produccion`
+2. Apuntar esa terminal a ella (la variable de entorno pisa a `.env`), marcarla como producción y quitar la fecha del
+   demo. La URL es la de tu `.env` cambiando solo el nombre de la base a `sga_prod`; con la de `.env.example`:
+   `export DATABASE_URL="postgresql+asyncpg://sga:sga@localhost:5432/sga_prod" ENTORNO=produccion`.
+   Para la fecha, comenta o borra la línea `FECHA_DEMO` del `.env` (acuérdate de restaurarla para volver al demo), o
+   exporta `export FECHA_DEMO=<la fecha de hoy, AAAA-MM-DD>`. Exportarla vacía **no** sirve: una variable vacía se
+   ignora y gana el valor del `.env`.
 3. Migrar: `uv run alembic upgrade head` (`migrations/env.py` lee `settings.database_url`).
 4. Sembrar: `uv run python -m app.seed.produccion --inicio AAAA-MM-DD [--docentes]`; luego `python -m app.seed.reales <csv>`.
-5. Volver al demo: `unset DATABASE_URL ENTORNO` (o cerrar esa terminal). Sin las variables, todo apunta otra vez a `sga` y
-   `ENTORNO` vuelve a `desarrollo`.
+5. Volver al demo: `unset DATABASE_URL ENTORNO FECHA_DEMO` (o cerrar esa terminal) y, si la comentaste, restaura la línea
+   `FECHA_DEMO` del `.env`: el demo la necesita. Sin las variables, todo apunta otra vez a `sga` y `ENTORNO` vuelve a
+   `desarrollo`.
 
 Opcional, con la misma `DATABASE_URL`: `uv run python -m app.seed.clerk --docentes` (si no se pasó `--docentes` al
 sembrar, o para reintentar si Clerk falló a medias) y `uv run python -m app.seed.cloudinary --todas` (sílabos

@@ -18,6 +18,8 @@
   (que vacía la base) se niega a correr; la guarda está en `sembrar()`, así que la tiene cualquier llamador.
 - Refactor sin cambio de datos: `estructura.cargar` recibe los periodos; `programacion.insertar` inserta secciones,
   grupos y horarios; `subir_silabos` recibe las secciones. El demo carga lo mismo (mismo volcado de datos).
+- `FECHA_DEMO` y el seed de producción: una variable exportada vacía se ignora (`env_ignore_empty`) y gana el `.env`;
+  `SETUP.md` y el mensaje de `produccion.py` piden comentar o borrar la línea del `.env`, o exportar la fecha de hoy.
 - Documentos: `SETUP.md` («Probar el seed sin tocar el demo»), `CLAUDE.md`, `ARCHITECTURE.md` y `SYSTEM-DESIGN.md`.
 
 ## Por qué

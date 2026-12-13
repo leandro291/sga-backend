@@ -121,7 +121,9 @@ async def test_produccion_se_niega_con_un_inicio_que_no_sirve(sesion: AsyncSessi
     await _vaciar(sesion)
     with pytest.raises(SystemExit, match="no es lunes"):
         await produccion.sembrar_produccion(sesion, date(2026, 12, 1))
-    with pytest.raises(SystemExit, match="ya terminó"):
+    with pytest.raises(
+        SystemExit, match=r"ya terminó.*comenta o borra su línea del \.env"
+    ):
         await produccion.sembrar_produccion(sesion, date(2026, 1, 5))
     assert await _uno(sesion, "SELECT count(*) FROM persona") == 0
 

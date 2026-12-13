@@ -105,7 +105,12 @@ async def sembrar_produccion(session: AsyncSession, inicio: date) -> dict[str, i
     if hoy() > fin:
         raise SystemExit(
             f"El periodo {codigo} ({inicio} a {fin}) ya terminó: hoy es {hoy()}."
-            + (" FECHA_DEMO está puesta: déjala vacía." if settings.fecha_demo else "")
+            + (
+                " FECHA_DEMO está puesta: comenta o borra su línea del .env, o exporta"
+                " FECHA_DEMO con la fecha de hoy (vacía no sirve)."
+                if settings.fecha_demo
+                else ""
+            )
             + " No se tocó nada."
         )
     for modelo in (Persona, Periodo):
