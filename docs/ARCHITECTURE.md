@@ -14,6 +14,7 @@ sga-backend/
 ├── alembic.ini
 ├── migrations/              # plantilla async de Alembic; aquí se registran todos los modelos
 ├── docker-compose.yml       # PostgreSQL local
+├── render.yaml              # Blueprint de Render: la API en línea (SETUP §10)
 ├── Dockerfile               # imagen de la API con las librerías del sistema de WeasyPrint (sección 7)
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
@@ -125,6 +126,16 @@ layers = [
 | `/salud` en `api/router.py`, no en un módulo | no es una regla de negocio |
 | `/salud` responde `200` o `503` con el mismo cuerpo | sirve de health check y deja al front mostrar «API en línea, base de datos sin conexión» |
 | `CORS_ORIGINS` es texto separado por comas | un campo de lista exigiría JSON en la variable |
+| Demo en línea: front en Vercel, API en Render (plan gratuito) y base en Neon (SETUP §10) | gratis y sin dominio propio. Se acepta ~1 min de espera tras inactividad; Stripe en modo prueba y el Clerk de desarrollo que ya usa local (producción pide DNS y credenciales de Google propias) |
+| Base y API en Virginia (`aws-us-east-1` y región `virginia`) | juntas: las consultas no cruzan el continente |
+| Nombres `sga-intranet` (Vercel) y `sga-api` (Render) | sin «unac», para no parecer el sitio oficial |
+| Se publica con datos limpios: seed de producción más los estudiantes reales invitados | decisión del director; la regla de datos está en SYSTEM-DESIGN §1 |
+| `alembic upgrade head` en el `CMD` del contenedor | el `preDeployCommand` de Render es solo de pago y el gratuito no tiene shell. Una sola instancia: sin carreras. Si falla, queda la versión anterior |
+| Sin tocar el puerto | `fastapi run` ya lee `PORT` (Render usa 10000); sin la variable sigue en 8000 |
+| `render.yaml` (Blueprint) en este repo | deja escrita la configuración |
+| `autoDeployTrigger: commit`, no `checksPass` | el CI corre solo en `pull_request`: el commit de merge en `main` no tiene checks y Render no desplegaría |
+| Vercel despliega solo `main` | `CORS_ORIGINS` y `CLERK_AUTHORIZED_PARTIES` son listas exactas; cada preview tiene otra URL |
+| Versión de Node y pnpm en el panel de Vercel | Node 24.x y `ENABLE_EXPERIMENTAL_COREPACK=1` para el pnpm de `packageManager`; sin cambiar `package.json` |
 
 ## 6. Clerk (autenticación)
 
@@ -184,7 +195,7 @@ WeasyPrint 70.0, Jinja2 3.1.6 y Segno 1.6.6 (tarjeta 0.11). La constancia (3.3) 
 | `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; de cualquier periodo con matrícula completada): `matricula.service.datos_constancia` (cursos, créditos y bloques; busca el periodo con `programacion.service.periodo_por_codigo`; `SinMatriculaCompletada` → `404`) y `constancias.service.constancia_pdf` (titular, `emitir_documento`, QR, `generar_pdf` y `commit`; devuelve los bytes y el nombre `Constancia_Matricula_{periodo}_{número}.pdf`) | `matricula` no importa de `constancias`, que está arriba; el router no tiene reglas. La respuesta es `application/pdf` con `Content-Disposition: inline`; `/docs` la lista con `responses=` porque un `Response` directo no aparece solo |
 | `GET /api/v1/estudiante/merito/{periodo}/reconocimiento` (solo estudiante): `constancias.service.reconocimiento_pdf` resuelve el código con `programacion.periodo_por_codigo`, pide el puesto a `evaluacion.merito.merito_de` y el código de estudiante a `matricula.service.codigo_de`; `puesto > 3`, `None` o periodo inexistente → `SinReconocimiento` → un solo `404`. Solo lee: sin `documento`, sin auditoría y sin `commit` | el N.º de registro se deriva (`OM-{periodo}-{puesto:03d}-{código}`): con empate dos alumnos comparten puesto y el código los distingue |
 | `GET /api/v1/verificar/{código}` en `api/router.py`, **sin Clerk**: solo `titular` y `emitido_en` (hora de Lima); `404` si no existe o está mal escrito | quien escanea no tiene sesión; ningún otro dato personal. `constancias` pide el estudiante a `matricula.service.estudiante_de` y el nombre a `identidad.service.nombre_completo` |
-| `Dockerfile` de una etapa sobre `ghcr.io/astral-sh/uv:python3.13-trixie-slim` con `libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core`, `uv sync --locked --no-dev` y `fastapi run` | WeasyPrint necesita Pango y HarfBuzz; la imagen slim no trae fuentes. `.dockerignore` deja fuera `.env`, `.venv` y `tests`. Unos 594 MB en disco (139 MB comprimida). El CI no la construye: se construye a mano hasta que haya despliegue |
+| `Dockerfile` de una etapa sobre `ghcr.io/astral-sh/uv:python3.13-trixie-slim` con `libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core`, `uv sync --locked --no-dev` y `CMD` `sh -c "alembic upgrade head && exec fastapi run"` (migra y luego sirve; `exec` deja a la API como proceso 1) | WeasyPrint necesita Pango y HarfBuzz; la imagen slim no trae fuentes. `.dockerignore` deja fuera `.env`, `.venv`, `tests` y `*.csv` (el CSV de reales no entra en la imagen). Unos 594 MB en disco (139 MB comprimida). El CI no la construye: la construye Render al desplegar |
 
 La fuente del PDF es DejaVu Sans (decidido en la 3.3; Atkinson Hyperlegible Next obligaría a guardar la fuente en el repo
 y probarla en Docker y CI, para una hoja que casi no se lee en pantalla). `base.html` pide `"DejaVu Sans", sans-serif`: si
@@ -237,7 +248,7 @@ suba si la BD no responde, y cierra el engine; CORS), `app/api/router.py`
 `_test`, migración, la sesión `sesion_demo` y las fixtures `matricula_2026b_alejandra`, `en_borrador`, `cuentas`, `documentos_limpios`, `villanueva`, `secciones_2026b`, `fijar_deuda` y `claves_falsas`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
 `tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/api/test_docente_material.py`, `tests/api/test_estudiante_material.py`, `tests/api/test_docente_secciones.py`, `tests/api/test_formula.py`, `tests/api/test_notas.py`, `tests/api/test_publicar.py`, `tests/modules/evaluacion/test_publicacion.py`, `tests/api/test_material_enlaces.py`, `tests/api/test_material_editar.py`, `tests/api/conftest.py`, `tests/api/test_matricula.py`, `tests/api/test_estudiante_inicio.py`, `tests/api/test_estudiante_deuda.py`, `tests/api/test_pagar.py`, `tests/api/test_webhook_pagos.py`, `tests/core/test_pasarela.py`, `tests/api/test_docente_inicio.py`, `tests/api/test_estudiante_cursos.py`, `tests/api/test_estudiante_horario.py`, `tests/api/test_constancia.py`, `tests/api/test_reconocimiento.py`, `tests/modules/{estructura_academica,planes_estudio,programacion}/test_service.py`, `tests/modules/programacion/test_inicio_docente.py`, `tests/modules/matricula/{test_inicio,test_constancia,test_alumnos,test_detalles}.py`, `tests/modules/identidad/test_service.py`, `tests/modules/evaluacion/test_service.py`, `tests/api/test_asistencia_sesiones.py`, `tests/api/test_estudiante_asistencia.py`, `tests/modules/asistencia/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
 `tests/modules/constancias/test_service.py`, `tests/modules/constancias/test_reconocimiento.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py`, `tests/seed/test_cloudinary.py`, `tests/seed/test_produccion.py` y `tests/test_migracion.py`;
-`docker-compose.yml`; `Dockerfile` y `.dockerignore`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
+`docker-compose.yml`; `Dockerfile`, `.dockerignore` y `render.yaml`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
 DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `stripe[async]`, `weasyprint`, `jinja2`, `segno`, `openpyxl`, `cloudinary` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 

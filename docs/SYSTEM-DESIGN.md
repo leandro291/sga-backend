@@ -7,8 +7,11 @@ proyecto; el front lo enlaza. Cómo está hecho el backend: [ARCHITECTURE.md](AR
 
 Intranet académica universitaria para estudiantes y docentes, sin panel administrativo ni trámites en el MVP: ambos
 gestionan el ciclo académico (matrícula, horarios, notas, asistencia y avance curricular). Cubre varias facultades,
-escuelas y sedes, con la UNAC como referencia y sus reglamentos. Es un proyecto académico: **datos ficticios**,
-correos `@unac.edu.pe` inventados.
+escuelas y sedes, con la UNAC como referencia y sus reglamentos. Es un proyecto académico.
+
+**Regla de datos.** Docentes y estudiantes del seed: ficticios, con correos `@unac.edu.pe` inventados. Los estudiantes
+que el director invita a la demo en línea son **reales**: antes de agregarlos se les pide permiso, sus datos nunca entran
+a git, logs, PRs ni capturas, y se borran (a mano, en Neon y Clerk) al terminar o si lo piden (SETUP §10).
 
 - **Incluido:** las pantallas del lienzo «SGA · Rediseño visual». **Estudiante:** espacio de trabajo; matrícula
   (borrador, completado) y constancia en PDF con QR; deudas y pago con Stripe en modo prueba; mis cursos; horario; sílabo y
@@ -180,7 +183,7 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
 | Categoría | Requisito |
 |---|---|
 | Rendimiento y disponibilidad | unos 100 usuarios concurrentes, con picos en la matrícula y el cierre de actas; pruebas de carga básicas; la arquitectura no debe impedir escalar |
-| Seguridad y privacidad | acceso por rol, validación de entradas en el backend, auditoría; sin contraseñas propias (Clerk); solo datos ficticios, con diseño apto para la normativa de datos personales |
+| Seguridad y privacidad | acceso por rol, validación de entradas en el backend, auditoría; sin contraseñas propias (Clerk); datos ficticios salvo los estudiantes invitados (regla de datos, §1), con diseño apto para la normativa de datos personales |
 | Usabilidad y localización | responsive y accesible (WCAG), primero para celular; interfaz en español, fechas y formatos locales |
 | Escalabilidad y mantenibilidad | varias facultades, escuelas y sedes; reglas de negocio centralizadas en los servicios y configurables |
 | Interoperabilidad y trazabilidad | API documentada (OpenAPI); auditoría de notas y matrícula |

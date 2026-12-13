@@ -1,0 +1,19 @@
+# chore: prepara la API para publicarla en Render
+
+- **Fecha:** 2026-12-13
+- **PR:** pendiente
+- **Spec:** 2026-12-13-despliegue.md
+
+## Qué cambió
+- `Dockerfile`: al arrancar aplica las migraciones (`alembic upgrade head`) y luego sirve; `fastapi run` lee `PORT`.
+- `.dockerignore`: ningún `*.csv` entra en la imagen.
+- `render.yaml`: Blueprint del servicio `sga-api` (Docker, gratuito, Virginia, rama `main`), sin secretos.
+- Documentos: `SETUP.md` (§10 «Despliegue», con el borrado de un invitado), `ARCHITECTURE.md` y `SYSTEM-DESIGN.md`
+  (regla de datos: los estudiantes invitados son reales).
+
+## Por qué
+El SGA se publica como demo en línea (Vercel, Render y Neon).
+
+## Riesgo
+Cada arranque del contenedor migra la base de `DATABASE_URL`, también con `docker run` en local. Sin probar en Render ni
+contra Neon.
