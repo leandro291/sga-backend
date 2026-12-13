@@ -30,6 +30,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run 
 - `GET /api/v1/estudiante/merito` lo arma `evaluacion/merito.py` y solo lee: el puesto se calcula al pedirlo (promedio ponderado por créditos, mismo periodo y ciclo, solo con la U4 vencida). `merito_de(session, persona_id, periodo_id)` lo usa `constancias.service.reconocimiento_pdf`, `GET /api/v1/estudiante/merito/{periodo}/reconocimiento` (PDF A4 solo del podio, `puesto ≤ 3`; un solo `404` fuera; sin QR, sin `documento`, sin auditoría). Los promedios por lote salen de `evaluacion.service.promedios_finales`, el mismo cálculo de las notas del docente.
 - `GET /api/v1/estudiante/asistencia` lo arma `asistencia/estudiante.py` y solo lee: para el periodo en curso, cada curso del alumno con sus totales A/T/F/J, su % e inhabilitado (de `asistencia_de_seccion`, sin repetir la regla 8) y su marca en cada clase de los bloques de su sección y de **su grupo**; `ahora` se calcula con `ahora()` y `semana_actual` con `hoy()`.
 - Ruff excluye los `*.md`. `.env` está ignorado; solo se versiona `.env.example`.
+- `GET /api/v1/estudiante/calificaciones` lo arma `evaluacion/calificaciones.py` y solo lee (sin `commit` ni `cerrar_actas_vencidas`: el acta se deriva del calendario): reutiliza `evaluacion.service.notas_de_detalles` y `matricula.service.detalles_matriculados`, pero la `nota` de una unidad solo sale si está publicada (la del docente en la unidad vigente no se ve) y el `promedio`, solo con ninguna unidad con evaluaciones `pendiente`.
 
 ## Documentos
 
