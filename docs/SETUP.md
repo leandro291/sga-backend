@@ -186,7 +186,7 @@ responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 **Stripe**: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` y `PAGOS_URL_RETORNO` (ver «Pagos con Stripe», §7). Las
 claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el webhook responden `503`.
 
-**ENTORNO**: `desarrollo` (por defecto) o `produccion`. Con `produccion`, `python -m app.seed` termina con un mensaje sin tocar la base (vacía toda la base: no debe correr en producción). Lo demás no cambia.
+**ENTORNO**: `desarrollo` (por defecto) o `produccion`. Con `produccion`, `sembrar()` (lo que corre `python -m app.seed`) termina con un mensaje sin tocar la base (vacía toda la base: no debe correr en producción). Lo demás no cambia; los comandos de producción (`produccion`, `reales`, `clerk`, `cloudinary`) no leen `ENTORNO`.
 
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
 
@@ -294,15 +294,18 @@ que empieza en `--inicio` (un lunes; `2026B` si cae de julio a diciembre, `2026A
 `2615210170`, 10 distintos por curso, cada uno en un solo curso). No crea notas, asistencia, actas ni deudas, y no
 vacía nada: si la base ya tiene personas o periodos, se niega. `--inicio` no puede ser un periodo ya terminado.
 
-Solo variables de modo local: `DATABASE_URL` (solo para este comando), `DEMO_PASSWORD`, `CLERK_SECRET_KEY` y `CLOUDINARY_*`
-del `.env` actual. `ENTORNO` queda `desarrollo` (por defecto) y `FECHA_DEMO` vacía al correr el comando.
+Solo variables de modo local: `DATABASE_URL` y `ENTORNO=produccion` (solo para esta terminal), `DEMO_PASSWORD`,
+`CLERK_SECRET_KEY` y `CLOUDINARY_*` del `.env` actual. `FECHA_DEMO` vacía al correr el comando. Con `ENTORNO=produccion`, un
+`uv run python -m app.seed` olvidado en esa terminal se niega en vez de vaciar `sga_prod`.
 
 1. Crear la base, una vez: `docker compose exec db createdb -U sga sga_prod`.
-2. Apuntar solo ese comando a ella (puerto del `.env` local, 5433; la variable de entorno pisa a `.env`):
-   `export DATABASE_URL=postgresql+asyncpg://sga:sga@localhost:5433/sga_prod`
+2. Apuntar esa terminal a ella: la URL de tu `.env` cambiando solo el nombre de la base a `sga_prod` (la variable de
+   entorno pisa a `.env`), y marcarla como producción:
+   `export DATABASE_URL=<esa URL> ENTORNO=produccion`
 3. Migrar: `uv run alembic upgrade head` (`migrations/env.py` lee `settings.database_url`).
 4. Sembrar: `uv run python -m app.seed.produccion --inicio AAAA-MM-DD [--docentes]`; luego `python -m app.seed.reales <csv>`.
-5. Volver al demo: `unset DATABASE_URL` (o cerrar esa terminal). Sin la variable, todo apunta otra vez a `sga`.
+5. Volver al demo: `unset DATABASE_URL ENTORNO` (o cerrar esa terminal). Sin las variables, todo apunta otra vez a `sga` y
+   `ENTORNO` vuelve a `desarrollo`.
 
 Opcional, con la misma `DATABASE_URL`: `uv run python -m app.seed.clerk --docentes` (si no se pasó `--docentes` al
 sembrar, o para reintentar si Clerk falló a medias) y `uv run python -m app.seed.cloudinary --todas` (sílabos
@@ -317,9 +320,14 @@ si una fila es inválida, si el correo no es `@unac.edu.pe`, si es el de un fict
 Necesita el seed de producción corrido y un periodo en curso (`--inicio` de hoy o antes).
 
 **Clerk compartido.** Se usa el Clerk de desarrollo actual, el mismo del demo. Las cuentas se buscan por `external_id`
-(= `persona.id`) y los ids de ambas bases pueden coincidir, así que `--docentes` o los reales pueden pisar cuentas del
-demo. Para recuperarlas, ya en la base `sga`, correr `uv run python -m app.seed.clerk`. Sin `--docentes` ni reales no
-se toca Clerk.
+(= `persona.id`) y los ids de ambas bases pueden coincidir. Por eso nunca se toca una cuenta que ya exista con ese
+`external_id` y otro correo (el de la persona de esa base; en las cuentas de demo, `DEMO_CORREO_*`): con `--docentes` (y
+con `app.seed.clerk`) se salta con un `AVISO` y, al final, se dice cuántas se saltaron; los reales se detienen sin tocar
+esa cuenta (bórrala en Clerk o revisa el orden del CSV; los anteriores del CSV ya quedaron). El caso conocido es el Dr.
+Villanueva: es la persona 1 en `sga` y en `sga_prod`, pero su cuenta de demo usa `DEMO_CORREO_DOCENTE` y el docente de
+producción `jvillanueva@unac.edu.pe`, así que `--docentes` salta a `100001`, que no queda con `usuario` en `sga_prod`
+(entrar con esa cuenta da `403`). Para probar docentes en producción, usa `100002` a `100004`. Sin `--docentes` ni
+reales no se toca Clerk.
 
 **Instancia de Clerk de producción (futuro, sin construir).** Cuando haya servidor y dominio: una instancia aparte
 (sin Test mode) con **Invite-only**, el claim de sesión `{"external_id": "{{user.external_id}}"}` (Sessions › Customize

@@ -15,7 +15,7 @@
 - `app.seed.clerk --docentes` (cuentas de todos los docentes, usuario `100001`…) y `app.seed.cloudinary --todas`
   (sílabo genérico en todas las secciones del periodo). `asegurar_cuenta` sale de `clerk.main`.
 - `ENTORNO` (`desarrollo` por defecto, `produccion`) en `Settings` y `.env.example`: con `produccion`, `app.seed`
-  (que vacía la base) se niega a correr.
+  (que vacía la base) se niega a correr; la guarda está en `sembrar()`, así que la tiene cualquier llamador.
 - Refactor sin cambio de datos: `estructura.cargar` recibe los periodos; `programacion.insertar` inserta secciones,
   grupos y horarios; `subir_silabos` recibe las secciones. El demo carga lo mismo (mismo volcado de datos).
 - Documentos: `SETUP.md` («Probar el seed sin tocar el demo»), `CLAUDE.md`, `ARCHITECTURE.md` y `SYSTEM-DESIGN.md`.
@@ -24,5 +24,7 @@
 Probar la aplicación con datos que parezcan de uso real, no con el historial inventado del demo.
 
 ## Riesgo
-`--docentes` y los reales escriben en el Clerk de desarrollo, que comparte el demo: pueden pisar sus cuentas (se
-recuperan con `app.seed.clerk` sobre `sga`). Sin verificar contra Clerk ni Cloudinary de verdad (en pruebas, dobles).
+`--docentes` y los reales escriben en el Clerk de desarrollo, que comparte el demo: nunca tocan una cuenta que ya exista
+con ese `external_id` y otro correo (`--docentes` la salta con un aviso; los reales se detienen). La cuenta del Dr.
+Villanueva (persona 1 en ambas bases, con `DEMO_CORREO_DOCENTE`) se salta: en producción se prueba con `100002`–`100004`.
+Sin verificar contra Clerk ni Cloudinary de verdad (en pruebas, dobles).
