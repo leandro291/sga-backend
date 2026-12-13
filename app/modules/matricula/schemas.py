@@ -77,7 +77,8 @@ class Validacion(BaseModel):
 
 class Matricula(BaseModel):
     """La matrícula del estudiante en el periodo que se matricula; `numero` y `estado`
-    son `null` hasta que guarda por primera vez."""
+    son `null` hasta que guarda por primera vez. Con `habilita_desde` está congelada: es
+    su matrícula completada del periodo en curso, solo lectura, hasta esa fecha."""
 
     periodo: str
     plazo_inicio: date
@@ -90,6 +91,7 @@ class Matricula(BaseModel):
     numero: str | None
     estado: EstadoMatricula | None
     cursos: list[CursoMatricula]
+    habilita_desde: date | None
 
 
 class Borrador(BaseModel):

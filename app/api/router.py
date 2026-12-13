@@ -28,6 +28,7 @@ from app.modules.matricula import service as matricula
 from app.modules.matricula.exceptions import (
     MatriculaCompletada,
     MatriculaConcurrente,
+    MatriculaCongelada,
     NoSePuedeMatricular,
     SeccionInvalida,
     SinCupo,
@@ -158,9 +159,15 @@ async def ver_matricula(
     session: SesionBD,
     estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
 ) -> Matricula:
-    """La matrícula del próximo periodo: cursos que puede matricular y sus secciones."""
+    """La matrícula del próximo periodo: cursos que puede matricular y sus secciones.
+    Mientras su matrícula en curso sigue abierta, esa misma, solo lectura, con
+    `habilita_desde`."""
     try:
-        return await matricula.ver_matricula(session, estudiante.persona_id)
+        return await matricula.ver_matricula(
+            session,
+            estudiante.persona_id,
+            await avance.acceso_a_matricula(session, estudiante.persona_id),
+        )
     except SinPeriodo as e:
         raise HTTPException(404, _SIN_PERIODO) from e
 
@@ -171,7 +178,8 @@ async def ver_matricula(
     responses={
         **_ERRORES_MATRICULA,
         409: {
-            "description": "La matrícula ya está completada, una sección o un grupo "
+            "description": "Su matrícula del periodo en curso sigue abierta "
+            "(congelada), la matrícula ya está completada, una sección o un grupo "
             "ya no tiene cupo, u otra matrícula se guardó a la vez."
         },
         422: {
@@ -188,8 +196,13 @@ async def guardar_borrador(
     """Guarda las secciones y grupos elegidos (la lista completa) como borrador."""
     try:
         return await matricula.guardar_borrador(
-            session, estudiante.persona_id, borrador.secciones
+            session,
+            estudiante.persona_id,
+            borrador.secciones,
+            await avance.acceso_a_matricula(session, estudiante.persona_id),
         )
+    except MatriculaCongelada as e:
+        raise HTTPException(409, str(e)) from e
     except SinPeriodo as e:
         raise HTTPException(404, _SIN_PERIODO) from e
     except MatriculaCompletada as e:
@@ -207,7 +220,10 @@ async def guardar_borrador(
     response_model=Matricula,
     responses={
         **_ERRORES_MATRICULA,
-        409: {"description": _COMPLETADA},
+        409: {
+            "description": "La matrícula ya está completada o su matrícula del "
+            "periodo en curso sigue abierta (congelada)."
+        },
         422: {"description": "No cumple las reglas; el texto lista los motivos."},
     },
 )
@@ -217,7 +233,13 @@ async def completar_matricula(
 ) -> Matricula:
     """Matricula: pasa el borrador a completado si cumple las reglas, sin vuelta."""
     try:
-        return await matricula.completar(session, estudiante.persona_id)
+        return await matricula.completar(
+            session,
+            estudiante.persona_id,
+            await avance.acceso_a_matricula(session, estudiante.persona_id),
+        )
+    except MatriculaCongelada as e:
+        raise HTTPException(409, str(e)) from e
     except SinPeriodo as e:
         raise HTTPException(404, _SIN_PERIODO) from e
     except MatriculaCompletada as e:

@@ -4,6 +4,7 @@ calendario, no se crea."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +27,7 @@ from app.modules.evaluacion.schemas import (
 )
 from app.modules.evaluacion.service import promedios_finales
 from app.modules.matricula import service as matricula
+from app.modules.matricula.service import Acceso, Congelada
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.planes_estudio.service import CursoDelPlan
 from app.modules.programacion import service as programacion
@@ -40,6 +42,7 @@ class Historial:
     ciclos: dict[int, int] = field(default_factory=dict)  # periodo_id → ciclo, todos
     aprobados: dict[int, tuple[int, str]] = field(default_factory=dict)  # nota, periodo
     cursando: dict[int, str] = field(default_factory=dict)  # periodo
+    sin_publicar: list[int] = field(default_factory=list)  # periodo_id, ya empezados
     con_promedio: list[merito.Curso] = field(default_factory=list)  # (créditos, nota)
 
 
@@ -65,6 +68,7 @@ async def historial_de(
             for s in await programacion.secciones_por_id(session, list(detalles))
         }
         if not await merito.publicado(session, p.id):
+            historial.sin_publicar.append(p.id)
             historial.cursando.update({c: p.codigo for c in cursos.values()})
             continue
         finales = await promedios_finales(
@@ -80,6 +84,24 @@ async def historial_de(
             if nota >= NOTA_APROBATORIA:
                 historial.aprobados.setdefault(curso_id, (nota, p.codigo))
     return historial
+
+
+async def acceso_a_matricula(session: AsyncSession, persona_id: int) -> Acceso:
+    """Lo que `matricula` necesita de las notas: los cursos aprobados y, si algún
+    periodo ya empezado sigue sin publicar, la matrícula congelada hasta el día
+    siguiente a su fecha límite de la U4. Solo lee.
+
+    Un periodo sin fecha de U4 no se puede congelar (no hay fecha que dar): se ignora.
+    """
+    historial = await historial_de(session, persona_id, {})
+    desde: list[tuple[date, int]] = []
+    for periodo_id in historial.sin_publicar:
+        if 4 in (limites := await programacion.fechas_limite(session, periodo_id)):
+            desde.append((limites[4] + timedelta(days=1), periodo_id))
+    congelada = (
+        Congelada(periodo_id=max(desde)[1], desde=max(desde)[0]) if desde else None
+    )
+    return Acceso(aprobados=frozenset(historial.aprobados), congelada=congelada)
 
 
 def _curso(c: CursoDelPlan) -> CursoDeUnPlan:

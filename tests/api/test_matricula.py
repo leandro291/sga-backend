@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import date
 from typing import Any, NamedTuple
 
 import pytest
@@ -10,8 +11,10 @@ from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
+from app.core.config import settings
 from app.main import app
 from app.modules.auditoria.models import Auditoria
+from app.modules.evaluacion import avance
 from app.modules.identidad.models import Usuario
 from app.modules.identidad.service import enlazar_usuario
 from app.modules.matricula import service
@@ -22,7 +25,7 @@ from app.modules.matricula.models import (
     Matricula,
 )
 from app.modules.planes_estudio.models import Curso, PlanEstudios, Prerrequisito
-from app.modules.programacion.models import Grupo, Periodo, Seccion
+from app.modules.programacion.models import EventoCalendario, Grupo, Periodo, Seccion
 from app.seed import datos
 from app.seed.clerk import organizacion_raiz, personas_demo
 
@@ -93,13 +96,17 @@ async def _restaurar(
 
 
 @pytest.fixture
-async def escena(
-    sesion_demo: AsyncSession, fijar_deuda: FijarDeuda
+async def escena_real(
+    sesion_demo: AsyncSession,
+    fijar_deuda: FijarDeuda,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[Escena]:
-    """Enlaza las cuentas, deja a Alejandra sin deuda y, al terminar, restaura el
+    """Fija hoy en 2026-12-19 (venció la U4 de 2026B: se puede matricular 2027A),
+    enlaza las cuentas, deja a Alejandra sin deuda y, al terminar, restaura el
     borrador 2027A de Alejandra, los estados y fechas de las matrículas, su deuda,
     los máximos de créditos, los cupos y los correquisitos, y borra las matrículas y la
     auditoría nuevas."""
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))
     personas = await personas_demo(sesion_demo)
     raiz = await organizacion_raiz(sesion_demo)
     alejandra, villanueva = personas["estudiante"], personas["docente"]
@@ -172,6 +179,16 @@ async def escena(
             )
     await sesion_demo.execute(delete(Auditoria).where(Auditoria.id > ultima_auditoria))
     await sesion_demo.commit()
+
+
+@pytest.fixture
+async def escena(escena_real: Escena, monkeypatch: pytest.MonkeyPatch) -> Escena:
+    """`escena_real` sin la nota mínima: Alejandra desaprobó ISEE501, 502 y 504 en
+    2026B y su borrador 2027A del seed incluye ISEE602 y 603 (piden 504), así que estas
+    pruebas arman su matrícula como si hubiera aprobado todo. Las de `escena_real`
+    usan la regla de 11 (regla 10)."""
+    monkeypatch.setattr(avance, "NOTA_APROBATORIA", 0)
+    return escena_real
 
 
 Par = dict[str, int | None]  # {"seccion": id, "grupo": id | None}
@@ -253,6 +270,7 @@ async def test_lista_de_alejandra(escena: Escena):
         "max_creditos": 22,
         "numero": "52-1068204",
         "estado": "borrador",
+        "habilita_desde": None,
     }
     # Sin ISEE304 ni 406 (sin sección), ni 706 (de 7.º) ni 8E2 (sin sección).
     assert [c["codigo"] for c in m["cursos"]] == [
@@ -778,3 +796,139 @@ async def test_permisos(escena: Escena):
         assert r.status_code == 403
         r = await _pedir(None, secciones, completar=completar)
         assert r.status_code == 401
+
+
+_CONGELADA = (
+    "Aún no puedes matricularte en el siguiente periodo: tu matrícula 2026B sigue en "
+    "curso. Se habilita el 19/12/2026, cuando se cierren las actas."
+)
+
+
+@pytest.fixture
+def congelada(escena_real: Escena, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hoy 2026-12-03: 2026B sigue en curso (su U4 vence el 18). Depende de
+    `escena_real`, que fija otro día, para ir después."""
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 3))
+
+
+@pytest.mark.usefixtures("congelada")
+async def test_congelada_muestra_la_matricula_en_curso(escena_real: Escena):
+    r = await _pedir(escena_real.alejandra)
+
+    assert r.status_code == 200
+    m = r.json()
+    assert {k: v for k, v in m.items() if k not in ("cursos", "validacion")} == {
+        "periodo": "2026B",
+        "plazo_inicio": "2026-08-17",
+        "plazo_fin": "2026-08-28",
+        "plan": "Plan de estudios 2023",
+        "sede": "Callao",
+        "deuda_pendiente": False,
+        "max_creditos": m["max_creditos"],
+        "numero": "52-1041877",
+        "estado": "completado",
+        "habilita_desde": "2026-12-19",
+    }
+    # Solo los matriculados, cada uno con su sección y su grupo (y nada más).
+    assert [c["codigo"] for c in m["cursos"]] == [f"ISEE50{i}" for i in range(1, 6)]
+    for c in m["cursos"]:
+        [seccion] = c["secciones"]
+        assert c["elegida"]["seccion"] == seccion["id"]
+        assert [g["id"] for g in seccion["grupos"]] == (
+            [c["elegida"]["grupo"]] if c["elegida"]["grupo"] else []
+        )
+    assert m["validacion"]["creditos"] == sum(c["creditos"] for c in m["cursos"])
+    assert m["validacion"]["creditos"] <= m["max_creditos"]
+
+
+@pytest.mark.usefixtures("congelada")
+async def test_congelada_rechaza_put_y_completar_con_409(
+    sesion_demo: AsyncSession, escena_real: Escena
+):
+    antes = await _detalles(sesion_demo, escena_real.borrador)
+    auditoria = await sesion_demo.scalar(select(func.max(Auditoria.id))) or 0
+    pares = [{"seccion": s, "grupo": None} for s in antes]
+
+    for r in (
+        await _pedir(escena_real.alejandra, pares),
+        await _pedir(escena_real.alejandra, [], completar=True),
+    ):
+        assert (r.status_code, r.json()) == (409, {"detail": _CONGELADA})
+
+    sesion_demo.expire_all()
+    assert await _detalles(sesion_demo, escena_real.borrador) == antes
+    assert (await sesion_demo.scalar(select(func.max(Auditoria.id))) or 0) == auditoria
+
+
+@pytest.mark.usefixtures("congelada")
+async def test_congelada_sin_periodo_siguiente_responde_200(
+    sesion_demo: AsyncSession, escena_real: Escena
+):
+    plazo = select(EventoCalendario).where(
+        EventoCalendario.tipo == "matricula",
+        EventoCalendario.periodo_id
+        == select(Periodo.id).where(Periodo.codigo == "2027A").scalar_subquery(),
+    )
+    evento = (await sesion_demo.execute(plazo)).scalar_one()
+    evento.tipo = "clases"  # sin plazo de matrícula, 2027A deja de ser el siguiente
+    await sesion_demo.commit()
+    try:
+        r = await _pedir(escena_real.alejandra)
+    finally:
+        evento.tipo = "matricula"
+        await sesion_demo.commit()
+
+    assert r.status_code == 200
+    assert r.json()["habilita_desde"] == "2026-12-19"
+
+
+async def test_sin_congelar_el_borrador_del_seed_ya_no_se_completa(
+    escena_real: Escena,
+):
+    """Desde el 19/12 el aprobado mira la nota: ISEE602 y 603 piden ISEE504 (8), así que
+    salen de la lista y el borrador del seed no se puede matricular."""
+    m = (await _pedir(escena_real.alejandra)).json()
+
+    assert m["habilita_desde"] is None
+    assert [c["codigo"] for c in m["cursos"]] == [
+        "ISEE601",
+        "ISEE604",
+        "ISEE6E1",
+        "ISEE8E1",
+    ]
+    r = await _pedir(escena_real.alejandra, completar=True)
+    assert (r.status_code, r.json()) == (
+        422,
+        {"detail": "Esa sección no está disponible para ti."},
+    )
+
+
+async def test_desaprobado_se_ofrece_y_no_habilita_a_su_dependiente(
+    sesion_demo: AsyncSession, escena_real: Escena
+):
+    seccion = Seccion(
+        periodo_id=select(Periodo.id)
+        .where(Periodo.codigo == "2027A")
+        .scalar_subquery(),
+        curso_id=select(Curso.id)
+        .join(PlanEstudios, PlanEstudios.id == Curso.plan_id)
+        .where(
+            Curso.codigo == "ISEE504", PlanEstudios.nombre == "Plan de estudios 2023"
+        )
+        .scalar_subquery(),
+        codigo="01S",
+        docente_id=select(func.min(Seccion.docente_id)).scalar_subquery(),
+        cupo=22,
+        enlace_clase=None,
+    )
+    sesion_demo.add(seccion)
+    await sesion_demo.commit()
+    try:
+        m = (await _pedir(escena_real.alejandra)).json()
+    finally:
+        await sesion_demo.delete(seccion)
+        await sesion_demo.commit()
+
+    codigos = [c["codigo"] for c in m["cursos"]]
+    assert "ISEE504" in codigos  # nota 8: se vuelve a ofrecer
+    assert not {"ISEE602", "ISEE603"} & set(codigos)  # y no habilita a los suyos

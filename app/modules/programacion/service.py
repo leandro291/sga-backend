@@ -387,19 +387,21 @@ async def _borrar_huerfano(public_id: str) -> None:
         _log.exception("Quedó un archivo huérfano en Cloudinary: %s", public_id)
 
 
-async def periodo_de_matricula(session: AsyncSession) -> PeriodoMatricula | None:
-    """El primer periodo que empieza después de `hoy()`, con su plazo de matrícula.
+async def periodo_de_matricula(
+    session: AsyncSession, periodo_id: int | None = None
+) -> PeriodoMatricula | None:
+    """El primer periodo que empieza después de `hoy()`, con su plazo de matrícula; con
+    `periodo_id`, ese periodo (aunque ya haya empezado).
 
     Si ese periodo no tiene evento `matricula`, no hay periodo de matrícula (`None`).
     """
-    periodo = (
-        await session.execute(
-            select(Periodo.id, Periodo.codigo, Periodo.max_creditos)
-            .where(Periodo.inicio > hoy())
-            .order_by(Periodo.inicio)
-            .limit(1)
-        )
-    ).first()
+    consulta = select(Periodo.id, Periodo.codigo, Periodo.max_creditos)
+    consulta = (
+        consulta.where(Periodo.id == periodo_id)
+        if periodo_id is not None
+        else consulta.where(Periodo.inicio > hoy()).order_by(Periodo.inicio).limit(1)
+    )
+    periodo = (await session.execute(consulta)).first()
     if periodo is None:
         return None
     plazo = (

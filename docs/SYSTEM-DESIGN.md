@@ -197,10 +197,15 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
 
 **Matrícula (RF-16, RF-20)**
 1. El estudiante arma su matrícula (borrador) eligiendo secciones; es regular (RF-17 es futuro). Se matricula el
-   primer periodo que empieza después de hoy; el plazo (evento `matricula`) solo se muestra y no bloquea (P3). Solo
+   primer periodo que empieza después de hoy; el plazo (evento `matricula`) solo se muestra y no bloquea (P3). **Congelada:**
+   mientras algún periodo ya empezado con matrícula `completado` siga sin publicar (no venció la fecha límite de la U4,
+   regla 11), no se matricula el siguiente: `GET /api/v1/matricula` devuelve esa matrícula completada, solo lectura (solo
+   sus cursos, cada uno con su sección y su grupo) y `habilita_desde` = el día siguiente a esa fecha; si no, `habilita_desde`
+   es nulo. Si no hay periodo siguiente, igual responde `200`. Un borrador del siguiente periodo no se ve hasta entonces. Solo
    se listan, por ciclo y código, los cursos que puede matricular: sin aprobar, con todos sus prerrequisitos
    aprobados, de su ciclo de matrícula o anterior (o electivos de cualquier ciclo) y con al menos una sección en el
-   periodo; aprobado = curso de una matrícula `completado` de otro periodo, y ciclo de matrícula = periodos desde su
+   periodo; aprobado = nota final ≥ 11 publicada (regla 10, la misma de Plan académico: un curso en curso o desaprobado
+   no cuenta, no habilita a sus dependientes y el desaprobado se vuelve a ofrecer), y ciclo de matrícula = periodos desde su
    ingreso, más uno. Cada sección y cada grupo muestran sus cupos libres y su cupo («libres/cupo»); ocupa un lugar
    cualquier matrícula del periodo, borrador o completada. El estudiante elige la sección y, si la sección tiene
    grupos de laboratorio o práctica, uno de ellos; se guarda solo ese grupo. Cada cambio guarda la lista completa de
@@ -218,7 +223,9 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    Si algo falla, `422` con todos los motivos; si no, la matrícula queda `completado`, con `completada_en` y una fila
    de auditoría. El plazo no bloquea.
    **Bloqueo:** una vez matriculado, la matrícula queda guardada y bloqueada para ese estudiante y periodo: no se
-   cambia ni se vuelve a matricular (RF-18 es futuro). El `PUT` y otro `POST` responden `409`.
+   cambia ni se vuelve a matricular (RF-18 es futuro). El `PUT` y otro `POST` responden `409`; también `409` si está
+   congelada, antes de cualquier otra revisión («Aún no puedes matricularte en el siguiente periodo: tu matrícula 2026B
+   sigue en curso. Se habilita el 19/12/2026, cuando se cierren las actas.»).
 4. Futuro (RF-18): rectificar o retirar cursos la pasa a `rectificado` con trazabilidad; `anulado` la deja sin efecto.
 
 **Espacio de trabajo del estudiante (RF-12, RF-20, RF-43, RF-45)**
@@ -414,8 +421,7 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    `periodo`. **Habilitado** = ni aprobado ni cursando y con todos sus prerrequisitos aprobados (uno cursando no habilita; los
    correquisitos se envían pero no bloquean). **Pendiente** = el resto. Una nota sin publicar nunca cuenta como aprobada; un
    curso desaprobado cuenta como no cursado (no hay estado «Desaprobado»); un borrador o un periodo futuro no cuentan.
-   «Habilitado» no promete matrícula: esta exige además ciclo, oferta, cupo y deuda. Su «aprobado» (matrícula completada de otro
-   periodo) no cambia.
+   «Habilitado» no promete matrícula: esta exige además ciclo, oferta, cupo y deuda; Matrícula usa el mismo «aprobado».
 4. `resumen {cursos_total, cursos_aprobados, creditos_total, creditos_aprobados, creditos_electivos_requeridos,
    creditos_electivos_aprobados, promedio_ponderado}`: cursos y créditos de los **obligatorios**; los créditos electivos van
    aparte (`plan_estudios.creditos_electivos` y los electivos aprobados). `promedio_ponderado` es el `promedio_acumulado` de
