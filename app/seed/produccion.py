@@ -46,6 +46,9 @@ POR_SECCION = 10  # ficticios por sección
 # Códigos `AA15210NNN`: los ficticios desde el 101 y los reales desde el 201.
 PREFIJO_CODIGO = "2615210"
 PRIMER_FICTICIO, PRIMER_REAL = 101, 201
+CODIGOS_FICTICIOS = tuple(
+    f"{PREFIJO_CODIGO}{PRIMER_FICTICIO + i}" for i in range(FICTICIOS)
+)
 Elecciones = dict[int, list[int]]  # sección → sus grupos
 
 
@@ -145,7 +148,7 @@ async def sembrar_produccion(session: AsyncSession, inicio: date) -> dict[str, i
         Docente(persona_id=p.id, grado=d[0], departamento_id=est.departamento_id)
         for d, p in zip(datos.DOCENTES[:DOCENTES], docentes, strict=True)
     )
-    codigos = [f"{PREFIJO_CODIGO}{PRIMER_FICTICIO + i}" for i in range(FICTICIOS)]
+    codigos = CODIGOS_FICTICIOS
     session.add_all(
         Estudiante(
             persona_id=p.id,

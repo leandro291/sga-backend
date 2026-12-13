@@ -390,7 +390,7 @@ def _instante(fecha: date, hora: time) -> datetime:
 async def _temas_y_material(
     session: AsyncSession, actual: PeriodoSeed, secciones: list[SeccionSeed]
 ) -> None:
-    """Temas del periodo en curso y, en las secciones del lienzo, enlaces y grabaciones."""
+    """Temas del periodo en curso y, en las secciones del lienzo, enlaces y clases."""
     hoy_ = hoy()
     temas, material = [], []
     for s in (s for s in secciones if s.periodo == actual.codigo):

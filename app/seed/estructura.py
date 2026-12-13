@@ -216,7 +216,7 @@ async def _planes(
 
 
 async def _periodos(
-    session: AsyncSession, periodos: tuple[tuple[str, date], ...]
+    session: AsyncSession, calendario: tuple[tuple[str, date], ...]
 ) -> dict[str, PeriodoSeed]:
     """Periodos de 16 semanas con 8 eventos cada uno (decisión 7; el demo trae seis)."""
     filas = [
@@ -226,7 +226,7 @@ async def _periodos(
             fin=inicio + timedelta(days=datos.DIAS_PERIODO),
             max_creditos=datos.MAX_CREDITOS,
         )
-        for codigo, inicio in periodos
+        for codigo, inicio in calendario
     ]
     session.add_all(filas)
     await session.flush()
