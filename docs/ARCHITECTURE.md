@@ -18,7 +18,7 @@ sga-backend/
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, `/docente/inicio`, `/docente/material`, subir, agregar enlaces, renombrar y quitar material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/deuda`, `/estudiante/cursos`, `/estudiante/merito`, `/estudiante/merito/{periodo}/reconocimiento`, `/estudiante/plan-academico`, `/estudiante/material`, `/estudiante/asistencia`, `/estudiante/horario/excel`, `/estudiante/calificaciones`; incluye el router de `docente.py`
+│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, `/docente/inicio`, `/docente/material`, subir, agregar enlaces, renombrar y quitar material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/deuda`, `/estudiante/cursos`, `/estudiante/merito`, `/estudiante/merito/{periodo}/reconocimiento`, `/estudiante/plan-academico`, `/estudiante/planes/{plan_id}`, `/estudiante/material`, `/estudiante/asistencia`, `/estudiante/horario/excel`, `/estudiante/calificaciones`; incluye el router de `docente.py`
 │   │   ├── docente.py       # `/docente/secciones`, `/secciones/{id}/alumnos` (une notas y faltas por `detalle_id`, sección 3) `/secciones/{id}/formula` y `/secciones/{id}/notas` (con su `/excel`) y `/secciones/{id}/unidades/{n}/publicar`
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
 │   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), Cloudinary (`archivos.py`), errores (*)

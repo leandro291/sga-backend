@@ -409,8 +409,8 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    cursos, equivalencias}` del plan del alumno. Todo se calcula al pedirlo: solo lee, sin `commit`, sin auditoría y sin crear
    actas (el acta se deriva del calendario, no se llama `cerrar_actas_vencidas`). Lo arma `evaluacion/avance.py`.
 2. `estudiante {codigo, ingreso: "2024B", sede, ciclo_actual}` (`ciclo_actual` = ciclo de su matrícula `completado` en el periodo
-   en curso, o `null`); `plan {nombre, resolucion, vigente_desde, estado}`; `planes[] {…, cursos, propio}` lista los planes de su
-   carrera (solo su existencia: los cursos son los del plan del alumno).
+   en curso, o `null`); `plan {nombre, resolucion, vigente_desde, estado}`; `planes[] {…, id, cursos, propio}` lista los planes de
+   su carrera. Aquí `cursos[]` son los del plan del alumno; los de otro plan se piden aparte (punto 6).
 3. **Estado de cada curso** (`cursos[]`, por ciclo y código): **aprobado** = nota final ≥ 11 (`NOTA_APROBATORIA`, regla 10) en una
    matrícula `completado` de un periodo **publicado** (venció la fecha límite de la U4, regla 11; una unidad vencida sin publicar
    cuenta 0); trae `nota` y `periodo`. **Cursando** = matrícula `completado` de un periodo ya empezado y no publicado; trae
@@ -428,6 +428,9 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 5. `equivalencias {plan, filas: [{codigo, equivalente: {codigo, nombre, creditos}|null, tipo: "directa"|"contenido"|null}]}`: una
    fila por curso del plan (sin equivalente, `null`); `null` entero si el plan no tiene filas en `equivalencia` (plan 2026).
    Sin equivalencias en cadena. El front arma «es requisito de» invirtiendo `requisitos`.
+6. `GET /api/v1/estudiante/planes/{plan_id}` (solo estudiante) devuelve `{ciclos, cursos}` de un plan de la carrera de su ficha
+   (el propio vale): los cursos sin `estado`, `nota` ni `periodo`, y `ciclos[]` con la forma del punto 4 y los conteos por estado
+   en 0. Un plan de otra carrera o inexistente da `404`, sin distinguirlos. Solo lee.
 
 **Calificaciones del estudiante (RF-24)**
 1. `GET /api/v1/estudiante/calificaciones` (solo estudiante; el alumno sale del token) devuelve `{periodos: [{periodo, estado,
