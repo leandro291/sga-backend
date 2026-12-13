@@ -85,8 +85,8 @@ async def salud(session: SesionBD, response: Response) -> Salud:
         401: {"description": "Inicia sesión para continuar."},
         403: {"description": "Sin rol, rol distinto al registrado o correo no válido."},
         503: {
-            "description": "Sin periodo en curso o sin códigos de estudiante libres "
-            "este año: no se pudo crear el registro."
+            "description": "Sin periodo de matrícula, sin concepto de matrícula o sin "
+            "códigos de estudiante libres este año: no se pudo crear el registro."
         },
     },
 )
