@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import stripe
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
@@ -25,7 +25,7 @@ from app.modules.matricula.service import Acceso
 from app.modules.pagos.models import Deuda
 from app.modules.programacion.models import Grupo, Seccion
 from app.seed import primer_ciclo
-from app.seed.datos import FORMULA_GENERAL
+from app.seed.datos import FORMULA_GENERAL, FRANJAS
 from tests.seed.test_produccion import _uno
 from tests.seed.test_produccion import sesion as _sesion
 from tests.seed.test_seed import VIOLACIONES
@@ -140,6 +140,8 @@ async def test_primer_ciclo_main_dice_que_ya_esta(
     [
         (date(2027, 3, 30), 1, "no es lunes"),
         (INICIO, 0, "--turnos"),
+        (date(2026, 11, 30), 1, "no es posterior a hoy"),  # hoy: 2026-12-03
+        (INICIO, 9, "no cabe en el horario"),  # con 8 se agotan docentes y aulas
         (
             date(2026, 12, 7),
             1,
@@ -155,6 +157,30 @@ async def test_primer_ciclo_se_niega_y_no_escribe(
         await primer_ciclo.sembrar_primer_ciclo(sesion, inicio, turnos)
     await sesion.rollback()
     assert await _conteos(sesion) == antes
+
+
+async def test_ocupacion_del_periodo_trae_los_horarios_que_ya_hay(
+    sesion: AsyncSession,
+):
+    """Con otras secciones en el periodo, las nuevas esquivan sus docentes y aulas."""
+    filas = (
+        await sesion.execute(
+            text("""
+                SELECT s.docente_id, h.aula_id, h.dia, h.hora_inicio
+                FROM horario h
+                LEFT JOIN grupo g ON g.id = h.grupo_id
+                JOIN seccion s ON s.id = COALESCE(h.seccion_id, g.seccion_id)
+                WHERE s.periodo_id = (SELECT id FROM periodo WHERE codigo = '2026B')
+            """)
+        )
+    ).all()
+    assert filas
+    periodo = await _uno(sesion, "SELECT id FROM periodo WHERE codigo = '2026B'")
+    ocupacion = await primer_ciclo._ocupacion_del_periodo(sesion, periodo)
+    for docente, aula, dia, inicio in filas:
+        franja = [f[0] for f in FRANJAS].index(inicio)
+        assert (dia - 1, franja) in ocupacion.docente[docente]
+        assert (dia - 1, franja) in ocupacion.aula[aula]
 
 
 # --- El recorrido del estudiante nuevo ---
