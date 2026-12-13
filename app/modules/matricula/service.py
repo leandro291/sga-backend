@@ -1,14 +1,15 @@
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import time
 from itertools import combinations
 from typing import cast
+from unicodedata import combining, normalize
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from app.core.excel import generar_xlsx
 from app.core.fecha import ahora, hoy
 from app.modules.auditoria import service as auditoria
 from app.modules.estructura_academica import service as estructura_academica
@@ -32,7 +33,12 @@ from app.modules.matricula.models import (
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.planes_estudio.service import CursoDelPlan
 from app.modules.programacion import service as programacion
-from app.modules.programacion.schemas import Bloque, PeriodoMatricula, SeccionOfertada
+from app.modules.programacion.schemas import (
+    Bloque,
+    ClaseDeHoy,
+    PeriodoMatricula,
+    SeccionOfertada,
+)
 
 
 @dataclass(frozen=True)
@@ -48,6 +54,31 @@ class _Elegido:
 
 async def es_estudiante(session: AsyncSession, persona_id: int) -> bool:
     return await session.get(Estudiante, persona_id) is not None
+
+
+async def codigo_de(session: AsyncSession, persona_id: int) -> str:
+    """El código de estudiante (10 dígitos) de esa persona."""
+    return (
+        await session.execute(
+            select(Estudiante.codigo).where(Estudiante.persona_id == persona_id)
+        )
+    ).scalar_one()
+
+
+async def ficha_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> schemas.FichaEstudiante:
+    """Su código, su plan, su periodo de ingreso (`2024B`) y su sede."""
+    estudiante = await session.get_one(Estudiante, persona_id)
+    (ingreso,) = await programacion.periodos_por_id(
+        session, [estudiante.periodo_ingreso_id]
+    )
+    return schemas.FichaEstudiante(
+        codigo=estudiante.codigo,
+        plan_id=estudiante.plan_id,
+        ingreso=ingreso.codigo,
+        sede=await estructura_academica.nombre_sede(session, estudiante.sede_id),
+    )
 
 
 async def estudiante_de(session: AsyncSession, matricula_id: int) -> int | None:
@@ -467,12 +498,6 @@ async def completar(session: AsyncSession, persona_id: int) -> schemas.Matricula
     return await ver_matricula(session, persona_id)
 
 
-def _estado_clase(inicio: time, fin: time, hora: time) -> schemas.EstadoClase:
-    if fin <= hora:
-        return "terminada"
-    return "ahora" if inicio <= hora else "pendiente"
-
-
 async def deuda_del_estudiante(
     session: AsyncSession, persona_id: int
 ) -> schemas.DeudaEstudiante:
@@ -492,9 +517,9 @@ async def inicio_estudiante(
     matricula = await _matricula_de(session, persona_id, actual.id) if actual else None
     detalles = await _detalles(session, matricula)
 
-    clases: list[schemas.ClaseDeHoy] = []
+    clases: list[ClaseDeHoy] = []
     if matricula is not None and matricula.estado == "completado":
-        programadas = await programacion.clases_del_dia(
+        programadas = await programacion.clases_programadas(
             session,
             list(detalles),
             [g for _, g in detalles.values() if g is not None],
@@ -507,7 +532,7 @@ async def inicio_estudiante(
             session, [c.curso_id for c in programadas]
         )
         clases = [
-            schemas.ClaseDeHoy(
+            ClaseDeHoy(
                 curso=cursos[c.curso_id],
                 tipo=c.tipo,
                 inicio=c.inicio,
@@ -515,7 +540,7 @@ async def inicio_estudiante(
                 aula=aulas[c.aula_id],
                 seccion=c.seccion,
                 grupo=c.grupo,
-                estado=_estado_clase(c.inicio, c.fin, hora),
+                estado=programacion.estado_clase(c.inicio, c.fin, hora),
             )
             for c in programadas
         ]
@@ -600,3 +625,228 @@ async def datos_constancia(
         cursos=cursos,
         total_creditos=sum(c.creditos for c in cursos),
     )
+
+
+async def cursos_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> schemas.CursosEstudiante:
+    """Los cursos de cada matrícula completada en un periodo ya empezado (el actual y
+    los pasados), del más nuevo al más viejo, con su sección, docente, enlace y horario
+    semanal. Solo lee: no escribe nada."""
+    estudiante = await session.get_one(Estudiante, persona_id)
+    matriculas = {
+        m.periodo_id: m
+        for m in await session.scalars(
+            select(Matricula).where(
+                Matricula.estudiante_id == persona_id, Matricula.estado == "completado"
+            )
+        )
+    }
+    plan = {
+        c.id: c
+        for c in await planes_estudio.cursos_del_plan(session, estudiante.plan_id)
+    }
+    fecha = hoy()
+    periodos: list[schemas.PeriodoCursado] = []
+    # ponytail: unas consultas por periodo (son unos 5); juntarlas si llegan a pesar.
+    for p in await programacion.periodos_por_id(session, list(matriculas)):
+        if p.inicio > fecha:  # aún no empieza: no se muestra, aunque esté matriculado
+            continue
+        elegidas = await _detalles(session, matriculas[p.id])
+        secciones = await programacion.secciones_por_id(session, list(elegidas))
+        clases = await programacion.clases_programadas(
+            session,
+            list(elegidas),
+            [g for _, g in elegidas.values() if g is not None],
+        )
+        aulas = await estructura_academica.nombres_de_aulas(
+            session, [c.aula_id for c in clases]
+        )
+        docentes = await identidad.nombres_de_docentes(
+            session, [s.docente_id for s in secciones]
+        )
+        periodos.append(
+            schemas.PeriodoCursado(
+                codigo=p.codigo,
+                inicio=p.inicio,
+                fin=p.fin,
+                estado="finalizado" if p.fin < fecha else "en_curso",
+                cursos=[
+                    schemas.CursoCursado(
+                        codigo=plan[s.curso_id].codigo,
+                        nombre=plan[s.curso_id].nombre,
+                        seccion=s.codigo,
+                        docente=docentes[s.docente_id],
+                        enlace_clase=s.enlace_clase,
+                        horario=[
+                            schemas.BloqueCursado(
+                                tipo=c.tipo,
+                                dia=c.dia,
+                                inicio=c.inicio,
+                                fin=c.fin,
+                                aula=aulas[c.aula_id],
+                                grupo=c.grupo,
+                            )
+                            for c in clases
+                            if c.curso_id == s.curso_id
+                        ],
+                    )
+                    for s in sorted(secciones, key=lambda s: plan[s.curso_id].codigo)
+                ],
+            )
+        )
+    return schemas.CursosEstudiante(periodos=periodos)
+
+
+_DIAS = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+_TIPOS = {"T": "Teoría", "P": "Práctica", "L": "Laboratorio"}
+
+
+async def horario_xlsx(session: AsyncSession, persona_id: int) -> tuple[bytes, str]:
+    """El Excel del horario del periodo en curso (una fila por clase, por día y hora) y
+    su nombre de archivo.
+
+    Lanza `SinMatriculaCompletada` si el periodo en curso no tiene matrícula completada
+    o no hay periodo en curso.
+    """
+    periodos = (await cursos_del_estudiante(session, persona_id)).periodos
+    periodo = next((p for p in periodos if p.estado == "en_curso"), None)
+    if periodo is None:
+        raise SinMatriculaCompletada
+    clases = sorted(
+        ((b, c) for c in periodo.cursos for b in c.horario),
+        key=lambda clase: (clase[0].dia, clase[0].inicio),
+    )
+    columnas = (
+        "Día",
+        "Inicio",
+        "Fin",
+        "Código",
+        "Curso",
+        "Sección",
+        "Grupo",
+        "Tipo",
+        "Aula",
+        "Docente",
+    )
+    filas = [
+        (
+            _DIAS[b.dia - 1],
+            f"{b.inicio:%H:%M}",
+            f"{b.fin:%H:%M}",
+            c.codigo,
+            c.nombre,
+            c.seccion,
+            b.grupo,
+            _TIPOS[b.tipo],
+            b.aula,
+            c.docente,
+        )
+        for b, c in clases
+    ]
+    return generar_xlsx("Horario", columnas, filas), f"Horario_{periodo.codigo}.xlsx"
+
+
+def _sin_tildes(texto: str) -> str:
+    return "".join(c for c in normalize("NFD", texto.casefold()) if not combining(c))
+
+
+async def alumnos_de_seccion(
+    session: AsyncSession, seccion_id: int
+) -> list[schemas.AlumnoMatriculado]:
+    """Los alumnos de la sección: solo con matrícula `completado` (un borrador reserva
+    cupo pero no cuenta), por apellidos y nombres, sin tomar en cuenta las tildes."""
+    filas = (
+        await session.execute(
+            select(
+                DetalleMatricula.id,
+                DetalleMatriculaGrupo.grupo_id,
+                Estudiante.codigo,
+                Estudiante.persona_id,
+            )
+            .join(Matricula, Matricula.id == DetalleMatricula.matricula_id)
+            .join(Estudiante, Estudiante.persona_id == Matricula.estudiante_id)
+            .outerjoin(
+                DetalleMatriculaGrupo,
+                DetalleMatriculaGrupo.detalle_id == DetalleMatricula.id,
+            )
+            .where(
+                DetalleMatricula.seccion_id == seccion_id,
+                Matricula.estado == "completado",
+            )
+        )
+    ).all()
+    nombres = await identidad.nombres_con_apellidos(session, [f[3] for f in filas])
+    alumnos = [
+        schemas.AlumnoMatriculado(
+            detalle_id=detalle_id,
+            grupo_id=grupo_id,
+            codigo=codigo,
+            nombre=nombres[persona_id],
+        )
+        for detalle_id, grupo_id, codigo, persona_id in filas
+    ]
+    return sorted(alumnos, key=lambda a: (_sin_tildes(a.nombre), a.codigo))
+
+
+async def secciones_matriculadas(
+    session: AsyncSession, persona_id: int, periodo_id: int
+) -> list[int]:
+    """Los `id` de las secciones de su matrícula `completado` de ese periodo; vacío si
+    no la tiene (un borrador no cuenta)."""
+    return list(await detalles_matriculados(session, persona_id, periodo_id))
+
+
+async def detalles_matriculados(
+    session: AsyncSession, persona_id: int, periodo_id: int
+) -> dict[int, tuple[int, int | None]]:
+    """Sección → (detalle, grupo elegido) de su matrícula `completado` de ese periodo;
+    `{}` si no la tiene (un borrador no cuenta)."""
+    matricula = await _matricula_de(session, persona_id, periodo_id)
+    if matricula is None or matricula.estado != "completado":
+        return {}
+    return await _detalles(session, matricula)
+
+
+async def periodos_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> list[tuple[int, int]]:
+    """`(periodo, ciclo)` de cada matrícula `completado` del estudiante, sin orden fijo
+    (un borrador no cuenta)."""
+    filas = await session.execute(
+        select(Matricula.periodo_id, Matricula.ciclo).where(
+            Matricula.estudiante_id == persona_id, Matricula.estado == "completado"
+        )
+    )
+    return [(periodo_id, ciclo) for periodo_id, ciclo in filas]
+
+
+async def cursadas_del_ciclo(
+    session: AsyncSession, periodo_id: int, ciclo: int
+) -> list[tuple[int, int, int]]:
+    """`(estudiante, detalle, sección)` de cada curso de las matrículas `completado` de
+    ese periodo y ciclo (un borrador no cuenta)."""
+    filas = await session.execute(
+        select(
+            Matricula.estudiante_id, DetalleMatricula.id, DetalleMatricula.seccion_id
+        )
+        .join(DetalleMatricula, DetalleMatricula.matricula_id == Matricula.id)
+        .where(
+            Matricula.periodo_id == periodo_id,
+            Matricula.ciclo == ciclo,
+            Matricula.estado == "completado",
+        )
+    )
+    return [(e, d, s) for e, d, s in filas]
+
+
+async def contar_alumnos(session: AsyncSession, ids: list[int]) -> dict[int, int]:
+    """Cuántos alumnos (matrícula `completado`) tiene cada sección; 0 si ninguno."""
+    filas = await session.execute(
+        select(DetalleMatricula.seccion_id, func.count())
+        .join(Matricula, Matricula.id == DetalleMatricula.matricula_id)
+        .where(DetalleMatricula.seccion_id.in_(ids), Matricula.estado == "completado")
+        .group_by(DetalleMatricula.seccion_id)
+    )
+    cuentas = {seccion_id: n for seccion_id, n in filas}
+    return {i: cuentas.get(i, 0) for i in ids}

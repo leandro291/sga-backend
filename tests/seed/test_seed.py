@@ -1,13 +1,17 @@
 from collections.abc import AsyncIterator
-from datetime import date
+from datetime import date, datetime, time
+from types import SimpleNamespace
+from typing import Any, Self
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.db import engine, session_factory
-from app.core.fecha import hoy
-from app.seed import sembrar
+from app.core.fecha import LIMA, hoy
+from app.modules.evaluacion.merito import merito_de
+from app.seed import clerk, sembrar
 
 pytestmark = pytest.mark.anyio
 
@@ -256,11 +260,132 @@ async def test_los_datos_cumplen_las_reglas_y_el_lienzo(sesion: AsyncSession):
 async def test_seed_clerk_con_correos_iguales_no_toca_nada(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from app.core.config import settings
-    from app.seed import clerk
-
     monkeypatch.setattr(settings, "clerk_secret_key", "sk_test_falsa")
     monkeypatch.setattr(settings, "demo_correo_estudiante", "a@unac.edu.pe")
     monkeypatch.setattr(settings, "demo_correo_docente", "a@unac.edu.pe")
     with pytest.raises(SystemExit, match="distintos"):
         await clerk.main()
+
+
+class ClerkFalso:
+    """Sin red: guarda las cuentas creadas y anota cada llamada que escribe."""
+
+    def __init__(self) -> None:
+        self.users = self
+        self.cuentas: dict[str, SimpleNamespace] = {}
+        self.escrituras: list[tuple[str, str, str]] = []
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        pass
+
+    async def list_async(self, request: dict[str, list[str]]) -> list[SimpleNamespace]:
+        return [self.cuentas[i] for i in request["external_id"] if i in self.cuentas]
+
+    async def create_async(self, **datos: Any) -> SimpleNamespace:
+        correo = SimpleNamespace(email_address=datos["email_address"][0])
+        cuenta = SimpleNamespace(
+            id=f"user_{datos['external_id']}", email_addresses=[correo]
+        )
+        self.cuentas[datos["external_id"]] = cuenta
+        self.escrituras.append(("crear", datos["username"], datos["password"]))
+        return cuenta
+
+    async def update_async(self, **datos: Any) -> SimpleNamespace:
+        self.escrituras.append(("actualizar", datos["username"], datos["password"]))
+        return next(c for c in self.cuentas.values() if c.id == datos["user_id"])
+
+
+@pytest.fixture
+def clerk_falso(monkeypatch: pytest.MonkeyPatch) -> ClerkFalso:
+    falso = ClerkFalso()
+    monkeypatch.setattr(clerk, "Clerk", lambda **_: falso)
+    monkeypatch.setattr(settings, "clerk_secret_key", "sk_test_falsa")
+    monkeypatch.setattr(settings, "demo_correo_estudiante", "a@unac.edu.pe")
+    monkeypatch.setattr(settings, "demo_correo_docente", "d@unac.edu.pe")
+    monkeypatch.setattr(settings, "demo_password", "contraseña-de-prueba")
+    return falso
+
+
+async def test_seed_clerk_sin_contrasena_no_toca_nada(
+    monkeypatch: pytest.MonkeyPatch, clerk_falso: ClerkFalso
+):
+    monkeypatch.setattr(settings, "demo_password", None)
+    with pytest.raises(SystemExit, match="DEMO_PASSWORD"):
+        await clerk.main()
+    assert clerk_falso.escrituras == []
+
+
+async def test_seed_clerk_pone_codigo_y_contrasena_al_crear_y_al_actualizar(
+    sesion_demo: AsyncSession,
+    clerk_falso: ClerkFalso,
+    capsys: pytest.CaptureFixture[str],
+):
+    await clerk.main()
+    await clerk.main()
+
+    codigos = [ALEJANDRA, "100001"]
+    assert clerk_falso.escrituras == [
+        (accion, codigo, "contraseña-de-prueba")
+        for accion in ("crear", "actualizar")
+        for codigo in codigos
+    ]
+    assert "contraseña-de-prueba" not in capsys.readouterr().out
+
+
+async def test_alejandra_tiene_su_puesto_en_el_orden_de_merito(sesion: AsyncSession):
+    await sembrar(sesion)
+    persona = await _uno(
+        sesion, "SELECT persona_id FROM estudiante WHERE codigo = :c", c=ALEJANDRA
+    )
+    puestos: dict[str, tuple[int, int, bool] | None] = {}
+    for codigo in ("2024B", "2025A", "2025B", "2026A", "2026B"):
+        periodo = await _uno(
+            sesion, "SELECT id FROM periodo WHERE codigo = :c", c=codigo
+        )
+        m = await merito_de(sesion, int(str(persona)), int(str(periodo)))
+        puestos[codigo] = m and (m.puesto, m.total, m.empate)
+    assert puestos == {
+        "2024B": (15, 44, False),
+        "2025A": (3, 44, False),
+        "2025B": (19, 44, False),
+        "2026A": (2, 44, False),
+        "2026B": None,
+    }
+
+
+async def test_cada_seccion_del_docente_de_demo_deja_una_sesion_pendiente(
+    sesion: AsyncSession,
+):
+    """7.1: de lo que ya empezó (3 dic, 9:40), una sesión por sección sin marcas."""
+    await sembrar(sesion)
+    filas = await sesion.execute(
+        text(
+            """
+            SELECT c.codigo, s.codigo, count(*)
+            FROM horario h
+            LEFT JOIN grupo g ON g.id = h.grupo_id
+            JOIN seccion s ON s.id = COALESCE(h.seccion_id, g.seccion_id)
+            JOIN curso c ON c.id = s.curso_id
+            JOIN periodo p ON p.id = s.periodo_id
+            CROSS JOIN generate_series(1, 16) AS w
+            WHERE p.codigo = '2026B'
+              AND (c.codigo, s.codigo) IN
+                  (('ISEE504', '02S'), ('ISEE504', '01S'), ('ISEE302', '03S'))
+              AND (p.inicio + 7 * (w - 1) + (h.dia - 1) + h.hora_inicio)
+                  AT TIME ZONE 'America/Lima' <= :ahora
+              AND NOT EXISTS (
+                  SELECT 1 FROM asistencia a
+                  WHERE a.horario_id = h.id AND a.semana = w)
+            GROUP BY 1, 2 ORDER BY 1, 2
+            """
+        ),
+        {"ahora": datetime.combine(hoy(), time(9, 40), LIMA)},
+    )
+    assert [tuple(f) for f in filas] == [
+        ("ISEE302", "03S", 1),
+        ("ISEE504", "01S", 1),
+        ("ISEE504", "02S", 1),
+    ]

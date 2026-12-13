@@ -43,6 +43,33 @@ async def nombre_completo(session: AsyncSession, persona_id: int) -> str:
     return f"{persona.nombres} {persona.apellido_paterno} {persona.apellido_materno}"
 
 
+async def nombres_de_docentes(session: AsyncSession, ids: list[int]) -> dict[int, str]:
+    """«Ing. Carmen Rojas» (grado, nombres y apellido paterno) por `persona_id`."""
+    filas = await session.execute(
+        select(Persona.id, Docente.grado, Persona.nombres, Persona.apellido_paterno)
+        .join(Docente, Docente.persona_id == Persona.id)
+        .where(Persona.id.in_(ids))
+    )
+    return {i: f"{grado} {nombres} {apellido}" for i, grado, nombres, apellido in filas}
+
+
+async def nombres_con_apellidos(
+    session: AsyncSession, ids: list[int]
+) -> dict[int, str]:
+    """«Quispe Huamán, Alejandra» (apellidos y nombres) por `persona_id`."""
+    filas = await session.execute(
+        select(
+            Persona.id,
+            Persona.apellido_paterno,
+            Persona.apellido_materno,
+            Persona.nombres,
+        ).where(Persona.id.in_(ids))
+    )
+    return {
+        i: f"{paterno} {materno}, {nombres}" for i, paterno, materno, nombres in filas
+    }
+
+
 async def usuario_id_de(session: AsyncSession, persona_id: int) -> int:
     """El `usuario.id` de la persona (para la auditoría); la cuenta debe existir."""
     return (

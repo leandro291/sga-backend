@@ -18,12 +18,13 @@ sga-backend/
 ├── app/
 │   ├── main.py              # crea la app (lifespan, CORS, routers)
 │   ├── api/
-│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, subir material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/deuda`
+│   │   ├── router.py        # junta los routers de los módulos bajo /api/v1; `/salud`, `/yo`, `/verificar`, `/docente/inicio`, `/docente/material`, subir, agregar enlaces, renombrar y quitar material, `/matricula`, `/matricula/{periodo}/constancia`, `/estudiante/inicio`, `/estudiante/deuda`, `/estudiante/cursos`, `/estudiante/merito`, `/estudiante/merito/{periodo}/reconocimiento`, `/estudiante/plan-academico`, `/estudiante/material`, `/estudiante/asistencia`, `/estudiante/horario/excel`, `/estudiante/calificaciones`; incluye el router de `docente.py`
+│   │   ├── docente.py       # `/docente/secciones`, `/secciones/{id}/alumnos` (une notas y faltas por `detalle_id`, sección 3) `/secciones/{id}/formula` y `/secciones/{id}/notas` (con su `/excel`) y `/secciones/{id}/unidades/{n}/publicar`
 │   │   └── deps.py          # sesión de BD, usuario actual y permisos por rol (`requiere_rol`)
 │   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), Cloudinary (`archivos.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
-│   │   └── constancias/     # `pdf.py` (`qr_svg`, `generar_pdf`), `service.py` y `templates/` (`base.html`)
-│   └── seed/                # datos ficticios: `python -m app.seed`; cuentas de demo en Clerk: `python -m app.seed.clerk`
+│   │   └── constancias/     # `pdf.py` (`qr_svg`, `renderizar`, `generar_pdf`), `service.py`, `exceptions.py` y `templates/` (`base.html`, `constancia.html`, `reconocimiento.html`)
+│   └── seed/                # datos ficticios: `python -m app.seed`; cuentas de demo en Clerk: `python -m app.seed.clerk`; sílabos de demo: `python -m app.seed.cloudinary`
 └── tests/                   # replica la estructura de modules/; `conftest.py` fija la base `_test`
 ```
 
@@ -38,10 +39,10 @@ Un módulo por dominio; nombres en español y `snake_case`.
 | `identidad` | personas, usuarios (enlace con Clerk), roles por organización y docentes |
 | `planes_estudio` | planes versionados, cursos, prerrequisitos y equivalencias |
 | `programacion` | periodos, calendario, secciones, grupos, horarios, temas por semana, sílabos y materiales |
-| `matricula` | estudiantes, matrículas y su detalle por sección y grupo; valida y cambia de estado; calcula el horario del estudiante |
-| `evaluacion` | unidades, evaluaciones, notas y actas; calcula el orden de mérito, el historial y el avance |
-| `asistencia` | asistencia por sesión e inhabilitación |
-| `constancias` | constancia de matrícula con QR (`documento`), reconocimiento sin QR y verificación pública |
+| `matricula` | estudiantes, matrículas y su detalle por sección y grupo; valida y cambia de estado; calcula el horario del estudiante y la nómina de una sección; da la ficha del estudiante (`ficha_del_estudiante`: código, plan, periodo de ingreso y sede) y el detalle de sus cursos matriculados por periodo (`detalles_matriculados`) |
+| `evaluacion` | unidades, evaluaciones, notas y actas; calcula el historial y el avance, y las notas y el promedio de los alumnos de una sección; lee y guarda la fórmula de calificación (`formula.py`); registra las notas por evaluación y las exporta a Excel (`notas.py`); publica la unidad vigente por calendario (`publicacion.py`; publicar no cambia cuál es la vigente) y cierra las actas vencidas de forma perezosa (`actas.py`); calcula el orden de mérito al pedirlo, sin guardarlo (`merito.py`: `merito_de`, que usa `constancias.reconocimiento_pdf`, `orden_de_merito`, y `publicado` y `ponderado`, que reutiliza `avance.py`); calcula el plan académico del alumno al pedirlo, sin guardarlo (`avance.py`: `plan_academico`, estado de cada curso, resumen, ciclos y equivalencias; `NOTA_APROBATORIA` = 11); arma las calificaciones publicadas del alumno con solo lectura (`calificaciones.py`: `calificaciones_del_estudiante`, que reutiliza `service.notas_de_detalles` y enmascara lo no publicado) |
+| `asistencia` | asistencia por sesión e inhabilitación; calcula las faltas, el % de asistencia y la inhabilitación (30 %) de una sección (`service.py`); lista las sesiones de una sección, trae la lista de alumnos de una y guarda sus marcas (`sesiones.py`); arma lo que ve el alumno en sus cursos (`estudiante.py`) |
+| `constancias` | constancia de matrícula con QR (`documento`), reconocimiento al mérito sin QR (`reconocimiento_pdf`, solo el podio) y verificación pública |
 
 La tabla va de abajo hacia arriba. El orden de dependencias es el de `layers` del segundo contrato de la sección 4,
 de arriba hacia abajo: un módulo solo importa de los de abajo y los de una misma fila (`evaluacion | asistencia`)
@@ -65,6 +66,11 @@ SQLAlchemy), `schemas.py` (modelos de Pydantic de la API, separados de las tabla
   `async_sessionmaker(..., expire_on_commit=False)` y relaciones con `selectinload`: en async no hay carga perezosa.
 - «Hoy» se lee solo con `hoy()` (`app/core/fecha.py`): devuelve `FECHA_DEMO` si está fijada o, si no, la fecha
   de Lima. Nunca con `date.today()` ni `datetime.now()`, para que el seed y la API vean el mismo día.
+- Los módulos de una misma fila de capas (`evaluacion | asistencia`) no se importan. Si una pantalla necesita datos de
+  los dos, cada módulo calcula lo suyo y el router los une por id, solo copiando campos, sin reglas: así lo hace
+  `GET /api/v1/secciones/{seccion_id}/alumnos` en `app/api/docente.py`, que une la nota (`evaluacion`) y las faltas
+  (`asistencia`) de cada alumno por `detalle_id`. Los routers de varios endpoints de un mismo rol van en su propio
+  archivo de `app/api/` (`docente.py`), incluido en `router.py`.
 - Toda acción sensible llama a `auditoria.service.registrar` con la misma sesión, antes del commit: el cambio y
   su entrada se guardan juntos o ninguno. Formato de `cambios` en [MODELO-DATOS.md](MODELO-DATOS.md) §5.
 
@@ -131,8 +137,13 @@ El backend solo verifica el token; no emite tokens ni guarda contraseñas.
   y sus roles válidos; el front solo los usa para ocultar menús.
 - Modo **Invite-only** (`restricted`): nadie se registra solo. Sin webhooks ni correo de invitación: la persona
   existe primero en nuestra BD y `uv run python -m app.seed.clerk` crea su usuario en Clerk (con `external_id`, el
-  correo verificado y sin contraseña) y su `usuario` y `usuario_rol` (con la organización raíz). Entra con un
-  código que le llega al correo. Una invitación de Clerk no admite `external_id`.
+  correo verificado, su código como username y la contraseña de `DEMO_PASSWORD`) y su `usuario` y `usuario_rol` (con
+  la organización raíz). Si la cuenta ya existe, le actualiza username y contraseña sin cerrar sus sesiones. Una
+  invitación de Clerk no admite `external_id`.
+- Se entra con **Google**, o con **código y contraseña**; el código enviado al correo sigue funcionando. Google solo
+  deja entrar a cuentas que ya existen (Clerk lo vincula a la del mismo correo verificado). El código del estudiante es
+  `estudiante.codigo` (10 dígitos); el del docente (6 dígitos, desde `100001`) vive solo en Clerk, sin columna en la
+  base. La API no distingue cómo entró: identifica a la persona por `external_id`. La contraseña la guarda Clerk.
 - Solo los dos usuarios de demostración (Alejandra Quispe y el Dr. Villanueva) tienen cuenta; el resto del seed son
   personas sin cuenta. Sus correos van en `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (solo en el `.env`): por
   ejemplo, alias de un buzón propio (`nombre+estudiante@unac.edu.pe`, `nombre+docente@unac.edu.pe`) o, sin buzón,
@@ -154,13 +165,14 @@ WeasyPrint 70.0, Jinja2 3.1.6 y Segno 1.6.6 (tarjeta 0.11). La constancia (3.3) 
 
 | Decisión | Motivo |
 |---|---|
-| Plantillas Jinja2 en `constancias/templates/` con `PackageLoader("app.modules.constancias")` y `select_autoescape()` | autoescape: un nombre con `<` no rompe el HTML. `base.html` (A4, márgenes, DejaVu Sans, bloque `contenido` y el QR si se pasa) es la que extienden la 3.3 (`constancia.html`) y la 9.3 |
+| Plantillas Jinja2 en `constancias/templates/` con `PackageLoader("app.modules.constancias")` y `select_autoescape()` | autoescape: un nombre con `<` no rompe el HTML. `base.html` (A4, márgenes, DejaVu Sans, bloques `cabecera` y `contenido` y el QR si se pasa) es la que extienden la 3.3 (`constancia.html`) y la 9.3 (`reconocimiento.html`, que vacía la `cabecera`, fija su propio `@page` y usa colores en hex, sin variables del tema) |
 | QR con `segno.make_qr(url).svg_inline(scale=4)`, incrustado con `\|safe` | SVG nítido al imprimir y sin archivos temporales; `make_qr` nunca genera un Micro QR, que no todos los celulares leen |
 | URL del QR: `{VERIFICAR_URL_BASE}/{código}` (por defecto `http://localhost:5173/verificar`) | la página pública vive en el front y consulta `GET /api/v1/verificar/{código}`; al desplegar solo cambia la variable |
 | `generar_pdf(plantilla, **datos)` corre `HTML(string=html).write_pdf()` con `asyncio.to_thread` | WeasyPrint bloquea; sin destino, `write_pdf()` devuelve los bytes |
 | Código: `secrets.token_hex(8)` (16 hexadecimales, 64 bits al azar); unicidad por el `UNIQUE` de `documento` | imposible de adivinar por prueba y error; un choque (1 en 2⁶⁴) da `IntegrityError` (500) y basta con volver a pedirlo |
 | `emitir_documento(session, matricula_id, *, usuario_id)` es idempotente: `INSERT … ON CONFLICT (matricula_id) DO NOTHING RETURNING` y, si no insertó, lee la fila; devuelve el `Documento`; no hace `commit`. Solo la primera vez llama a `auditoria.registrar` (`crear`, tabla `documento`, `registro_id` = la matrícula) | cada descarga reutiliza el código y dos pedidos a la vez no fallan; el commit lo hace quien llama. `emitido_en` sale de `ahora()`. El `RETURNING` dice si fue la primera vez, sin otra consulta |
 | `GET /api/v1/matricula/{periodo}/constancia` (solo estudiante; de cualquier periodo con matrícula completada): `matricula.service.datos_constancia` (cursos, créditos y bloques; busca el periodo con `programacion.service.periodo_por_codigo`; `SinMatriculaCompletada` → `404`) y `constancias.service.constancia_pdf` (titular, `emitir_documento`, QR, `generar_pdf` y `commit`; devuelve los bytes y el nombre `Constancia_Matricula_{periodo}_{número}.pdf`) | `matricula` no importa de `constancias`, que está arriba; el router no tiene reglas. La respuesta es `application/pdf` con `Content-Disposition: inline`; `/docs` la lista con `responses=` porque un `Response` directo no aparece solo |
+| `GET /api/v1/estudiante/merito/{periodo}/reconocimiento` (solo estudiante): `constancias.service.reconocimiento_pdf` resuelve el código con `programacion.periodo_por_codigo`, pide el puesto a `evaluacion.merito.merito_de` y el código de estudiante a `matricula.service.codigo_de`; `puesto > 3`, `None` o periodo inexistente → `SinReconocimiento` → un solo `404`. Solo lee: sin `documento`, sin auditoría y sin `commit` | el N.º de registro se deriva (`OM-{periodo}-{puesto:03d}-{código}`): con empate dos alumnos comparten puesto y el código los distingue |
 | `GET /api/v1/verificar/{código}` en `api/router.py`, **sin Clerk**: solo `titular` y `emitido_en` (hora de Lima); `404` si no existe o está mal escrito | quien escanea no tiene sesión; ningún otro dato personal. `constancias` pide el estudiante a `matricula.service.estudiante_de` y el nombre a `identidad.service.nombre_completo` |
 | `Dockerfile` de una etapa sobre `ghcr.io/astral-sh/uv:python3.13-trixie-slim` con `libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core`, `uv sync --locked --no-dev` y `fastapi run` | WeasyPrint necesita Pango y HarfBuzz; la imagen slim no trae fuentes. `.dockerignore` deja fuera `.env`, `.venv` y `tests`. Unos 594 MB en disco (139 MB comprimida). El CI no la construye: se construye a mano hasta que haya despliegue |
 
@@ -171,7 +183,7 @@ la máquina del developer no la tiene, usa la sans-serif del sistema y el PDF pu
 ## 8. Archivos (Cloudinary)
 
 SDK `cloudinary` 1.47.0 (tarjeta 0.13). La BD guarda solo los metadatos en `material` ([MODELO-DATOS.md](MODELO-DATOS.md) §8);
-el primer uso es `POST /api/v1/secciones/{seccion_id}/material` (sílabo o archivo de una semana).
+el primer uso es `POST /api/v1/secciones/{seccion_id}/material` (sílabo o archivo de una semana); la tarjeta 7.2 suma `GET /api/v1/docente/material`, `POST /api/v1/secciones/{seccion_id}/material/enlaces`, `PATCH` y `DELETE /api/v1/material/{id}`.
 
 | # | Decisión | Motivo |
 |---|---|---|
@@ -184,38 +196,44 @@ el primer uso es `POST /api/v1/secciones/{seccion_id}/material` (sílabo o archi
 | 7 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` son campos opcionales de `Settings`; `core/archivos.py` llama a `cloudinary.config(...)` con ellas en cada uso. Sin alguna, `500` | el SDK solo lee las variables del entorno, no del `.env`; configurar en cada uso deja que las pruebas las cambien |
 | 8 | `core/archivos.py`: `subir(archivo, public_id)`, `borrar(public_id)` y `url_firmada(public_id)`; los errores son `cloudinary.exceptions.Error` | cliente de un servicio externo, como `core/clerk.py`; las reglas quedan en `programacion/service.py` |
 | 9 | **Orden sin huérfanos**: validar → buscar duplicados en la BD → subir → `INSERT` + auditoría → `commit`. Si Cloudinary falla: `502` y nada en la BD. Si la BD falla después de subir: `borrar()` y se relanza (`409` si es un duplicado que entró a la vez, `500` si no) | los duplicados se ven antes de subir, así casi nunca hay que borrar. Si también falla el borrado, queda un huérfano en Cloudinary y su `public_id` va al log |
+| 10 | **El sílabo se reemplaza**: el `POST` del sílabo, si la sección ya tiene uno, sube el nuevo, actualiza la fila (mismo `id`, auditoría `actualizar`) y después borra el archivo anterior; si ese borrado falla, el `public_id` va al log. Quitar un archivo borra la fila (auditoría `eliminar`) y luego el de Cloudinary, con el mismo log | primero la BD: una fila sin archivo es peor que un archivo sin fila. Un sílabo nunca se renombra ni se quita (`422`) |
+| 11 | **Enlaces y grabaciones** (`tipo` `enlace` o `grabacion`) no llevan archivo: van por JSON, sin columnas `cloudinary_*`, y su `url` es la propia (la de archivos y sílabo es la firmada) | no tienen nada que subir ni que borrar |
+| 12 | `GET /api/v1/docente/material` lo arma `evaluacion/service.py` (`material_del_docente`); las consultas viven en `programacion` (`secciones_del_docente`, `temas_de_secciones`, `material_de_secciones`) | `programacion` no puede importar `evaluacion` (nombres de unidad) y `evaluacion` sí importa `programacion`, `planes_estudio` e `identidad`; las funciones de `programacion` le sirven también a la vista del estudiante |
+| 14 | `GET /api/v1/estudiante/material` (4.3) lo arma `evaluacion.service.material_del_estudiante` con el mismo armado de secciones que el del docente, y suma el nombre de cada docente. Permiso: `requiere_rol("estudiante")` y solo las secciones de `matricula.service.secciones_matriculadas` (matrícula `completado` del periodo en curso; un borrador no cuenta). Sin parámetros | la alumna sale del token: nadie puede pedir una sección ajena |
+| 13 | `uv run python -m app.seed.cloudinary` sube un PDF ficticio como sílabo de las tres secciones del lienzo, con `public_id` fijo `material/silabo-<curso>-<sección>.pdf`; salta las que ya lo tienen. Por confirmar con Cloudinary real: que subir de nuevo el mismo `public_id` (tras vaciar la BD con `app.seed`) lo sobrescriba (es lo que hace el valor por defecto de `overwrite`) | `app.seed` vacía la BD, no Cloudinary; con `public_id` fijo no deberían quedar huérfanos. No entra en `app.seed` ni en pytest: usa la red |
 
-El permiso del endpoint: `requiere_rol("docente")` y la sección debe ser suya; si no existe o es ajena, `403` sin
-decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `cloudinary.uploader.upload` y `destroy` con
+El permiso de los endpoints de escritura: `requiere_rol("docente")` y la sección debe ser suya (`PATCH` y `DELETE` parten del
+material y miran su sección); si no existe o es ajena, `403` sin decir cuál. En pruebas no hay red: `tests/api/test_material.py` reemplaza `cloudinary.uploader.upload` y `destroy` con
 `monkeypatch` y fija las tres variables de prueba.
 
 ## 9. Qué existe hoy y qué viene
 
-**Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra el engine, CORS), `app/api/router.py`
+**Hoy (esqueleto, fase 0):** `app/main.py` (lifespan que cierra las actas vencidas al arrancar, sin impedir que la API
+suba si la BD no responde, y cierra el engine; CORS), `app/api/router.py`
 (`GET /api/v1/salud`, `GET /api/v1/yo`, el público `GET /api/v1/verificar/{codigo}`,
-`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio`, `GET /api/v1/estudiante/deuda` y `GET /api/v1/matricula/{periodo}/constancia`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
+`POST /api/v1/secciones/{seccion_id}/material`, `GET` y `PUT /api/v1/matricula`, `POST /api/v1/matricula/completar`, `GET /api/v1/estudiante/inicio`, `GET /api/v1/estudiante/deuda`, `GET /api/v1/docente/inicio`, `GET /api/v1/estudiante/cursos`, `GET /api/v1/estudiante/merito`, `GET /api/v1/estudiante/merito/{periodo}/reconocimiento`, `GET /api/v1/estudiante/material`, `GET /api/v1/estudiante/asistencia`, `GET /api/v1/estudiante/horario/excel`, `GET /api/v1/estudiante/calificaciones` y `GET /api/v1/matricula/{periodo}/constancia`), `app/api/docente.py` (`GET /api/v1/docente/secciones`, `GET /api/v1/secciones/{seccion_id}/alumnos` y `GET` y `PUT /api/v1/secciones/{seccion_id}/formula`, `GET` y `PUT /api/v1/secciones/{seccion_id}/notas` `GET /api/v1/secciones/{seccion_id}/notas/excel`, `GET /api/v1/secciones/{seccion_id}/sesiones`, `GET` y `PUT /api/v1/secciones/{seccion_id}/sesiones/{horario_id}/{semana}` y `POST /api/v1/secciones/{seccion_id}/unidades/{numero}/publicar`, solo docente; una sección ajena o inexistente da `403` y un id fuera de 1 a 2^63 - 1, `422`), `app/api/deps.py` (`SesionBD`, `claims_del_token`, `usuario_actual`,
 `UsuarioActual` y `requiere_rol`), `app/core/config.py` (`Settings`: `database_url`, `cors_origins`, `fecha_demo`,
 `clerk_secret_key`, `clerk_jwt_key`, `clerk_authorized_parties`, `demo_correo_estudiante`, `demo_correo_docente`,
-`verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
+`demo_password`, `verificar_url_base`, `cloudinary_cloud_name`, `cloudinary_api_key` y `cloudinary_api_secret`), `app/core/archivos.py` (`subir`, `borrar`, `url_firmada`),
 `app/core/clerk.py` (`verificar_token`), `app/core/fecha.py` (`LIMA`, `hoy()` y `ahora()`), `app/core/excel.py` (`generar_xlsx`) y `app/core/db.py` (engine, `session_factory` y `Base`, con convención de nombres e `int` →
 `BIGINT`, `datetime` → `timestamptz`); los 9 módulos con sus modelos (`__init__.py` y `models.py`, sin
-`relationship()`), más `estructura_academica/service.py` (`nombre_sede`, `nombres_de_aulas`); `planes_estudio/service.py` (`cursos_del_plan`, `nombre_plan`, `nombres_de_cursos`); `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`, `usuario_id_de`) y `schemas.py`
-(`Yo`); `matricula/service.py` (`es_estudiante`, `estudiante_de`, `ver_matricula`, `guardar_borrador`, `completar`, `inicio_estudiante`, `datos_constancia` y `deuda_del_estudiante`), `schemas.py` (`Matricula`, `Borrador`, `InicioEstudiante`, `DatosConstancia`, `DeudaEstudiante`) y `exceptions.py`; `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`, `periodo_de_matricula`, `periodo_actual`, `periodo_por_codigo`, `clases_del_dia`, `periodos_entre`, `secciones_de`, `cursos_de_secciones`, `bloquear_secciones`), `schemas.py`
-(`MaterialSubido`, `PeriodoMatricula`, `PeriodoEnCurso`, `Bloque`, `ClaseProgramada`, `SeccionOfertada`) y `exceptions.py`;
-`constancias/pdf.py` (`qr_svg`, `generar_pdf`), `constancias/templates/` (`base.html`, `constancia.html`), `constancias/service.py`
-(`emitir_documento`, `constancia_pdf`, `verificar`) y `schemas.py` (`Verificacion`); `migrations/` con la migración inicial de las 31 tablas vigentes de
+`relationship()`), más `estructura_academica/service.py` (`nombre_sede`, `nombres_de_aulas`); `planes_estudio/service.py` (`cursos_del_plan`, `nombre_plan`, `nombres_de_cursos`, `codigos_de_cursos`); `identidad/service.py` (`buscar_usuario`, `es_docente`, `enlazar_usuario`, `nombre_completo`, `nombres_de_docentes`, `nombres_con_apellidos`, `usuario_id_de`) y `schemas.py`
+(`Yo`); `matricula/service.py` (`es_estudiante`, `estudiante_de`, `codigo_de`, `ver_matricula`, `guardar_borrador`, `completar`, `inicio_estudiante`, `datos_constancia`, `cursos_del_estudiante`, `horario_xlsx`, `alumnos_de_seccion`, `secciones_matriculadas`, `detalles_matriculados` y `contar_alumnos` y `deuda_del_estudiante`), `schemas.py` (`Matricula`, `Borrador`, `InicioEstudiante`, `DatosConstancia`, `CursosEstudiante`, `AlumnoMatriculado`, `DeudaEstudiante`) y `exceptions.py`; `auditoria/service.py` (`registrar`); `programacion/service.py` (`subir_material`, `agregar_enlace`, `renombrar_material`, `quitar_material`, `secciones_del_docente`, `temas_de_secciones`, `material_de_secciones`, `periodo_de_matricula`, `periodo_actual`, `periodo_por_codigo`, `periodos_por_id`, `secciones_por_id`, `clases_programadas`, `periodos_entre`, `secciones_de`, `cursos_de_secciones`, `bloquear_secciones`, `estado_clase`, `grupos_de_secciones`, `calendario_del_periodo`, `inicio_docente`, `seccion_del_docente`, `dias_de_secciones`, `bloques_por_seccion`, `fechas_limite`, `horarios_de_seccion`, `bloques_del_alumno`), `schemas.py`
+(`MaterialSubido`, `NuevoEnlace`, `EnlaceAgregado`, `TituloNuevo`, `MaterialRenombrado`, `MaterialDeSeccion`, `PeriodoMatricula`, `PeriodoEnCurso`, `PeriodoProgramado`, `SeccionDictada`, `SeccionPropia`, `BloquesDeSeccion`, `HorarioDeSeccion`, `HorariosDeSeccion`, `Bloque`, `ClaseProgramada`, `SeccionOfertada`, `ClaseDeHoy`, `InicioDocente`; `ClaseDeHoy` es de `programacion` y `matricula` la importa) y `exceptions.py`;
+`evaluacion/service.py` (`material_del_docente`, `material_del_estudiante`, `selector_de_secciones`, `alumnos_con_notas`) y `schemas.py` (`MaterialDocente`, `MaterialEstudiante`, `SeccionesDocente`, `NotasDeSeccion` y sus partes), y `evaluacion/formula.py` (`formula_de_seccion`, `guardar_formula`, el catálogo y sus esquemas y excepciones) `evaluacion/notas.py` (`registro_de_notas`, `guardar_notas`, `notas_xlsx`, sus esquemas y excepciones), `evaluacion/publicacion.py` (`publicar_unidad`) y `evaluacion/actas.py` (`cerrar_actas_vencidas`, `acta_cerrada`; `app/main.py` la llama al arrancar); `asistencia/service.py` (`asistencia_de_seccion`, `esta_inhabilitado`), `asistencia/sesiones.py` (`sesiones_de_seccion`, `sesion_de_seccion`, `guardar_sesion`, `MarcasNuevas`, `SesionBloqueada`, `MarcasInvalidas`) y `schemas.py` (`AsistenciaDeSeccion`, `Sesion`, `SesionesDeSeccion`, `SesionDetalle`, `AlumnoDeSesion`, `AsistenciaEstudiante` y sus partes) y `asistencia/estudiante.py` (`asistencia_del_estudiante`, que usa `matricula.detalles_matriculados` y `programacion.bloques_del_alumno`); `constancias/pdf.py` (`qr_svg`, `renderizar`, `generar_pdf`), `constancias/templates/` (`base.html`, `constancia.html`, `reconocimiento.html`), `constancias/service.py`
+(`emitir_documento`, `constancia_pdf`, `reconocimiento_pdf`, `verificar`), `schemas.py` (`Verificacion`) y `exceptions.py` (`SinReconocimiento`); `migrations/` con la migración inicial de las 31 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md), la que baja el tope de `material.bytes` a 10 MB (`9083c8378926`) y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
-`personas`, `programacion`, `matricula`, `evaluacion` y el comando `clerk`: ver SETUP §7); `tests/conftest.py` (base
-`_test`, migración, la sesión `sesion_demo` y las fixtures `matricula_2026b_alejandra`, `en_borrador`, `cuentas`, `documentos_limpios` y `fijar_deuda`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
-`tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/api/test_matricula.py`, `tests/api/test_estudiante_inicio.py`, `tests/api/test_estudiante_deuda.py`, `tests/api/test_constancia.py`, `tests/modules/{estructura_academica,planes_estudio,programacion}/test_service.py`, `tests/modules/matricula/{test_inicio,test_constancia}.py`, `tests/modules/identidad/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
-`tests/modules/constancias/test_service.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py` y `tests/test_migracion.py`;
+`personas`, `programacion`, `matricula`, `evaluacion` y los comandos `clerk` y `cloudinary`: ver SETUP §7); `tests/conftest.py` (base
+`_test`, migración, la sesión `sesion_demo` y las fixtures `matricula_2026b_alejandra`, `en_borrador`, `cuentas`, `documentos_limpios`, `villanueva`, `secciones_2026b` y `fijar_deuda`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
+`tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/api/test_docente_material.py`, `tests/api/test_estudiante_material.py`, `tests/api/test_docente_secciones.py`, `tests/api/test_formula.py`, `tests/api/test_notas.py`, `tests/api/test_publicar.py`, `tests/modules/evaluacion/test_publicacion.py`, `tests/api/test_material_enlaces.py`, `tests/api/test_material_editar.py`, `tests/api/conftest.py`, `tests/api/test_matricula.py`, `tests/api/test_estudiante_inicio.py`, `tests/api/test_estudiante_deuda.py`, `tests/api/test_docente_inicio.py`, `tests/api/test_estudiante_cursos.py`, `tests/api/test_estudiante_horario.py`, `tests/api/test_constancia.py`, `tests/api/test_reconocimiento.py`, `tests/modules/{estructura_academica,planes_estudio,programacion}/test_service.py`, `tests/modules/programacion/test_inicio_docente.py`, `tests/modules/matricula/{test_inicio,test_constancia,test_alumnos,test_detalles}.py`, `tests/modules/identidad/test_service.py`, `tests/modules/evaluacion/test_service.py`, `tests/api/test_asistencia_sesiones.py`, `tests/api/test_estudiante_asistencia.py`, `tests/modules/asistencia/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
+`tests/modules/constancias/test_service.py`, `tests/modules/constancias/test_reconocimiento.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py`, `tests/seed/test_cloudinary.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `Dockerfile` y `.dockerignore`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
 DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `weasyprint`, `jinja2`, `segno`, `openpyxl`, `cloudinary` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.
 
 **Viene:** el inicio de sesión en el front (0.7), el resto de cada módulo (`router.py`, `service.py`, `schemas.py`, `exceptions.py` y
-`relationship()`) con su primer endpoint, el reconocimiento (9.3) y
-la descarga en Excel del horario (4.2) y de las notas (6.2). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
+`relationship()`) con su primer endpoint y
+el front de publicar notas (6.3). El orden por fases está en [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
 
 ## 10. Pendiente
 
@@ -223,4 +241,9 @@ la descarga en Excel del horario (4.2) y de las notas (6.2). El orden por fases 
 - Cupos concurrentes en la matrícula: evitar que dos estudiantes tomen el último cupo (transacciones o restricciones en la BD).
 - Dónde van los routers de módulo antes del primero (fase 2): el ejemplo de SETUP §5 pone `modules/<m>/router.py` e
   importa `app.api.deps`, pero el contrato de capas lo prohíbe (`modules` está debajo de `api`). Hay que llevarlos a
-  `app/api/` o cambiar el contrato.
+  `app/api/` o cambiar el contrato. Mientras tanto, los endpoints del docente que unen dos módulos (`docente.py`) van
+  en `app/api/`.
+- El acta es **perezosa**: no hay planificador, se crea al arrancar la API y al leer o escribir las notas de una sección
+  (`actas.cerrar_actas_vencidas`). Las tarjetas que muestren el acta o lo que depende de ella (8.1 y 9.x) deben llamar a
+  `cerrar_actas_vencidas` o derivar el cierre del calendario (`fin_unidad` de la U4 anterior a `hoy()`), no leer la tabla
+  `acta` a pelo (la 8.1 deriva el cierre del calendario, sin escribir).

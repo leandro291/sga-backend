@@ -2,8 +2,9 @@
 
 import random
 from collections import defaultdict
-from datetime import datetime, time, timedelta
-from decimal import Decimal
+from datetime import date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from math import ceil, floor
 
 from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +15,7 @@ from app.modules.evaluacion.models import Acta, Calificacion, Evaluacion, Unidad
 from app.seed import datos
 from app.seed.estructura import Estructura
 from app.seed.matricula import Inscripcion
-from app.seed.programacion import Programacion, SeccionSeed
+from app.seed.programacion import BloqueSeed, Programacion, SeccionSeed
 
 
 def _nota(
@@ -47,6 +48,62 @@ def _nota(
         return None
     ruido = rng.randint(-2, 2)
     return max(11, min(20, nivel + ruido)) if pasado else max(5, min(20, nivel + ruido))
+
+
+def _empieza(inicio: date, b: BloqueSeed, semana: int) -> datetime:
+    """Comienzo de la clase de un bloque en una semana (`inicio`: el del periodo)."""
+    fecha = inicio + timedelta(weeks=semana - 1, days=b.dia)
+    return datetime.combine(fecha, b.inicio, LIMA)
+
+
+def _ultima_empezada(
+    s: SeccionSeed, inicio: date, ahora: datetime
+) -> tuple[int, int] | None:
+    """`(horario, semana)` de la última sesión que ya empezó de las secciones del
+    docente de la demo: queda sin marcas para que tenga una `pendiente` (7.1)."""
+    if s.fija is None or s.fija.docente != datos.VILLANUEVA:
+        return None
+    empezadas = [
+        (empieza, b.id, semana)
+        for b in s.bloques
+        for semana in range(1, 17)
+        if (empieza := _empieza(inicio, b, semana)) <= ahora
+    ]
+    return max(empezadas)[1:] if empezadas else None
+
+
+def _notas_del_podio(inscripciones: list[Inscripcion]) -> dict[tuple[str, str], int]:
+    """`(código, periodo)` → la nota final de todos los cursos de los demás alumnos de
+    la cohorte de Alejandra, para que ella quede en su puesto (`PUESTOS_ALEJANDRA`). Los
+    que van delante sacan un entero mayor que el promedio ponderado de ella y el resto,
+    uno menor (aprobatorio): nadie empata con ella."""
+    otros = sorted(
+        {
+            i.alumno.codigo
+            for i in inscripciones
+            if i.alumno.cohorte == "2024B" and i.alumno.codigo != datos.ALEJANDRA
+        }
+    )
+    fijas: dict[tuple[str, str], int] = {}
+    for periodo, puesto in datos.PUESTOS_ALEJANDRA.items():
+        suyas = [
+            i
+            for i in inscripciones
+            if i.alumno.codigo == datos.ALEJANDRA and i.seccion.periodo == periodo
+        ]
+        creditos = sum(i.seccion.curso.creditos for i in suyas)
+        suma = sum(
+            datos.NOTAS_FINALES_ALEJANDRA[i.seccion.curso.codigo]
+            * i.seccion.curso.creditos
+            for i in suyas
+        )
+        propio = (Decimal(suma) / creditos).quantize(Decimal("0.01"), ROUND_HALF_UP)
+        delante = list(range(floor(propio) + 1, 21))  # mayores que su promedio
+        detras = list(range(11, ceil(propio)))  # menores que su promedio
+        for n, codigo in enumerate(otros):
+            lista = delante if n < puesto - 1 else detras
+            fijas[codigo, periodo] = lista[n % len(lista)]
+    return fijas
 
 
 async def cargar(
@@ -105,6 +162,7 @@ async def cargar(
     for s, unidad, e in evaluaciones:
         por_seccion[s.id].append((unidad, e.id))
 
+    del_podio = _notas_del_podio(inscripciones)
     notas, asistencias = [], []
     for insc in (i for i in inscripciones if i.seccion.id in ids_iniciadas):
         s = insc.seccion
@@ -115,6 +173,8 @@ async def cargar(
         for unidad, evaluacion_id in por_seccion[s.id]:
             vigente = vencida(s, unidad)
             nota = _nota(insc, unidad, pasado, vigente, u4_en_curso, nivel, rng)
+            if (fija := del_podio.get((insc.alumno.codigo, s.periodo))) is not None:
+                nota = fija if nota is not None else None
             if nota is not None:
                 notas.append(
                     {
@@ -124,10 +184,10 @@ async def cargar(
                     }
                 )
         inicio = est.periodos[s.periodo].inicio
+        pendiente = _ultima_empezada(s, inicio, ahora)
         for bloque in s.bloques:
             for semana in range(1, 17):
-                fecha = inicio + timedelta(weeks=semana - 1, days=bloque.dia)
-                empieza = datetime.combine(fecha, bloque.inicio, LIMA)
+                empieza = _empieza(inicio, bloque, semana)
                 if empieza >= ahora:
                     break
                 if insc.alumno.codigo == datos.ALEJANDRA and bloque.asistencia:
@@ -140,6 +200,9 @@ async def cargar(
                         "A" if sorteo < 0.90 else "T" if sorteo < 0.94
                         else "F" if sorteo < 0.98 else "J"
                     )  # fmt: skip
+                # Se salta después del sorteo: así no corre la secuencia del `rng`.
+                if (bloque.id, semana) == pendiente:
+                    continue
                 asistencias.append(
                     {
                         "horario_id": bloque.id,

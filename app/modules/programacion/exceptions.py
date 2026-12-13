@@ -3,11 +3,11 @@ class SinPermiso(Exception):
 
 
 class MaterialDuplicado(Exception):
-    """Ya hay un material con ese título en la semana, o la sección ya tiene sílabo."""
+    """Ya hay un material con ese título en la semana (o dos sílabos a la vez)."""
 
 
 class ArchivoInvalido(Exception):
-    """Formato, firma, tamaño o datos del material que no se aceptan."""
+    """Formato, firma, tamaño, título, dirección o acción que no se aceptan."""
 
 
 class SubidaFallida(Exception):

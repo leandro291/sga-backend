@@ -4,13 +4,16 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.fecha import LIMA, ahora
+from app.core.fecha import LIMA, ahora, hoy
 from app.modules.auditoria import service as auditoria
+from app.modules.constancias.exceptions import SinReconocimiento
 from app.modules.constancias.models import Documento
 from app.modules.constancias.pdf import generar_pdf, qr_svg
 from app.modules.constancias.schemas import Verificacion
+from app.modules.evaluacion import merito
 from app.modules.identidad.service import nombre_completo, usuario_id_de
-from app.modules.matricula.service import datos_constancia, estudiante_de
+from app.modules.matricula.service import codigo_de, datos_constancia, estudiante_de
+from app.modules.programacion import service as programacion
 from app.modules.programacion.schemas import Bloque
 
 
@@ -104,3 +107,38 @@ async def constancia_pdf(
     )
     await session.commit()
     return pdf, f"Constancia_Matricula_{datos.periodo}_{datos.numero}.pdf"
+
+
+_MESES = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+    "septiembre", "octubre", "noviembre", "diciembre",
+)  # fmt: skip
+
+
+async def reconocimiento_pdf(
+    session: AsyncSession, persona_id: int, codigo_periodo: str
+) -> tuple[bytes, str]:
+    """El PDF del reconocimiento al mérito de ese periodo (código) y su archivo.
+
+    Solo el podio (puesto <= 3; con empate puede haber más de tres). Se genera al
+    pedirlo: no crea `documento`, no audita ni hace `commit`. Lanza `SinReconocimiento`
+    si el periodo no existe, no está publicado o el alumno queda fuera del podio.
+    """
+    periodo = await programacion.periodo_por_codigo(session, codigo_periodo)
+    if periodo is None:
+        raise SinReconocimiento
+    podio = await merito.merito_de(session, persona_id, periodo.id)
+    if podio is None or podio.puesto > 3:
+        raise SinReconocimiento
+    codigo = await codigo_de(session, persona_id)
+    hoy_ = hoy()
+    pdf = await generar_pdf(
+        "reconocimiento.html",
+        nombre=await nombre_completo(session, persona_id),
+        codigo=codigo,
+        merito=podio,
+        periodo=periodo.codigo,
+        fecha=f"{hoy_.day} de {_MESES[hoy_.month - 1]} de {hoy_.year}",
+        registro=f"OM-{periodo.codigo}-{podio.puesto:03d}-{codigo}",
+    )
+    return pdf, f"Reconocimiento_{periodo.codigo}.pdf"

@@ -1,7 +1,9 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import date
 from pathlib import Path
+from typing import IO, Any
 
+import cloudinary.uploader
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -174,3 +176,65 @@ async def documentos_limpios(sesion_demo: AsyncSession) -> AsyncIterator[None]:
     await sesion_demo.execute(delete(Documento))
     await sesion_demo.execute(delete(Auditoria).where(Auditoria.tabla == "documento"))
     await sesion_demo.commit()
+
+
+class CloudinaryFalso:
+    """Reemplaza `upload` y `destroy`: anota sus argumentos y no usa la red."""
+
+    RESULTADO = {
+        "asset_id": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+        "resource_type": "raw",
+        "version": 1765000000,
+        "bytes": 1234,
+    }
+
+    def __init__(self) -> None:
+        self.subidas: list[dict[str, Any]] = []
+        self.borrados: list[tuple[str, dict[str, Any]]] = []
+        self.error: Exception | None = None
+
+    def upload(self, archivo: IO[bytes], **opciones: Any) -> dict[str, Any]:
+        if self.error:
+            raise self.error
+        self.subidas.append(opciones)
+        return {**self.RESULTADO, "public_id": opciones["public_id"]}
+
+    def destroy(self, public_id: str, **opciones: Any) -> dict[str, str]:
+        self.borrados.append((public_id, opciones))
+        return {"result": "ok"}
+
+
+@pytest.fixture
+def falso(monkeypatch: pytest.MonkeyPatch) -> CloudinaryFalso:
+    falso = CloudinaryFalso()
+    monkeypatch.setattr(settings, "cloudinary_cloud_name", "demo")
+    monkeypatch.setattr(settings, "cloudinary_api_key", "123")
+    monkeypatch.setattr(settings, "cloudinary_api_secret", "secreto")
+    monkeypatch.setattr(cloudinary.uploader, "upload", falso.upload)
+    monkeypatch.setattr(cloudinary.uploader, "destroy", falso.destroy)
+    return falso
+
+
+@pytest.fixture
+async def villanueva(sesion_demo: AsyncSession) -> int:
+    """El `persona_id` del Dr. Villanueva, el docente de demo."""
+    from app.seed.clerk import personas_demo
+
+    return (await personas_demo(sesion_demo))["docente"].id
+
+
+@pytest.fixture
+async def secciones_2026b(
+    sesion_demo: AsyncSession, villanueva: int
+) -> dict[tuple[str, str], int]:
+    """(curso, sección) → `id`, de las secciones 2026B de Villanueva."""
+    from app.modules.planes_estudio.models import Curso
+    from app.modules.programacion.models import Periodo, Seccion
+
+    filas = await sesion_demo.execute(
+        select(Curso.codigo, Seccion.codigo, Seccion.id)
+        .join(Seccion, Seccion.curso_id == Curso.id)
+        .join(Periodo, Periodo.id == Seccion.periodo_id)
+        .where(Periodo.codigo == "2026B", Seccion.docente_id == villanueva)
+    )
+    return {(curso, seccion): i for curso, seccion, i in filas}

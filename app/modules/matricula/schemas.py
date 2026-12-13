@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from app.modules.programacion.schemas import Bloque
+from app.modules.programacion.schemas import Bloque, ClaseDeHoy
 
 Condicion = Literal["obligatorio", "electivo"]
 EstadoMatricula = Literal["borrador", "completado"]
@@ -98,22 +98,6 @@ class Borrador(BaseModel):
     secciones: list[Eleccion]
 
 
-EstadoClase = Literal["terminada", "ahora", "pendiente"]
-
-
-class ClaseDeHoy(BaseModel):
-    """Una clase del día; `estado` lo calcula el back con la hora de `ahora()`."""
-
-    curso: str
-    tipo: Literal["T", "P", "L"]
-    inicio: time
-    fin: time
-    aula: str
-    seccion: str
-    grupo: str | None
-    estado: EstadoClase
-
-
 class MatriculaActual(BaseModel):
     """La matrícula del estudiante en el periodo en curso."""
 
@@ -176,3 +160,57 @@ class DatosConstancia(BaseModel):
     sede: str
     cursos: list[CursoConstancia]
     total_creditos: int
+
+
+class FichaEstudiante(BaseModel):
+    codigo: str
+    plan_id: int
+    ingreso: str
+    sede: str
+
+
+EstadoPeriodo = Literal["en_curso", "finalizado"]
+
+
+class BloqueCursado(Bloque):
+    """Un bloque del horario con su aula; `grupo` es `null` si es de toda la sección."""
+
+    aula: str
+    grupo: str | None
+
+
+class CursoCursado(BaseModel):
+    """Un curso matriculado; `horario` va por día y hora."""
+
+    codigo: str
+    nombre: str
+    seccion: str
+    docente: str
+    enlace_clase: str | None
+    horario: list[BloqueCursado]
+
+
+class PeriodoCursado(BaseModel):
+    """Un periodo ya empezado con matrícula completada; `estado` sale de `hoy()`."""
+
+    codigo: str
+    inicio: date
+    fin: date
+    estado: EstadoPeriodo
+    cursos: list[CursoCursado]
+
+
+class CursosEstudiante(BaseModel):
+    """«Mis Cursos»: el periodo actual y los pasados, del más nuevo al más viejo."""
+
+    periodos: list[PeriodoCursado]
+
+
+class AlumnoMatriculado(BaseModel):
+    """Un alumno de una sección: su detalle de matrícula, su grupo (si lo tiene), su
+    código y su nombre «Apellidos, Nombres»."""
+
+    detalle_id: int
+    grupo_id: int | None
+    codigo: str
+    nombre: str

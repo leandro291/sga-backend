@@ -17,9 +17,14 @@ def qr_svg(codigo: str) -> str:
     return segno.make_qr(url).svg_inline(scale=4)
 
 
+def renderizar(plantilla: str, **datos: object) -> str:
+    """El HTML de la plantilla con esos datos."""
+    return _plantillas.get_template(plantilla).render(**datos)
+
+
 async def generar_pdf(plantilla: str, **datos: object) -> bytes:
     """El PDF de la plantilla con esos datos; WeasyPrint bloquea: va en otro hilo."""
-    html = _plantillas.get_template(plantilla).render(**datos)
+    html = renderizar(plantilla, **datos)
     pdf = await asyncio.to_thread(lambda: HTML(string=html).write_pdf())
     assert pdf is not None  # sin destino, `write_pdf` devuelve los bytes
     return pdf
