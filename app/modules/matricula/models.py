@@ -22,8 +22,6 @@ class Estudiante(Base):
     plan_id: Mapped[int] = mapped_column(ForeignKey("plan_estudios.id"))
     sede_id: Mapped[int] = mapped_column(ForeignKey("sede.id"))
     periodo_ingreso_id: Mapped[int] = mapped_column(ForeignKey("periodo.id"))
-    # Dato fijo del seed; en la fase futura se deriva de deuda y pago.
-    deuda_pendiente: Mapped[bool]
 
 
 class Matricula(Base):

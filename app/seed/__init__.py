@@ -17,13 +17,22 @@ from app.modules.estructura_academica import models as _estructura  # noqa: F401
 from app.modules.evaluacion import models as _evaluacion  # noqa: F401
 from app.modules.identidad import models as _identidad  # noqa: F401
 from app.modules.matricula import models as _matricula  # noqa: F401
+from app.modules.pagos import models as _pagos  # noqa: F401
 from app.modules.planes_estudio import models as _planes  # noqa: F401
 from app.modules.programacion import models as _programacion  # noqa: F401
-from app.seed import datos, estructura, evaluacion, matricula, personas, programacion
+from app.seed import (
+    datos,
+    estructura,
+    evaluacion,
+    matricula,
+    pagos,
+    personas,
+    programacion,
+)
 
 
 async def sembrar(session: AsyncSession) -> dict[str, int]:
-    """Vacía las 31 tablas y las llena en una sola transacción.
+    """Vacía las 34 tablas y las llena en una sola transacción.
 
     Devuelve cuántas filas quedaron en cada tabla. Si algo falla, la BD queda igual.
     """
@@ -42,6 +51,7 @@ async def sembrar(session: AsyncSession) -> dict[str, int]:
     prog = await programacion.cargar(session, est, per, rng)
     inscripciones = await matricula.cargar(session, est, per, prog, rng)
     await evaluacion.cargar(session, est, prog, inscripciones, rng)
+    await pagos.cargar(session, est, per)
     await session.flush()
 
     conteos = {

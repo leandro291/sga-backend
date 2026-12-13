@@ -12,6 +12,8 @@ class Persona(Base):
     apellido_paterno: Mapped[str]
     apellido_materno: Mapped[str]
     correo: Mapped[str] = mapped_column(unique=True)
+    # Se crea la primera vez que pulsa «Pagar».
+    stripe_customer_id: Mapped[str | None] = mapped_column(unique=True)
 
 
 class Usuario(Base):

@@ -1,3 +1,5 @@
+from collections.abc import Awaitable, Callable
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +43,20 @@ async def nombre_completo(session: AsyncSession, persona_id: int) -> str:
     """«Alejandra Quispe Huamán»: nombres, apellido paterno y materno."""
     persona = await session.get_one(Persona, persona_id)
     return f"{persona.nombres} {persona.apellido_paterno} {persona.apellido_materno}"
+
+
+async def cliente_de_pagos(
+    session: AsyncSession,
+    persona_id: int,
+    crear: Callable[[str, str], Awaitable[str]],
+) -> str:
+    """Su `stripe_customer_id`. Si falta, lo pide a `crear(correo, nombre)` y lo
+    guarda en la transacción del llamador; no hace commit."""
+    persona = await session.get_one(Persona, persona_id)
+    if persona.stripe_customer_id is None:
+        nombre = await nombre_completo(session, persona_id)
+        persona.stripe_customer_id = await crear(persona.correo, nombre)
+    return persona.stripe_customer_id
 
 
 async def nombres_de_docentes(session: AsyncSession, ids: list[int]) -> dict[int, str]:

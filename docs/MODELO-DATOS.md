@@ -56,7 +56,7 @@ erDiagram
         varchar apellido_paterno
         varchar apellido_materno
         varchar correo UK
-        varchar stripe_customer_id UK "fase futura; opcional"
+        varchar stripe_customer_id UK "opcional"
     }
     usuario {
         bigint id PK
@@ -175,7 +175,6 @@ erDiagram
         bigint plan_id FK
         bigint sede_id FK
         bigint periodo_ingreso_id FK
-        boolean deuda_pendiente "se borra en la fase futura"
     }
     matricula {
         bigint id PK
@@ -235,31 +234,32 @@ erDiagram
         timestamptz emitido_en
     }
     concepto_pago {
-        bigint id PK "fase futura"
-        varchar nombre UK "fase futura"
-        integer monto_centimos "fase futura"
-        char(3) moneda "fase futura"
+        bigint id PK
+        varchar nombre UK
+        integer monto_centimos
+        char(3) moneda
     }
     deuda {
-        bigint id PK "fase futura"
-        bigint persona_id FK "fase futura"
-        bigint concepto_id FK "fase futura"
-        bigint periodo_id FK "fase futura; opcional"
-        varchar codigo_pago UK "fase futura"
-        integer monto_centimos "fase futura"
-        char(3) moneda "fase futura"
-        date emitida_el "fase futura"
-        date vence_el "fase futura"
+        bigint id PK
+        bigint persona_id FK
+        bigint concepto_id FK
+        bigint periodo_id FK "opcional"
+        varchar codigo_pago UK
+        integer monto_centimos
+        char(3) moneda
+        date emitida_el
+        date vence_el
+        varchar stripe_checkout_session_id UK "opcional"
     }
     pago {
-        bigint id PK "fase futura"
-        bigint deuda_id FK "fase futura"
-        varchar stripe_payment_intent_id UK "fase futura"
-        varchar estado "fase futura"
-        integer monto_centimos "fase futura"
-        char(3) moneda "fase futura"
-        varchar recibo UK "fase futura; opcional"
-        timestamptz pagado_en "fase futura; opcional"
+        bigint id PK
+        bigint deuda_id FK
+        varchar stripe_payment_intent_id UK "opcional"
+        varchar estado
+        integer monto_centimos
+        char(3) moneda
+        varchar recibo UK "opcional"
+        timestamptz pagado_en "opcional"
     }
 
     organizacion |o--o{ organizacion : "padre de"
@@ -315,9 +315,8 @@ erDiagram
 ```
 
 **Leyenda.** `PK`, `FK` y `UK` son clave primaria, foránea y única. `opcional` admite nulo. `fase futura` marca lo que
-solo se dibuja y no se construye todavía: las tablas `concepto_pago`, `deuda` y `pago`, y las columnas
-`persona.stripe_customer_id` y `matricula.excepcion_deuda_autorizada_por` (sección 7), más `matricula.tipo` (RF-17) y
-`detalle_matricula.estado` (RF-18), que entran después (sección 5). Nombres de FK que no repiten
+solo se dibuja y no se construye todavía: las columnas `matricula.excepcion_deuda_autorizada_por` (sección 7),
+`matricula.tipo` (RF-17) y `detalle_matricula.estado` (RF-18), que entran después (sección 5). Nombres de FK que no repiten
 la tabla: `escuela_id` y `departamento_id` → `organizacion`; `docente_id` → `docente`; `estudiante_id` →
 `estudiante`; `plan_id` → `plan_estudios`; `requisito_id` y `equivalente_id` → `curso`; `periodo_ingreso_id` →
 `periodo`; `detalle_id` → `detalle_matricula`; `concepto_id` → `concepto_pago`; `cerrada_por` y
@@ -351,9 +350,9 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 | `horario` | `programacion` | RF-12, regla 5 |
 | `tema_semana` | `programacion` | RF-37; temas por semana del lienzo |
 | `material` | `programacion` | RF-37, RF-38; «Sílabo y material» |
-| `concepto_pago` | `pagos` (fase futura) | detalle de deudas del lienzo |
-| `deuda` | `pagos` (fase futura) | RF-35, regla 3; concepto, emisión, vencimiento y código de pago |
-| `pago` | `pagos` (fase futura) | recibos, «Pagado en 2026» |
+| `concepto_pago` | `pagos` | detalle de deudas del lienzo |
+| `deuda` | `pagos` | RF-35, regla 3; concepto, emisión, vencimiento y código de pago |
+| `pago` | `pagos` | recibos, «Pagado en 2026» |
 | `estudiante` | `matricula` | RF-16, RF-35, reglas 3 y 7 |
 | `matricula` | `matricula` | RF-16, RF-19, RF-20; RF-17 y RF-18: fase futura; N.º 52-1068204, ciclo 06 de la constancia |
 | `detalle_matricula` | `matricula` | RF-16; RF-18: fase futura |
@@ -392,7 +391,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `unidad.numero` entre 1 y 4 (regla 11).
 - `evaluacion.peso` entre 1 y 100; `calificacion.nota` `numeric(4,2)` entre 0 y 20.
 - `asistencia.estado` ∈ {A, T, F, J} (asistió, tardanza, falta, justificada).
-- Fase futura: `monto_centimos` ≥ 0 y `deuda.vence_el` ≥ `emitida_el`.
+- `monto_centimos` ≥ 0 y `deuda.vence_el` ≥ `emitida_el`.
 - `pago.estado` ∈ {requires_payment_method, requires_confirmation, requires_action, processing, requires_capture,
   canceled, succeeded}: los estados del PaymentIntent de Stripe.
 
@@ -448,12 +447,12 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - `material` no guarda `secure_url`: se rearma desde `cloudinary_public_id` (sección 8).
 - Las columnas de fase futura (`matricula.tipo`, `detalle_matricula.estado`) entran con una migración y un valor por
   defecto (`regular`, `matriculado`); cada una depende solo de su fila, así que la 3FN se mantiene.
-- En la fase futura, `estudiante.deuda_pendiente` desaparece porque se deriva de `deuda` y `pago` (sección 7).
+- Deber o no no se guarda en `estudiante`: se deriva de `deuda` y `pago` (sección 7).
 
 **Parecen derivados, pero se guardan a propósito.**
 - `matricula.ciclo` es el ciclo fijado en la constancia al matricular; no es el «ciclo actual» de la sección 6, que
   cambia con el avance.
-- Fase futura: `deuda.monto_centimos` y `moneda` son el precio al emitirla (el `concepto_pago` puede cambiar después);
+- `deuda.monto_centimos` y `moneda` son el precio al emitirla (el `concepto_pago` puede cambiar después);
   `pago.monto_centimos` es lo que cobró Stripe, no una copia de la deuda.
 
 ## 6. Lo que se calcula y no se guarda
@@ -463,7 +462,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - Estado de cada curso en el avance curricular (aprobado, pendiente) y créditos acumulados y electivos.
 - Ciclo actual del estudiante, fecha de cada sesión (inicio del periodo + semana + día) y tipo de hora del curso
   (de sus horas T, P y L).
-- Estado de una deuda (fase futura: pagada si tiene un `pago` `succeeded`).
+- Estado de una deuda: pagada si tiene un `pago` `succeeded`.
 - «Publicada» o «Borrador» de una evaluación: publicada si y solo si tiene `publicada_en`, que solo escribe el docente
   al publicar; no se deriva de la fecha límite. Si el plazo vence sin publicar, el alumno ve esas notas en blanco.
 - Unidad «vigente» (la de las semanas en curso) y «bloqueada» (vencida su fecha límite): salen de la fecha, la semana
@@ -473,22 +472,20 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - Reconocimiento de mérito en PDF: se genera al pedirlo, sin QR, y no se guarda; su N.º de registro es el del orden de mérito.
 - `secure_url` de Cloudinary.
 
-## 7. Fase futura: pagos con Stripe
+## 7. Pagos con Stripe
 
-Hoy rige el dato fijo `estudiante.deuda_pendiente`, que pone el seed; la excepción autorizada de la regla 3 se
-simula cambiándolo (SYSTEM-DESIGN §1). Al construir pagos (módulo `pagos`, entre `programacion` y `matricula`):
+Módulo `pagos`, entre `programacion` y `matricula`. Stripe en modo prueba (SYSTEM-DESIGN §7, «Deudas y pagos»).
 
-- `concepto_pago` lista lo que se cobra.
+- `concepto_pago` lista lo que se cobra; su nombre es único.
 - `deuda` apunta a `persona` (no a `estudiante`), al concepto y, si aplica, a un periodo. Lleva `codigo_pago` único,
   monto, moneda, `emitida_el` y `vence_el`. El monto es el precio al emitirla: no se lee del concepto, que puede
-  cambiar.
-- `pago` guarda cada intento de Stripe: `stripe_payment_intent_id` único, su estado, monto (lo que cobró Stripe),
-  moneda, `recibo` y `pagado_en`. `persona.stripe_customer_id` enlaza al cliente de Stripe.
-- Se borra `estudiante.deuda_pendiente`. La matrícula pregunta si la persona tiene una deuda sin un `pago`
-  `succeeded`: el dato se deriva y no se duplica (3FN).
-- Excepción autorizada: `matricula.excepcion_deuda_autorizada_por` (FK → `usuario`) dice quién la autorizó; el
-  cuándo queda en `auditoria`. La deuda no se borra ni se condona: solo se permite matricular.
-- Por confirmar al construir: que PEN esté disponible en la cuenta de prueba de Stripe.
+  cambiar. `stripe_checkout_session_id` recuerda la última página de pago: el webhook encuentra la deuda por él.
+- `pago`: su estado, monto (lo que cobró Stripe), moneda, `recibo` y `pagado_en`. Hoy solo se escribe `succeeded`,
+  con el webhook. `stripe_payment_intent_id` es único y nulo en los pagos del seed, que no pasaron por Stripe.
+  `persona.stripe_customer_id` enlaza al cliente de Stripe.
+- La matrícula pregunta si la persona tiene una deuda sin un `pago` `succeeded`: el dato se deriva y no se duplica (3FN).
+- Fase futura, excepción autorizada: `matricula.excepcion_deuda_autorizada_por` (FK → `usuario`) dirá quién la autorizó;
+  el cuándo queda en `auditoria`. La deuda no se borra ni se condona: solo se permite matricular.
 
 ## 8. Archivos en Cloudinary
 

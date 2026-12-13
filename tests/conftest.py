@@ -21,6 +21,9 @@ if not (_url.database or "").endswith("_test"):
         hide_password=False
     )
 settings.fecha_demo = date(2026, 12, 3)
+# Las claves de Stripe del .env no entran a pytest: ver la fixture `claves_falsas`.
+settings.stripe_secret_key = settings.stripe_webhook_secret = None
+settings.pagos_url_retorno = "http://localhost:5173/deudas"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -45,18 +48,29 @@ def anyio_backend() -> str:
 
 
 @pytest.fixture
+def claves_falsas(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "stripe_secret_key", "sk_test_falsa")
+    monkeypatch.setattr(settings, "stripe_webhook_secret", "whsec_falso")
+
+
+@pytest.fixture
 async def sesion_demo() -> AsyncIterator[AsyncSession]:
     """Sesión sobre el seed cargado (lo carga si falta), sin ningún `usuario`."""
     from app.core.db import engine, session_factory
     from app.modules.identidad.models import Usuario, UsuarioRol
     from app.modules.matricula.models import Estudiante
+    from app.modules.pagos.models import ConceptoPago
     from app.seed import datos, sembrar
 
     # Otros tests pueden dejar conexiones de un bucle ya cerrado: se descartan.
     await engine.dispose(close=False)
     async with session_factory() as session:
         alejandra = select(Estudiante).where(Estudiante.codigo == datos.ALEJANDRA)
-        if await session.scalar(alejandra) is None:
+        # Sin conceptos de pago, el seed es anterior a las deudas: se vuelve a cargar.
+        if (
+            await session.scalar(alejandra) is None
+            or await session.scalar(select(ConceptoPago.id).limit(1)) is None
+        ):
             await sembrar(session)
         await session.execute(delete(UsuarioRol))
         await session.execute(delete(Usuario))
@@ -122,29 +136,42 @@ async def completada_2027a_alejandra(sesion_demo: AsyncSession) -> AsyncIterator
 async def fijar_deuda(
     sesion_demo: AsyncSession,
 ) -> AsyncIterator[Callable[[str, bool], Awaitable[None]]]:
-    """`await fijar_deuda(codigo, valor)` fija la deuda de un estudiante; al terminar,
-    devuelve la que tenía cada uno."""
-    from app.modules.matricula.models import Estudiante
+    """`await fijar_deuda(codigo, valor)` quita (deuda) o pone (sin deuda) el pago del
+    derecho 2027A de un estudiante; al terminar, deja los pagos que tenía."""
+    from app.core.fecha import ahora
+    from app.modules.pagos.models import Deuda, Pago
 
-    originales: dict[str, bool] = {}
+    columnas = [c for c in Pago.__table__.c if c.name != "id"]
+    originales: dict[int, list[dict[str, Any]]] = {}
 
     async def fijar(codigo: str, valor: bool) -> None:
-        por_codigo = Estudiante.codigo == codigo
-        if codigo not in originales:
-            consulta = select(Estudiante.deuda_pendiente).where(por_codigo)
-            originales[codigo] = (await sesion_demo.execute(consulta)).scalar_one()
-        await sesion_demo.execute(
-            update(Estudiante).where(por_codigo).values(deuda_pendiente=valor)
-        )
+        deuda = (
+            await sesion_demo.execute(
+                select(Deuda).where(Deuda.codigo_pago == f"{codigo}-27A-0001")
+            )
+        ).scalar_one()
+        suyos = Pago.deuda_id == deuda.id
+        if deuda.id not in originales:
+            filas = await sesion_demo.execute(select(*columnas).where(suyos))
+            originales[deuda.id] = [dict(f) for f in filas.mappings()]
+        await sesion_demo.execute(delete(Pago).where(suyos))
+        if not valor:
+            sesion_demo.add(
+                Pago(
+                    deuda_id=deuda.id,
+                    estado="succeeded",
+                    monto_centimos=deuda.monto_centimos,
+                    moneda=deuda.moneda,
+                    recibo=f"PRUEBA-{deuda.id}",
+                    pagado_en=ahora(),
+                )
+            )
         await sesion_demo.commit()
 
     yield fijar
-    for codigo, valor in originales.items():
-        await sesion_demo.execute(
-            update(Estudiante)
-            .where(Estudiante.codigo == codigo)
-            .values(deuda_pendiente=valor)
-        )
+    for deuda_id, filas in originales.items():
+        await sesion_demo.execute(delete(Pago).where(Pago.deuda_id == deuda_id))
+        sesion_demo.add_all(Pago(**f) for f in filas)
     await sesion_demo.commit()
 
 

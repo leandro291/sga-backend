@@ -17,6 +17,7 @@ from app.modules.estructura_academica import models as _estructura  # noqa: F401
 from app.modules.evaluacion import models as _evaluacion  # noqa: F401
 from app.modules.identidad import models as _identidad  # noqa: F401
 from app.modules.matricula import models as _matricula  # noqa: F401
+from app.modules.pagos import models as _pagos  # noqa: F401
 from app.modules.planes_estudio import models as _planes  # noqa: F401
 from app.modules.programacion import models as _programacion  # noqa: F401
 

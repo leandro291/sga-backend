@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "segno>=1.6.6",
     "sqlalchemy[asyncio]>=2.1.10",
+    "stripe[async]>=17.1.0",
     "weasyprint>=70.0",
 ]
 
@@ -62,6 +63,6 @@ name = "Dependencias entre módulos"
 type = "layers"
 containers = ["app.modules"]
 layers = [
-  "constancias", "evaluacion | asistencia", "matricula", "programacion", "planes_estudio",
+  "constancias", "evaluacion | asistencia", "matricula", "pagos", "programacion", "planes_estudio",
   "identidad", "estructura_academica", "auditoria",
 ]

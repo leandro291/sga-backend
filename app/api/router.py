@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.api.docente import router as router_docente
+from app.api.pagos import router as router_pagos
 from app.modules.asistencia.estudiante import asistencia_del_estudiante
 from app.modules.asistencia.schemas import AsistenciaEstudiante
 from app.modules.constancias import service as constancias
@@ -36,7 +37,6 @@ from app.modules.matricula.exceptions import (
 from app.modules.matricula.schemas import (
     Borrador,
     CursosEstudiante,
-    DeudaEstudiante,
     InicioEstudiante,
     Matricula,
 )
@@ -58,6 +58,7 @@ from app.modules.programacion.schemas import (
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(router_docente)
+api_router.include_router(router_pagos)
 
 
 class Salud(BaseModel):
@@ -236,19 +237,6 @@ async def inicio_estudiante(
 ) -> InicioEstudiante:
     """La portada: clases de hoy, matrícula en curso, deuda y la siguiente matrícula."""
     return await matricula.inicio_estudiante(session, estudiante.persona_id)
-
-
-@api_router.get(
-    "/estudiante/deuda",
-    response_model=DeudaEstudiante,
-    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
-)
-async def deuda_estudiante(
-    session: SesionBD,
-    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
-) -> DeudaEstudiante:
-    """Si el estudiante tiene deuda pendiente (la ventana «Deudas y pagos»)."""
-    return await matricula.deuda_del_estudiante(session, estudiante.persona_id)
 
 
 @api_router.get(
