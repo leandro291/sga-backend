@@ -6,7 +6,9 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
 
-engine = create_async_engine(settings.database_url)
+# Neon suspende el cómputo sin actividad y cierra las conexiones del pool: cada una se
+# prueba al tomarla y, si está muerta, se abre otra en vez de fallar la petición.
+engine = create_async_engine(settings.database_url, pool_pre_ping=True)
 session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
 
