@@ -17,6 +17,7 @@ from app.modules.evaluacion import avance, calificaciones, merito
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.schemas import (
     CalificacionesEstudiante,
+    CursosDeUnPlan,
     MaterialDocente,
     MaterialEstudiante,
     OrdenDeMerito,
@@ -323,6 +324,29 @@ async def plan_academico_estudiante(
 ) -> PlanAcademico:
     """«Plan Académico»: su plan ciclo por ciclo con el estado de cada curso."""
     return await avance.plan_academico(session, estudiante.persona_id)
+
+
+_SIN_PLAN = "Ese plan de estudios no existe en tu carrera."
+
+
+@api_router.get(
+    "/estudiante/planes/{plan_id}",
+    response_model=CursosDeUnPlan,
+    responses={
+        **{k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+        404: {"description": _SIN_PLAN},
+    },
+)
+async def cursos_de_un_plan(
+    plan_id: int,
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> CursosDeUnPlan:
+    """Los cursos de un plan de su carrera (`planes[].id`), sin estados."""
+    cursos = await avance.cursos_de_un_plan(session, estudiante.persona_id, plan_id)
+    if cursos is None:
+        raise HTTPException(404, _SIN_PLAN)
+    return cursos
 
 
 _SIN_RECONOCIMIENTO = "No figuras entre los tres primeros puestos de ese periodo."

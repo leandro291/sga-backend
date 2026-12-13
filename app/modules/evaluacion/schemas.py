@@ -164,6 +164,7 @@ class DatosPlan(BaseModel):
 
 
 class PlanDeLaCarrera(DatosPlan):
+    id: int
     cursos: int
     propio: bool
 
@@ -191,8 +192,8 @@ class CicloPlan(BaseModel):
     por_llevar: int
 
 
-class CursoPlan(BaseModel):
-    """`nota` solo si está aprobado; `periodo`, si está aprobado o cursando."""
+class CursoDeUnPlan(BaseModel):
+    """Un curso de un plan, sin nada del alumno."""
 
     codigo: str
     nombre: str
@@ -202,11 +203,24 @@ class CursoPlan(BaseModel):
     horas_teoria: int
     horas_practica: int
     horas_laboratorio: int
+    requisitos: list[str]
+    correquisitos: list[str]
+
+
+class CursoPlan(CursoDeUnPlan):
+    """`nota` solo si está aprobado; `periodo`, si está aprobado o cursando."""
+
     estado: EstadoCurso
     nota: int | None
     periodo: str | None
-    requisitos: list[str]
-    correquisitos: list[str]
+
+
+class CursosDeUnPlan(BaseModel):
+    """Los cursos de un plan de la carrera: sin estados, y los conteos de `ciclos[]`
+    (`aprobados`, `cursando`, `por_llevar`) van en 0."""
+
+    ciclos: list[CicloPlan]
+    cursos: list[CursoDeUnPlan]
 
 
 class CursoEquivalente(BaseModel):

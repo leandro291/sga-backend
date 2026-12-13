@@ -35,6 +35,7 @@ class CursoDelPlan:
 
 @dataclass(frozen=True)
 class PlanDeLaCarrera:
+    id: int
     nombre: str
     resolucion: str
     vigente_desde: str
@@ -141,6 +142,7 @@ async def planes_de_la_carrera(
     )
     return [
         PlanDeLaCarrera(
+            p.id,
             p.nombre,
             p.resolucion,
             p.vigente_desde,

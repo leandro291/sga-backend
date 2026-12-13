@@ -1,6 +1,8 @@
-"""Plan académico (RF-28, RF-29): el avance del alumno en su plan, calculado al pedirlo.
-Solo lee. El acta se deriva del calendario, no se crea."""
+"""Plan académico (RF-28, RF-29): el avance del alumno en su plan, calculado al pedirlo,
+y los cursos de los demás planes de su carrera. Solo lee. El acta se deriva del
+calendario, no se crea."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,8 +11,10 @@ from app.core.fecha import hoy
 from app.modules.evaluacion import merito
 from app.modules.evaluacion.schemas import (
     CicloPlan,
+    CursoDeUnPlan,
     CursoEquivalente,
     CursoPlan,
+    CursosDeUnPlan,
     DatosPlan,
     Equivalencias,
     EstadoCurso,
@@ -78,6 +82,21 @@ async def historial_de(
     return historial
 
 
+def _curso(c: CursoDelPlan) -> CursoDeUnPlan:
+    return CursoDeUnPlan(
+        codigo=c.codigo,
+        nombre=c.nombre,
+        ciclo=c.ciclo,
+        creditos=c.creditos,
+        condicion=c.condicion,  # pyright: ignore[reportArgumentType]
+        horas_teoria=c.horas_teoria,
+        horas_practica=c.horas_practica,
+        horas_laboratorio=c.horas_laboratorio,
+        requisitos=[r.codigo for r in c.requisitos],
+        correquisitos=[r.codigo for r in c.correquisitos],
+    )
+
+
 def _curso_plan(
     c: CursoDelPlan, estado: EstadoCurso, historial: Historial
 ) -> CursoPlan:
@@ -87,19 +106,7 @@ def _curso_plan(
     elif estado == "cursando":
         periodo = historial.cursando[c.id]
     return CursoPlan(
-        codigo=c.codigo,
-        nombre=c.nombre,
-        ciclo=c.ciclo,
-        creditos=c.creditos,
-        condicion=c.condicion,  # pyright: ignore[reportArgumentType]
-        horas_teoria=c.horas_teoria,
-        horas_practica=c.horas_practica,
-        horas_laboratorio=c.horas_laboratorio,
-        estado=estado,
-        nota=nota,
-        periodo=periodo,
-        requisitos=[r.codigo for r in c.requisitos],
-        correquisitos=[r.codigo for r in c.correquisitos],
+        **_curso(c).model_dump(), estado=estado, nota=nota, periodo=periodo
     )
 
 
@@ -120,8 +127,9 @@ def estados(cursos: list[CursoDelPlan], historial: Historial) -> list[CursoPlan]
     return resultado
 
 
-def ciclos_del(cursos: list[CursoPlan]) -> list[CicloPlan]:
-    """Un renglón por ciclo, con todos sus cursos (electivos incluidos)."""
+def ciclos_del(cursos: Sequence[CursoDeUnPlan]) -> list[CicloPlan]:
+    """Un renglón por ciclo, con todos sus cursos (electivos incluidos). Los conteos por
+    estado solo suman en los cursos del alumno (`CursoPlan`)."""
     ciclos: dict[int, CicloPlan] = {}
     for c in cursos:
         r = ciclos.setdefault(
@@ -137,6 +145,8 @@ def ciclos_del(cursos: list[CursoPlan]) -> list[CicloPlan]:
         )
         r.cursos += 1
         r.creditos += c.creditos
+        if not isinstance(c, CursoPlan):
+            continue
         if c.estado == "aprobado":
             r.aprobados += 1
         elif c.estado == "cursando":
@@ -225,3 +235,15 @@ async def plan_academico(session: AsyncSession, persona_id: int) -> PlanAcademic
         cursos=cursos,
         equivalencias=await _equivalencias(session, ficha.plan_id, plan),
     )
+
+
+async def cursos_de_un_plan(
+    session: AsyncSession, persona_id: int, plan_id: int
+) -> CursosDeUnPlan | None:
+    """Los cursos de un plan de la carrera del alumno; `None` si no es de su carrera."""
+    ficha = await matricula.ficha_del_estudiante(session, persona_id)
+    planes = await planes_estudio.planes_de_la_carrera(session, ficha.plan_id)
+    if plan_id not in {p.id for p in planes}:
+        return None
+    cursos = [_curso(c) for c in await planes_estudio.cursos_del_plan(session, plan_id)]
+    return CursosDeUnPlan(ciclos=ciclos_del(cursos), cursos=cursos)
