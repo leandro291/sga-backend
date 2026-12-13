@@ -161,8 +161,8 @@ El backend solo verifica el token; no emite tokens ni guarda contraseñas.
   `sub` (cubre el doble ingreso y el código secuencial), rechaza con `403` un correo que ya es de una persona (no se
   vincula ni se duplica) y crea persona, subtipo, `usuario` y `usuario_rol` en una transacción con un solo `commit`
   (`IntegrityError` → rollback → `403`). Estudiante: `matricula.service.crear_estudiante` (plan vigente más reciente,
-  sede única, periodo en curso, código `AA15210NNN` desde el 301, sin matrícula). Docente: `identidad.service.crear_docente`
-  (grado `Lic.`, el departamento de la estructura). Sin periodo en curso, `503` y nada se crea. Quitar el `rol` en Clerk
+  sede única, periodo en curso (solo el estudiante lo pide), código `AA15210NNN` desde el 301, sin matrícula). Docente: `identidad.service.crear_docente`
+  (grado `Lic.`, el departamento de la estructura). Sin periodo en curso, el estudiante recibe `503` y nada se crea; el docente entra. El correo debe ser ASCII y los nombres se recortan a 100. Quitar el `rol` en Clerk
   corta el acceso nuevo en ≤1 min (el token se renueva cada 60 s); el registro queda.
 - Permisos: en el MVP, el permiso es el propio rol. Cada endpoint declara `requiere_rol("docente")` (alias
   `UsuarioActual` para leer a la persona). La regla 9 la combina `api/deps.py` con `identidad.service.es_docente` y

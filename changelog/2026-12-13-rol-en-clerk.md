@@ -12,7 +12,9 @@
 - `usuario_actual` tiene dos caminos: con `external_id` numérico, como hasta ahora (si trae `rol`, debe ser el de la base);
   sin `external_id`, busca por `sub` y exige un `rol` válido igual al de la base. Las cuentas actuales siguen entrando.
 - Alta: exige `email_verified` y correo `@unac.edu.pe`; toma `pg_advisory_xact_lock`, relee por `sub`, rechaza con `403`
-  un correo que ya es de una persona y crea todo en una transacción con un solo `commit`. Sin periodo en curso, `503`.
+  un correo que ya es de una persona y crea todo en una transacción con un solo `commit`. Sin periodo en curso, `503` solo para el estudiante (el docente no usa el periodo y entra).
+  El correo debe ser ASCII (el signo Kelvin daba otro correo al pasar a minúsculas) y nombres y apellidos se recortan a 100;
+  `nombre_completo` ya no deja un espacio final si falta el materno.
   Estudiante: plan vigente más reciente (2026), sede Callao, ingreso en el periodo en curso, código `AA15210NNN` desde el
   `301`, sin matrícula. Docente: grado `Lic.` y el departamento de la estructura, sin secciones.
 - `organizacion_raiz` pasa a `estructura_academica.service` (`app.seed.clerk` la sigue exponiendo) y se suman

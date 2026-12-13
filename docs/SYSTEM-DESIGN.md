@@ -197,7 +197,7 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    6 dígitos). Son los flujos de Clerk (incluida la recuperación de acceso, RF-01).
 3. El front envía el token de sesión en `Authorization: Bearer`; el backend lo verifica. En el primer ingreso de quien no
    tiene `external_id`, `GET /yo` crea la persona, su subtipo y su cuenta (estudiante sin matrícula; docente sin secciones).
-   Sin `rol` válido, correo verificado `@unac.edu.pe` o con un correo que ya es de otra persona, `403`; sin periodo en curso, `503`.
+   Sin `rol` válido, correo verificado `@unac.edu.pe` o con un correo que ya es de otra persona, `403`; sin periodo en curso, `503` solo para el estudiante.
 4. Con `external_id` o `sub` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
    si no, `403` (regla 9); si el token trae `rol`, debe coincidir con el de la BD.
 

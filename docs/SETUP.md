@@ -280,15 +280,17 @@ misma instancia de Clerk en local y en producción.
    - **Docente:** `persona`, `docente` (grado `Lic.`, el departamento de la estructura), `usuario` y `usuario_rol`. Sin
      secciones. El grado se corrige a mano en la base si hace falta.
    - Nombres: `nombres` o, si falta, la parte local del correo; `apellidos`, paterno = primera palabra y materno = el resto.
+     Cada uno se recorta a 100 caracteres. El correo debe ser ASCII (un carácter como el signo Kelvin da `403`).
 4. **Quitar el acceso:** borrar la clave `rol` de la metadata. En un minuto como máximo (el token se renueva cada 60 s) el
    acceso nuevo da `403`; el registro queda y vuelve a funcionar si se repone el rol.
 5. **Cambiar de rol:** cambiar el valor da `403` (no coincide con el registro). Borra el registro con el SQL de §10
-   («Borrar a un invitado») y el siguiente ingreso lo crea con el rol nuevo. Nunca se tiene un rol viejo ni ambos.
+   («Borrar a un invitado») y el siguiente ingreso lo crea con el rol nuevo. Para cambiar de rol a una persona, solo el
+   paso 3 de ese apartado (no borres su cuenta de Clerk). Nunca se tiene un rol viejo ni ambos.
 
 Casos que dan `403` y no crean nada: sin `rol` válido (`estudiante` o `docente`), correo no verificado o fuera de
 `@unac.edu.pe`, y **correo que ya es de una persona existente** (por ejemplo, un docente sembrado: no se vincula ni se
-duplica; se resuelve a mano). Sin periodo en curso responde `503`. Las cuentas con `external_id` (las del seed y las de
-`app.seed.clerk`) siguen entrando sin `rol`; si lo traen, debe ser el de la base.
+duplica; se resuelve a mano). Sin periodo en curso, el **estudiante** recibe `503` (usa el periodo para su ingreso y su
+código); el docente entra igual. Las cuentas con `external_id` (las del seed y las de `app.seed.clerk`) siguen entrando sin `rol`; si lo traen, debe ser el de la base.
 
 ### Pagos con Stripe
 
@@ -533,7 +535,8 @@ No guardar en git ni en PRs capturas o logs con datos del estudiante real.
 ### Borrar a un invitado
 
 A mano (no hay comando), al terminar la demo, si lo pide o para cambiar de rol a quien dio de alta la API
-(el registro que crea la API no tiene deuda ni cliente de Stripe: basta este SQL):
+(el registro que crea la API no tiene deuda ni cliente de Stripe: basta este SQL).
+**Para cambiar de rol a una persona, solo el paso 3 (no borres su cuenta de Clerk).**
 
 1. Clerk › Users: borrar su cuenta.
 2. Stripe (sandbox) › Customers: borrar el cliente con su correo (solo existe si pulsó «Pagar»; `app/core/pasarela.py`
@@ -583,8 +586,8 @@ A mano (no hay comando), al terminar la demo, si lo pide o para cambiar de rol a
    END $$;
    ```
 
-   No sirve si el docente tiene secciones o actas cerradas (FK, p. ej. `evaluacion.cerrada_por`): la base rechaza el
-   borrado y no cambia nada.
+   No sirve si el docente tiene secciones o actas cerradas (FK, p. ej. `acta.cerrada_por`,
+   `fk_acta_cerrada_por_usuario`): la base rechaza el borrado y no cambia nada.
 
 4. Si venía del CSV de reales, quitar su fila (o `app.seed.reales` lo vuelve a crear).
 
