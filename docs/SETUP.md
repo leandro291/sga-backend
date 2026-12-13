@@ -42,6 +42,7 @@ Se añaden cuando la primera feature las necesite (YAGNI). Lista decidida:
 | `segno` | código QR en SVG para las constancias |
 | `openpyxl` | exportar horario y notas a Excel |
 | `cloudinary` | subir el sílabo y el material, y firmar su URL de descarga |
+| `stripe[async]` | pagos en modo prueba: cliente, página de pago (Checkout) y firma del aviso |
 | dev: `pytest`, `httpx` | pruebas contra la app (con `AsyncClient`) |
 | dev: `ruff`, `pyright`, `import-linter` | lint y formato, tipos, límites entre módulos |
 
@@ -53,6 +54,7 @@ uv add clerk-backend-api   # 7.2.0: verificación local del token y API de usuar
 uv add weasyprint jinja2 segno   # 70.0, 3.1.6 y 1.6.6: PDF y QR (necesitan Pango, §1)
 uv add openpyxl   # 3.1.5: Excel de horario y notas
 uv add cloudinary   # 1.47.0: sílabo y material (síncrono: va con asyncio.to_thread)
+uv add "stripe[async]"   # 17.1.0: pagos en modo prueba
 uv add --dev pytest httpx ruff pyright import-linter
 ```
 
@@ -154,6 +156,10 @@ VERIFICAR_URL_BASE=http://localhost:5173/verificar
 CLOUDINARY_CLOUD_NAME=
 CLOUDINARY_API_KEY=
 CLOUDINARY_API_SECRET=
+# Stripe en modo prueba (SETUP, «Pagos con Stripe»)
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+PAGOS_URL_RETORNO=http://localhost:5173/deudas
 ```
 
 `VERIFICAR_URL_BASE` es la página pública del front que verifica un documento: el QR del PDF lleva a
@@ -176,6 +182,9 @@ activar «Allow delivery of PDF and ZIP files»: sin eso, en el plan gratuito la
 ZIP falla (en la cuenta del proyecto ya está activado). El plan Free acepta archivos `raw` de hasta 10 MB: por eso el
 tope de material es 10 MB. Las tres `CLOUDINARY_*` son opcionales: sin ellas, la app y pytest arrancan (subir material
 responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
+
+**Stripe**: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` y `PAGOS_URL_RETORNO` (ver «Pagos con Stripe», §7). Las
+claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el webhook responden `503`.
 
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
 
@@ -227,17 +236,46 @@ El comando se detiene sin tocar nada si falta `CLERK_SECRET_KEY`, un correo o `D
 contraseña no se imprime. Si Clerk la rechaza (p. ej., el correo ya es de otra cuenta), muestra el error y termina con
 código 1.
 
+### Pagos con Stripe
+
+«Pagar» abre la página de Stripe (Checkout, **modo prueba**, solo tarjeta, en soles) y la deuda se actualiza con el
+aviso que Stripe manda al webhook. Solo hace falta para pagar: el resto de la API funciona sin claves.
+
+| Variable (`.env`) | De dónde sale |
+|---|---|
+| `STRIPE_SECRET_KEY` | Dashboard de Stripe en modo prueba › Developers › API keys › Secret key (`sk_test_…`) |
+| `STRIPE_WEBHOOK_SECRET` | `stripe listen --print-secret` (`whsec_…`) |
+| `PAGOS_URL_RETORNO` | opcional; solo si el front no está en `http://localhost:5173` |
+
+No hace falta la clave publicable. Las claves no van a git ni al chat. Con una clave que no empiece con `sk_test_` o
+`rk_test_` (o si falta alguna de las dos), «Pagar» y el webhook responden `503`: una clave real nunca se usa.
+
+1. `stripe login` en la **misma cuenta** (sandbox del SGA) de la que salió la clave secreta.
+2. Con la API en `:8000`, dejar abierto:
+   `stripe listen --events checkout.session.completed --forward-to localhost:8000/api/v1/pagos/webhook`
+3. Pagar con `4242 4242 4242 4242`, fecha futura y cualquier CVC. Rechazo: `4000 0000 0000 0002`.
+4. Si el listener estaba apagado al pagar: `stripe events resend evt_…` (el id está en el Dashboard).
+5. Si cambias de cuenta de Stripe, vuelve a sembrar (los ids guardados son de la anterior).
+
+En una base que ya existía, una vez: `uv run alembic upgrade head`, `uv run python -m app.seed` (la **vacía**),
+`uv run python -m app.seed.clerk` y `uv run python -m app.seed.cloudinary`. Sin volver a sembrar nadie debe nada.
+
 ### Ver el caso con deuda
 
-Alejandra (2415210318) no tiene deuda en el seed. Para ver «bloqueada por deuda» con ella, en la base `sga`:
+Alejandra (2415210318) arranca el seed debiendo el derecho de matrícula 2027A: está bloqueada para matricularse hasta
+que lo pague. Con el seed deben 10 de 90 estudiantes (ella y uno de cada diez, p. ej. María José Chávez, 2415210309),
+pero solo Alejandra y el Dr. Villanueva tienen cuenta de Clerk.
+
+Para devolverle la deuda después de pagar, sin volver a sembrar, en la base `sga`:
 
 ```bash
-docker compose exec db psql -U sga -d sga -c "UPDATE estudiante SET deuda_pendiente = true WHERE codigo = '2415210318'"
-# volver: el mismo comando con false
+docker compose exec db psql -U sga -d sga \
+  -c "DELETE FROM pago WHERE deuda_id = (SELECT id FROM deuda WHERE codigo_pago = '2415210318-27A-0001')" \
+  -c "UPDATE deuda SET stripe_checkout_session_id = NULL WHERE codigo_pago = '2415210318-27A-0001'"
 ```
 
-Con el seed, 9 de 90 estudiantes deben (p. ej. María José Chávez, 2415210309), pero solo Alejandra y el Dr. Villanueva
-tienen cuenta de Clerk.
+Ese SQL devuelve la deuda, pero la matrícula que ya se completó sigue completada: para repetir la demo entera
+(bloqueada → paga → matricula) hay que volver a sembrar.
 
 ## 8. Pruebas
 

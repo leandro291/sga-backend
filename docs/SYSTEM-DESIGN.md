@@ -11,12 +11,12 @@ escuelas y sedes, con la UNAC como referencia y sus reglamentos. Es un proyecto 
 correos `@unac.edu.pe` inventados.
 
 - **Incluido:** las pantallas del lienzo «SGA · Rediseño visual». **Estudiante:** espacio de trabajo; matrícula
-  (borrador, completado) y constancia en PDF con QR; deudas y orden de pago simuladas; mis cursos; horario; sílabo y
+  (borrador, completado) y constancia en PDF con QR; deudas y pago con Stripe en modo prueba; mis cursos; horario; sílabo y
   material; calificaciones; asistencia; plan académico con equivalencias; orden de mérito y reconocimiento en PDF sin
   QR. **Docente:** espacio de trabajo; secciones y alumnos; horario; notas (fórmula editable y publicación por
   unidad); asistencia; material y sílabo. **En el celular:** alertas con texto fijo. Además, inicio de sesión con
   Clerk, auditoría y verificación pública mínima (`/verificar/{código}`, sin pantalla propia).
-- **Simplificado:** pagos, anuncios, alertas, constancias y exportaciones (ver abajo y la sección 3).
+- **Simplificado:** pagos (Stripe en modo prueba), anuncios, alertas, constancias y exportaciones (ver abajo y la sección 3).
 - **Fuera del MVP (futuro):** no se construye ahora y queda documentado para escalar. Panel de administración (alta y
   edición de la estructura académica), roles Coordinador/Director de escuela, Secretaría académica y Administrador,
   trámites, reportes, rectificación y retiro, matrícula extemporánea, corrección de notas tras el cierre del acta,
@@ -26,22 +26,20 @@ correos `@unac.edu.pe` inventados.
   app móvil y LMS propio. Los roles Postulante, Tesorería, Tutor y Egresado
   también quedan fuera.
 
-**Estáticos por ahora** (decidido por el director; no son pendientes). `Deuda`, `Anuncio` y `Notificación` no tienen
+**Estáticos por ahora** (decidido por el director; no son pendientes). `Anuncio` y `Notificación` no tienen
 módulo de backend, tabla ni endpoints propios; se reconsidera si dejan de serlo.
 - **Anuncios y notificaciones:** textos fijos de ejemplo que pinta el front. No reaccionan a notas ni vencimientos
   reales, y «Mi último trámite» del inicio también es texto fijo; así se simplifican RF-43 y RF-44.
-- **Deuda y pagos simulados:** la deuda es un dato fijo de cada estudiante (pagada o pendiente) que pone el seed (9 de
-  90 con deuda; Alejandra no debe). El servicio de matrícula lo lee para bloquear (RF-16, RF-35, regla 3) y el front
-  lo muestra, con `GET /api/v1/estudiante/deuda`. Una deuda solo en el front no bloquearía nada y la validación va
-  siempre en el backend; un dato del estudiante lo cumple sin módulo ni modelo propio. La excepción autorizada de la
-  regla 3 se simula cambiando ese dato en el seed. No hay pasarela ni conciliación; Stripe en modo prueba (orden de
-  pago y «Verificar pago») queda como nota, no descartado.
+
+**Deudas y pagos** (RF-35): viven en la base (módulo `pagos`) y el estudiante paga con Stripe en **modo prueba**; las
+emite y pone los conceptos el seed (10 de 90 deben, entre ellos Alejandra Quispe). No hay pantallas para emitirlas,
+excepción autorizada (regla 3), reembolsos, conciliación, comprobantes, correos ni Stripe en modo real.
 
 ## 2. Roles
 
 | Rol | Responsabilidades | Alcance |
 |---|---|---|
-| Estudiante | espacio de trabajo; matrícula y constancia; deudas y orden de pago simuladas; mis cursos, horario, sílabo y material; calificaciones y asistencia; plan académico, orden de mérito y reconocimiento | incluido |
+| Estudiante | espacio de trabajo; matrícula y constancia; deudas y pago en línea; mis cursos, horario, sílabo y material; calificaciones y asistencia; plan académico, orden de mérito y reconocimiento | incluido |
 | Docente | espacio de trabajo; sus secciones y alumnos; horario; notas (fórmula editable, publicación por unidad); asistencia; material y sílabo | incluido |
 | Coordinador / Director de escuela | planes, programación, aprobación de actas, reportes de su escuela | futuro |
 | Secretaría académica | calendario, apertura y cierre de matrícula, trámites y constancias | futuro |
@@ -93,7 +91,7 @@ citan RF-xx. Sin panel, RF-06 a RF-12 son datos que carga el seed, sin pantallas
 
 **Documentos y pagos (simplificado)**
 - RF-32 (simplificado) Constancia de matrícula en PDF con QR verificable y reconocimiento de mérito en PDF sin QR, sin certificados.
-- RF-35 Indicador de deuda del estudiante y bloqueo de matrícula por deuda: dato fijo del estudiante (sección 1).
+- RF-35 Indicador de deuda del estudiante y bloqueo de matrícula por deuda; el pago es con Stripe en modo prueba (sección 7).
 
 **Docentes (incluido, sin evaluación docente)**
 - RF-37 Carga académica, horario y sílabos por curso.
@@ -124,7 +122,7 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
 1. Sin prerrequisitos aprobados no hay matrícula en el curso.
 2. El total de créditos matriculados no supera el máximo del periodo: **22 créditos** (`periodo.max_creditos`, que
    carga el seed).
-3. No hay matrícula con deuda pendiente, salvo excepción autorizada (se simula cambiando el dato en la base: `docs/SETUP.md`, «Ver el caso con deuda»).
+3. No hay matrícula con deuda pendiente, salvo excepción autorizada (futuro). Debe quien tiene una deuda sin un pago `succeeded`.
 4. Una sección no supera su cupo; los grupos tienen cupo propio.
 5. Sin cruces de horario del estudiante, del docente ni del aula. La app valida solo los del estudiante; los del docente y del aula los evita el seed, porque sin panel nadie crea horarios.
 6. Tras el cierre del acta, las notas no se cambian desde la app; la corrección con autorización y auditoría es futura.
@@ -173,10 +171,9 @@ Columnas, tipos y relaciones: [MODELO-DATOS.md](MODELO-DATOS.md), la única fuen
 `Estudiante` · `Matrícula` · `DetalleMatrícula` · `DetalleMatrículaGrupo` · `Unidad` · `Evaluación` · `Calificación` ·
 `Asistencia` · `Acta` · `Documento` · `Usuario` · `Rol` · `UsuarioRol` · `Auditoría`.
 
-La fase futura de pagos (`ConceptoPago`, `Deuda` y `Pago`) está dibujada en [MODELO-DATOS.md](MODELO-DATOS.md), sin construir.
+Pagos: `ConceptoPago` · `Deuda` · `Pago`.
 
-`Deuda`, `Anuncio` y `Notificación` son estáticos (sección 1): la deuda es un campo del `Estudiante` que pone el
-seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHITECTURE.md).
+`Anuncio` y `Notificación` son estáticos (sección 1): no se guardan. Módulos: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 6. No funcionales y escala
 
@@ -217,7 +214,7 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    (más ocupados que cupo) y correquisitos que faltan (regla 1; los prerrequisitos ya los cumple la lista). Las listas
    vacías significan que la regla se cumple.
 3. `POST /api/v1/matricula/completar` («Matricular») bloquea la matrícula, revisa otra vez la forma, esa validación y
-   la deuda pendiente (3, el dato fijo del estudiante), y los créditos (2: al menos un curso y no pasar el máximo).
+   la deuda pendiente (3, calculada de sus deudas y pagos), y los créditos (2: al menos un curso y no pasar el máximo).
    Si algo falla, `422` con todos los motivos; si no, la matrícula queda `completado`, con `completada_en` y una fila
    de auditoría. El plazo no bloquea.
    **Bloqueo:** una vez matriculado, la matrícula queda guardada y bloqueada para ese estudiante y periodo: no se
@@ -227,7 +224,7 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
 **Espacio de trabajo del estudiante (RF-12, RF-20, RF-43, RF-45)**
 1. `GET /api/v1/estudiante/inicio` (solo estudiante) arma en una llamada lo real de la portada: `fecha` (`hoy()`) y
    `hora` (hora de Lima de `ahora()`), el `periodo` en curso (`inicio <= hoy() <= fin`), las `clases` de hoy, su
-   `matricula` en ese periodo, la `deuda_pendiente` (el dato fijo del estudiante, sin monto) y `siguiente` (el periodo
+   `matricula` en ese periodo, la `deuda_pendiente` (calculada de sus deudas y pagos, sin monto) y `siguiente` (el periodo
    que se matricula, con su plazo y el estado de su matrícula en él, o `null` si no empezó).
 2. Las clases salen solo de una matrícula `completado` del periodo en curso: un borrador, o ninguna matrícula, no da
    horario. Son los horarios de sus secciones y de los grupos guardados en `detalle_matricula_grupo` con
@@ -492,13 +489,25 @@ seed; anuncios y notificaciones no se guardan. Módulos: [ARCHITECTURE.md](ARCHI
    y sin `commit`**; se genera al pedirlo y su N.º de registro se calcula: `OM-{periodo}-{puesto:03d}-{código_estudiante}`.
    La fecha de emisión es `hoy()`. Responde `Content-Disposition: inline; filename="Reconocimiento_{periodo}.pdf"`.
 
-**Deuda (RF-35)**
-1. `GET /api/v1/estudiante/deuda` (solo estudiante) responde `200` `{"deuda_pendiente": true | false}`: el dato fijo del
-   estudiante, sin monto, periodo ni matrícula; `401` sin token y `403` si no es estudiante. Solo lee.
-2. El seed deja con deuda a 9 de 90 estudiantes (uno de cada diez, p. ej. María José Chávez, 2415210309); Alejandra Quispe
-   (2415210318) no debe. Los montos, conceptos y fechas de la ventana «Deudas y pagos» son un ejemplo fijo del front.
-3. «Verificar pago» es parte del PR hermano del frontend (aún no existe aquí) y no paga: el front vuelve a pedir la
-   matrícula y muestra lo que el back valida.
+**Deudas y pagos (RF-35)**
+1. `GET /api/v1/estudiante/deuda` (solo estudiante; `401` sin token, `403` si no lo es) da `deuda_pendiente`,
+   `pendientes` (`id`, `concepto`, `periodo`, `emitida_el`, `vence_el`, `dias_para_vencer` según `hoy()`,
+   `monto_centimos`, `codigo_pago`; por vencimiento) y `pagos` (`fecha`, `concepto`, `periodo`, `recibo`,
+   `monto_centimos`; del más reciente al más antiguo). `periodo` es `null` si el concepto no es de un periodo. Solo lee.
+2. Una deuda está pagada si tiene un `pago` `succeeded`; no se guarda ningún estado aparte, y con eso bloquea la
+   matrícula y avisa en la portada.
+3. `POST /api/v1/estudiante/deudas/{deuda_id}/pagar` (sin cuerpo: monto, moneda y concepto salen de la base) devuelve
+   `{url}` de Stripe Checkout (solo tarjeta, en `pen`), creando su cliente de Stripe si falta. Reutiliza la página
+   abierta; si venció (24 h) crea otra. `404` si no existe o no es suya; `409` «Esta deuda ya está pagada.» o «Tu pago
+   se está confirmando.» (Stripe ya cobró y falta el aviso); `502` si Stripe falla; `503` sin claves de prueba. La
+   página vuelve a `PAGOS_URL_RETORNO` con `?pago=ok` o `?pago=cancelado`, que no prueban nada.
+4. `POST /api/v1/pagos/webhook` (sin sesión) verifica la firma `Stripe-Signature` sobre el cuerpo crudo (tolerancia de
+   5 min; mala, `400`). Solo con `checkout.session.completed` pagado y una sesión guardada crea el `pago` (lo que cobró
+   Stripe, recibo `R-0045-{200000+id}`) y su entrada de auditoría, una sola vez aunque el aviso se repita. Lo demás
+   responde `200` sin cambios.
+5. El seed emite a los 90 el derecho de matrícula 2027A (S/ 120.00, vence el 26-03-2027) y lo deja pagado salvo a 9
+   (uno de cada diez, p. ej. María José Chávez, 2415210309) y a Alejandra Quispe (2415210318), que además tiene seis
+   pagos anteriores.
 
 **Verificación pública (`/verificar/{código}`)**
 1. Quien escanea el QR abre la página pública del front, sin sesión.
@@ -518,14 +527,14 @@ Sigue las listas del tablero SGA-PW.
 | | PDF con QR y verificación; utilidad de Excel; Cloudinary |
 | 1. Acceso | inicio de sesión con Clerk; invitación y recuperación de acceso |
 | 2. Estudiante · Inicio | espacio de trabajo del estudiante (anuncios y accesos fijos, clases de hoy, Mi matrícula) |
-| 3. Estudiante · Matrícula y pagos | matrícula regular con validaciones, constancia con QR, verificación pública `/verificar/{código}`, deudas y orden de pago simuladas |
+| 3. Estudiante · Matrícula y pagos | matrícula regular con validaciones, constancia con QR, verificación pública `/verificar/{código}`, deudas y pagos |
 | 4. Estudiante · Mis clases | mis cursos, horario (con Excel), sílabo y material |
 | 5. Docente · Inicio y carga académica | espacio de trabajo con calendario académico, secciones y alumnos, horario |
 | 6. Docente · Evaluación y notas | fórmula editable, notas, publicación por unidad, bloqueo por fecha límite, cierre del acta al vencer la Unidad 4 y Excel de notas |
 | 7. Docente · Clase | asistencia, material y sílabo |
 | 8. Estudiante · Notas y asistencia | calificaciones y asistencia |
 | 9. Estudiante · Avance académico | plan académico con equivalencias, orden de mérito y reconocimiento en PDF |
-| 10. Fase futura · Pagos Stripe | pagos con Stripe en modo prueba (MODELO-DATOS §7); excepción autorizada de deuda |
+| 10. Pagos Stripe | pagos con Stripe en modo prueba (hecho, MODELO-DATOS §7); excepción autorizada de deuda (futuro) |
 | Futuro | lo de «Fuera del MVP (futuro)»: panel de administración, roles de coordinación, secretaría y administración, trámites, reportes, rectificación y retiro, matrícula extemporánea, número de matrículas por curso, corrección de notas, habilitar una unidad vencida, cambio de rol, admisión, titulación, tutoría, prácticas, investigación, integraciones y app móvil |
 
 ## 9. Pendiente
