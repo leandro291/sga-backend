@@ -1,0 +1,68 @@
+[project]
+name = "sga-backend"
+version = "0.1.0"
+description = "API de la intranet académica SGA"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "clerk-backend-api>=7.2.0",
+    "cloudinary>=1.47.0",
+    "fastapi[standard]>=0.165.2",
+    "jinja2>=3.1.6",
+    "openpyxl>=3.1.5",
+    "pydantic-settings>=2.16.4",
+    "segno>=1.6.6",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "stripe[async]>=17.1.0",
+    "weasyprint>=70.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "import-linter>=2.17",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.fastapi]
+entrypoint = "app.main:app"
+
+[tool.ruff]
+# La documentación lleva ejemplos de código que no se formatean.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "UP", "B", "SIM", "I", "ASYNC"]
+
+[tool.ruff.lint.per-file-ignores]
+# Autogenerate escribe cada CHECK en una línea y ruff format no parte cadenas.
+"migrations/versions/*" = ["E501"]
+
+[tool.pyright]
+typeCheckingMode = "standard"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+# Permite archivos de prueba con el mismo nombre en carpetas distintas (test_service.py).
+addopts = ["--import-mode=importlib"]
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "Capas de la aplicación"
+type = "layers"
+layers = ["app.main | app.seed", "app.api", "app.modules", "app.core"]
+
+[[tool.importlinter.contracts]]
+name = "Dependencias entre módulos"
+type = "layers"
+containers = ["app.modules"]
+layers = [
+  "constancias", "evaluacion | asistencia", "matricula", "pagos", "programacion", "planes_estudio",
+  "identidad", "estructura_academica", "auditoria",
+]

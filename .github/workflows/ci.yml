@@ -1,0 +1,47 @@
+name: CI
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql+asyncpg://sga:sga@localhost:5432/sga_test
+    services:
+      db:
+        image: postgres:18
+        env:
+          POSTGRES_USER: sga
+          POSTGRES_PASSWORD: sga
+          POSTGRES_DB: sga_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sga"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Librerías del sistema de WeasyPrint (Pango, HarfBuzz) y fuente DejaVu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
+      - run: uv run lint-imports
+      - name: Migraciones (sube, baja, sube y coincide con los modelos)
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+          uv run alembic check
+      - run: uv run pytest

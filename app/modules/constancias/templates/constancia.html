@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block titulo %}Constancia de matrícula {{ datos.periodo }}{% endblock %}
+{% block contenido %}
+<style>
+  h1 { font-size: 16pt; margin: 0.6cm 0 0.3cm; text-align: center; }
+  .datos { width: 100%; border-collapse: collapse; margin-bottom: 0.6cm; }
+  .datos th { width: 34%; text-align: left; font-weight: bold; padding: 2pt 0; }
+  .datos td { padding: 2pt 0; }
+  .cursos { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+  .cursos th, .cursos td { border: 0.5pt solid #555; padding: 3pt 5pt; vertical-align: top; text-align: left; }
+  .cursos thead th { background: #e6e9f2; }
+  .cursos tr { break-inside: avoid; }
+  .num { text-align: right !important; }
+  .total td { font-weight: bold; }
+  .qr { margin-top: 0.8cm; }
+  .codigo { margin-top: 0.5cm; font-size: 9pt; }
+  .codigo code { font-family: monospace; font-size: 10pt; }
+</style>
+<h1>Constancia de matrícula</h1>
+<p>Se deja constancia de que el estudiante figura con matrícula completada en el periodo {{ datos.periodo }}.</p>
+<table class="datos">
+  <tr><th scope="row">Titular</th><td>{{ titular }}</td></tr>
+  <tr><th scope="row">Código de estudiante</th><td>{{ datos.codigo_estudiante }}</td></tr>
+  <tr><th scope="row">Plan de estudios</th><td>{{ datos.plan }}</td></tr>
+  <tr><th scope="row">Sede</th><td>{{ datos.sede }}</td></tr>
+  <tr><th scope="row">Periodo</th><td>{{ datos.periodo }}</td></tr>
+  <tr><th scope="row">N.º de matrícula</th><td>{{ datos.numero }}</td></tr>
+  <tr><th scope="row">Fecha de emisión</th><td>{{ emitido }}</td></tr>
+</table>
+<table class="cursos">
+  <thead>
+    <tr>
+      <th scope="col">Código</th>
+      <th scope="col">Curso</th>
+      <th scope="col" class="num">Créditos</th>
+      <th scope="col">Sección y grupo</th>
+      <th scope="col">Horario</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for curso, horario in cursos %}
+    <tr>
+      <td>{{ curso.codigo }}</td>
+      <td>{{ curso.nombre }}</td>
+      <td class="num">{{ curso.creditos }}</td>
+      <td>{{ curso.seccion }}{% if curso.grupo %} · {{ curso.grupo }}{% endif %}</td>
+      <td>{% for linea in horario %}{{ linea }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr class="total">
+      <td colspan="2">Total de créditos</td>
+      <td class="num">{{ datos.total_creditos }}</td>
+      <td colspan="2"></td>
+    </tr>
+  </tfoot>
+</table>
+<p class="codigo">Código de verificación: <code>{{ codigo }}</code></p>
+{% endblock %}

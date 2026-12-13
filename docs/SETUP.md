@@ -1,0 +1,375 @@
+# SETUP · sga-backend
+
+API del SGA en Python + FastAPI + PostgreSQL. La consume [sga-frontend](https://github.com/leandro291/sga-frontend).
+La autenticación la hace Clerk: este servicio solo verifica el token, no guarda contraseñas.
+Cómo está hecho: [ARCHITECTURE.md](ARCHITECTURE.md). Qué hace el sistema: [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md).
+
+## 1. Requisitos
+
+| Herramienta | Versión | Nota |
+|---|---|---|
+| Python | 3.13 (fijado con `uv python pin`) | uv lo instala si falta |
+| uv | la última estable | entorno, dependencias y comandos |
+| Docker + Docker Compose | recientes | PostgreSQL local y la imagen de la API (§7) |
+| Git + GitHub CLI (`gh`) | recientes | ramas y PR |
+| Pango y HarfBuzz | las de la distribución | WeasyPrint las carga al importarse; sin ellas, `import weasyprint` falla y pytest se cae |
+
+En Debian o Ubuntu: `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0` (el PDF usa la fuente
+sans-serif del sistema). En otro sistema, la guía de instalación de WeasyPrint.
+
+## 2. Crear el proyecto (una sola vez)
+
+```bash
+uv init --app .            # dentro del repo clonado
+uv python pin 3.13
+uv add "fastapi[standard]"
+```
+
+`fastapi[standard]` incluye Uvicorn y el comando `fastapi`.
+
+## 3. Dependencias
+
+Se añaden cuando la primera feature las necesite (YAGNI). Lista decidida:
+
+| Paquete | Para qué |
+|---|---|
+| `fastapi[standard]` | framework web, Uvicorn y CLI `fastapi dev` |
+| `pydantic-settings` | configuración desde variables de entorno |
+| `sqlalchemy[asyncio]` + `asyncpg` | ORM asíncrono sobre PostgreSQL |
+| `alembic` | migraciones (plantilla async) |
+| `clerk-backend-api` | verificar el token de sesión de Clerk |
+| `weasyprint` + `jinja2` | PDF de constancias desde HTML |
+| `segno` | código QR en SVG para las constancias |
+| `openpyxl` | exportar horario y notas a Excel |
+| `cloudinary` | subir el sílabo y el material, y firmar su URL de descarga |
+| `stripe[async]` | pagos en modo prueba: cliente, página de pago (Checkout) y firma del aviso |
+| dev: `pytest`, `httpx` | pruebas contra la app (con `AsyncClient`) |
+| dev: `ruff`, `pyright`, `import-linter` | lint y formato, tipos, límites entre módulos |
+
+Instalado hoy:
+
+```bash
+uv add pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic
+uv add clerk-backend-api   # 7.2.0: verificación local del token y API de usuarios
+uv add weasyprint jinja2 segno   # 70.0, 3.1.6 y 1.6.6: PDF y QR (necesitan Pango, §1)
+uv add openpyxl   # 3.1.5: Excel de horario y notas
+uv add cloudinary   # 1.47.0: sílabo y material (síncrono: va con asyncio.to_thread)
+uv add "stripe[async]"   # 17.1.0: pagos en modo prueba
+uv add --dev pytest httpx ruff pyright import-linter
+```
+
+El seed no usa Faker: solo `random` de la biblioteca estándar.
+
+## 4. Arquitectura de carpetas
+
+Módulos por dominio con dependencias solo hacia abajo (`main | seed` → `api` → `modules` → `core`). El árbol, los
+módulos, sus reglas y los contratos de import-linter están en [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## 5. Ejemplo: cómo se construye un endpoint
+
+`GET /api/v1/horarios/mio` en el módulo `programacion`.
+
+```python
+# app/modules/programacion/schemas.py
+from pydantic import BaseModel
+
+class ClaseOut(BaseModel):
+    id: int
+    curso: str
+    dia: str
+    inicio: str
+```
+
+```python
+# app/modules/programacion/service.py
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from .models import Horario
+
+async def listar_horario(session: AsyncSession, persona_id: int) -> list[Horario]:
+    stmt = select(Horario).where(Horario.persona_id == persona_id).order_by(Horario.dia, Horario.inicio)
+    return list((await session.scalars(stmt)).all())
+```
+
+```python
+# app/modules/programacion/router.py
+from fastapi import APIRouter
+from app.api.deps import SesionBD, UsuarioActual
+from . import service
+from .schemas import ClaseOut
+
+router = APIRouter(prefix="/horarios", tags=["horarios"])
+
+@router.get("/mio", response_model=list[ClaseOut])
+async def mi_horario(session: SesionBD, usuario: UsuarioActual):
+    return await service.listar_horario(session, usuario.persona_id)
+```
+
+```python
+# app/api/router.py
+from fastapi import APIRouter
+from app.modules.programacion.router import router as programacion
+
+api_router = APIRouter(prefix="/api/v1")
+api_router.include_router(programacion)
+```
+
+`SesionBD` y `UsuarioActual` son alias `Annotated[..., Depends(...)]` definidos en `app/api/deps.py`.
+
+## 6. Configuración inicial
+
+**`pyproject.toml`**
+
+```toml
+[tool.fastapi]
+entrypoint = "app.main:app"
+
+[tool.ruff.lint]
+select = ["E", "F", "UP", "B", "SIM", "I", "ASYNC"]
+
+[tool.pyright]
+typeCheckingMode = "standard"
+```
+
+Los contratos de import-linter están en [ARCHITECTURE.md](ARCHITECTURE.md#4-import-linter).
+
+**Base de datos** (`app/core/db.py`): `create_async_engine(settings.database_url)` y
+`async_sessionmaker(engine, expire_on_commit=False)`; una sesión por petición entregada con `Depends`.
+Las relaciones se cargan de forma explícita (`selectinload`): no hay carga perezosa en async.
+
+**Migraciones**: `uv run alembic init -t async migrations`. El registro de todos los modelos va en `migrations/env.py`.
+
+**`.env.example`** (se versiona; `.env` no):
+
+```
+DATABASE_URL=postgresql+asyncpg://sga:sga@localhost:5432/sga
+CORS_ORIGINS=http://localhost:5173
+FECHA_DEMO=2026-12-03
+CLERK_SECRET_KEY=
+CLERK_JWT_KEY=
+CLERK_AUTHORIZED_PARTIES=http://localhost:5173
+DEMO_CORREO_ESTUDIANTE=
+DEMO_CORREO_DOCENTE=
+DEMO_PASSWORD=
+VERIFICAR_URL_BASE=http://localhost:5173/verificar
+# Cloudinary: Console › Settings › API Keys
+CLOUDINARY_CLOUD_NAME=
+CLOUDINARY_API_KEY=
+CLOUDINARY_API_SECRET=
+# Stripe en modo prueba (SETUP, «Pagos con Stripe»)
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+PAGOS_URL_RETORNO=http://localhost:5173/deudas
+```
+
+`VERIFICAR_URL_BASE` es la página pública del front que verifica un documento: el QR del PDF lleva a
+`{VERIFICAR_URL_BASE}/{código}`. Opcional; al desplegar, se cambia por la URL pública del front.
+
+`FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía en el
+`.env` o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
+Con `2026-12-03` la matrícula 2026B de Alejandra está congelada (se habilita la 2027A al vencer la U4, el 19-12):
+para ver o armar la matrícula 2027A, usa `FECHA_DEMO=2026-12-19`, el último día de 2026B. Ese día Alejandra ya
+tiene ISEE501, 502 y 504 desaprobados (notas 10, 8 y 8), así que ISEE602, 603 y 605 no salen en su lista y el borrador 2027A
+del seed (que trae ISEE602 y 603) no se puede matricular sin cambiar sus secciones.
+
+**Clerk**: `verify_token_async` con `jwt_key` (la PEM de `CLERK_JWT_KEY`, verifica sin red) y `authorized_parties`
+(`CLERK_AUTHORIZED_PARTIES`, separados por comas). El claim `external_id` del token identifica a la persona en
+nuestra BD; si falta, `403`. `CLERK_SECRET_KEY` y `DEMO_PASSWORD` (la contraseña de las dos cuentas de demo) solo las
+usa el comando de las cuentas de demo; nunca van en git.
+Todas son opcionales: la app y pytest arrancan sin ellas (sin `CLERK_JWT_KEY`, una petición con token responde `500`).
+Toda línea del `.env` debe ser un campo de `Settings`: una variable desconocida impide arrancar. Detalle en
+[ARCHITECTURE.md](ARCHITECTURE.md) §6.
+
+**Cloudinary**: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` se copian de Console ›
+Settings › API Keys, solo en el `.env` (`CLOUDINARY_API_SECRET` es secreto). En una cuenta nueva, en Console › Settings › Security hay que
+activar «Allow delivery of PDF and ZIP files»: sin eso, en el plan gratuito la subida funciona pero la descarga de PDF y
+ZIP falla (en la cuenta del proyecto ya está activado). El plan Free acepta archivos `raw` de hasta 10 MB: por eso el
+tope de material es 10 MB. Las tres `CLOUDINARY_*` son opcionales: sin ellas, la app y pytest arrancan (subir material
+responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
+
+**Stripe**: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` y `PAGOS_URL_RETORNO` (ver «Pagos con Stripe», §7). Las
+claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el webhook responden `503`.
+
+**ENTORNO**: `desarrollo` (por defecto) o `produccion`. Con `produccion`, `sembrar()` (lo que corre `python -m app.seed`) termina con un mensaje sin tocar la base (vacía toda la base: no debe correr en producción). Lo demás no cambia; los comandos de producción (`produccion`, `reales`, `clerk`, `cloudinary`) no leen `ENTORNO`.
+
+**CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
+
+## 7. Comandos
+
+| Comando | Qué hace |
+|---|---|
+| `docker compose up -d` | levanta PostgreSQL |
+| `uv run fastapi dev` | API con recarga en http://localhost:8000 (docs en `/docs`) |
+| `uv run alembic upgrade head` | aplica migraciones |
+| `uv run python -m app.seed` | **vacía** la BD (se niega si `ENTORNO=produccion`) de `DATABASE_URL` (ya migrada) y la llena con datos ficticios, en una transacción; los `id` salen iguales cada vez; imprime las filas por tabla |
+| `uv run python -m app.seed.clerk` | crea en Clerk (si faltan) las cuentas de Alejandra Quispe y del Dr. Villanueva, les pone su código y su contraseña, y las enlaza (`usuario` y `usuario_rol`); se puede repetir sin duplicar (las que ya existen se actualizan); **hay que volver a correrlo después de cada `app.seed`** |
+| `uv run python -m app.seed.cloudinary` | sube un PDF ficticio como sílabo de las tres secciones del lienzo (las del Dr. Villanueva) con `public_id` fijo `material/silabo-<curso>-<sección>.pdf`; salta las que ya tienen sílabo, así que se puede repetir; usa Cloudinary de verdad (necesita las tres `CLOUDINARY_*`) y **hay que repetirlo tras cada `app.seed`** |
+| `uv run python -m app.seed.clerk --docentes` | lo mismo para **todos los docentes** de la base (en vez de las dos cuentas de demo): usuario `100001`, `100002`… por orden de `persona.id` y contraseña `DEMO_PASSWORD`; no pide los `DEMO_CORREO_*` |
+| `uv run python -m app.seed.cloudinary --todas` | sube el sílabo genérico de **todas** las secciones del periodo en curso que no lo tienen (`material/produccion-silabo-<curso>-<sección>.pdf`); se puede repetir |
+| `uv run python -m app.seed.produccion --inicio AAAA-MM-DD [--docentes]` | seed **sin vaciar** (se niega si hay personas o periodos): estructura, un periodo que empieza ese lunes, 4 docentes, 7 secciones del ciclo 1 y 70 estudiantes ficticios; ver «Probar el seed sin tocar el demo» |
+| `uv run python -m app.seed.reales <archivo.csv>` | da de alta a los estudiantes reales de un CSV (hasta 12); ver la misma sección |
+| `docker compose exec db createdb -U sga sga_test` | crea la base de pruebas, una sola vez |
+| `uv run pytest` | pruebas sobre `sga_test` (la migra sola; no toca `sga`) |
+| `uv run ruff check . && uv run ruff format --check .` | lint y formato |
+| `uv run pyright` | tipos |
+| `uv run lint-imports` | verifica los límites entre capas y módulos |
+| `docker build -t sga-backend .` | construye la imagen de la API (Python 3.13, Pango, HarfBuzz y DejaVu); `.dockerignore` deja fuera `.env`, `.env.*` salvo `.env.example`, `.venv` y `tests`. Para correrla: `docker run -p 8000:8000 --env-file .env sga-backend` (con un `DATABASE_URL` alcanzable desde el contenedor) |
+
+**Clerk: pasos manuales (una vez).** En el Dashboard de la instancia de desarrollo `app_3N9VmMDn1ZDtAEE2jGBCGAOCDaB`:
+
+1. **User & authentication → Access mode**: **Invite-only** (`restricted`). Sin esto, cualquiera con Google puede
+   crearse una cuenta (la API le respondería `403`).
+2. **User & authentication → Username**: activar el username y «Sign-in with username», dejarlo **opcional** (obligatorio
+   le pediría uno a las cuentas al entrar) y, en sus ajustes, permitir usernames **solo numéricos** (el username es el
+   código: 10 dígitos el estudiante, 6 el docente).
+3. **User & authentication → Password**: comprobar que está activa.
+4. **SSO connections → Google**: «Enable for sign-up and sign-in» activo y «Use custom credentials» apagado (en
+   desarrollo Clerk presta sus credenciales; producción pide propias). Google solo deja entrar a cuentas que ya
+   existen: Clerk lo vincula a la del mismo correo verificado.
+5. **User & authentication → Email**: «Sign-in with email» con «Email verification code» sigue activo.
+6. **Sessions → Customize session token**: `{"external_id": "{{user.external_id}}"}` y guardar.
+7. **Settings**: comprobar que **Test mode** está activo (en desarrollo viene activo).
+8. **API keys**: en el `.env` (nunca en git), la Secret key va a `CLERK_SECRET_KEY` y «Show JWT public key → PEM Public
+   Key» va a `CLERK_JWT_KEY`, en una sola línea. `CLERK_AUTHORIZED_PARTIES` queda en `http://localhost:5173`.
+9. En el `.env`, `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (deben terminar en `@unac.edu.pe` y ser distintos:
+   Clerk exige un correo por cuenta). Con un buzón propio, dos alias (`nombre+estudiante@unac.edu.pe`,
+   `nombre+docente@unac.edu.pe`); sin buzón, direcciones `+clerk_test` (`demo+clerk_test@unac.edu.pe`), que en Test
+   mode no reciben correo y su código de verificación es `424242`. Para entrar con Google, el correo de la cuenta debe
+   ser el de esa cuenta de Google.
+10. En el `.env`, `DEMO_PASSWORD`: 15 caracteres o más y que no sea una contraseña filtrada (Clerk la rechaza). Luego,
+    `uv run python -m app.seed.clerk`.
+
+Cada cuenta entra con Google o con su código y la contraseña: la alumna con `2415210318`, el docente con `100001`.
+
+El comando se detiene sin tocar nada si falta `CLERK_SECRET_KEY`, un correo o `DEMO_PASSWORD`, o si un correo no es
+`@unac.edu.pe`. Por cada cuenta imprime la persona, el correo, el `clerk_user_id` y si la creó o ya existía; la
+contraseña no se imprime. Si Clerk la rechaza (p. ej., el correo ya es de otra cuenta), muestra el error y termina con
+código 1.
+
+### Pagos con Stripe
+
+«Pagar» abre la página de Stripe (Checkout, **modo prueba**, solo tarjeta, en soles) y la deuda se actualiza con el
+aviso que Stripe manda al webhook. Solo hace falta para pagar: el resto de la API funciona sin claves.
+
+| Variable (`.env`) | De dónde sale |
+|---|---|
+| `STRIPE_SECRET_KEY` | Dashboard de Stripe en modo prueba › Developers › API keys › Secret key (`sk_test_…`) |
+| `STRIPE_WEBHOOK_SECRET` | `stripe listen --print-secret` (`whsec_…`) |
+| `PAGOS_URL_RETORNO` | opcional; solo si el front no está en `http://localhost:5173` |
+
+La tarjeta debe estar activada en los métodos de pago del sandbox (Dashboard › Settings › Payment methods); si no,
+«Pagar» responde `502`.
+
+No hace falta la clave publicable. Las claves no van a git ni al chat. Con una clave que no empiece con `sk_test_` o
+`rk_test_` (o si falta alguna de las dos), «Pagar» y el webhook responden `503`: una clave real nunca se usa.
+
+1. `stripe login` en la **misma cuenta** (sandbox del SGA) de la que salió la clave secreta.
+2. Con la API en `:8000`, dejar abierto:
+   `stripe listen --events checkout.session.completed --forward-to localhost:8000/api/v1/pagos/webhook`
+3. Pagar con `4242 4242 4242 4242`, fecha futura y cualquier CVC. Rechazo: `4000 0000 0000 0002`.
+4. Si el listener estaba apagado al pagar: `stripe events resend evt_…` (el id está en el Dashboard).
+5. Si cambias de cuenta de Stripe, vuelve a sembrar (los ids guardados son de la anterior).
+
+En una base que ya existía, una vez: `uv run alembic upgrade head`, `uv run python -m app.seed` (la **vacía**),
+`uv run python -m app.seed.clerk` y `uv run python -m app.seed.cloudinary`. Sin volver a sembrar nadie debe nada.
+
+### Ver el caso con deuda
+
+Alejandra (2415210318) arranca el seed debiendo el derecho de matrícula 2027A: está bloqueada para matricularse hasta
+que lo pague. Con el seed deben 10 de 90 estudiantes (ella y uno de cada diez, p. ej. María José Chávez, 2415210309),
+pero solo Alejandra y el Dr. Villanueva tienen cuenta de Clerk.
+
+Para devolverle la deuda después de pagar, sin volver a sembrar, en la base `sga`:
+
+```bash
+docker compose exec db psql -U sga -d sga \
+  -c "DELETE FROM pago WHERE deuda_id = (SELECT id FROM deuda WHERE codigo_pago = '2415210318-27A-0001')" \
+  -c "UPDATE deuda SET stripe_checkout_session_id = NULL WHERE codigo_pago = '2415210318-27A-0001'"
+```
+
+Ese SQL devuelve la deuda, pero la matrícula que ya se completó sigue completada: para repetir la demo entera
+(bloqueada → paga → matricula) hay que volver a sembrar.
+
+### Probar el seed sin tocar el demo
+
+El seed de producción (`app.seed.produccion`) deja la base como si se usara de verdad: estructura, un periodo en curso
+que empieza en `--inicio` (un lunes; `2026B` si cae de julio a diciembre, `2026A` si no), 4 docentes (`100001` a
+`100004`), 7 cursos del ciclo 1 (plan 2026) con su horario sin cruces y 70 estudiantes ficticios (`2615210101` a
+`2615210170`, 10 distintos por curso, cada uno en un solo curso). No crea notas, asistencia, actas ni deudas, y no
+vacía nada: si la base ya tiene personas o periodos, se niega. `--inicio` no puede ser un periodo ya terminado.
+
+Solo variables de modo local: `DATABASE_URL` y `ENTORNO=produccion` (solo para esta terminal), `DEMO_PASSWORD`,
+`CLERK_SECRET_KEY` y `CLOUDINARY_*` del `.env` actual. Sin `FECHA_DEMO` al correr el comando (el paso 2 dice cómo): con la
+del demo puesta, «hoy» sería esa fecha y el seed se negaría con un `--inicio` posterior. Con `ENTORNO=produccion`, un
+`uv run python -m app.seed` olvidado en esa terminal se niega en vez de vaciar `sga_prod`.
+
+1. Crear la base, una vez: `docker compose exec db createdb -U sga sga_prod`.
+2. Apuntar esa terminal a ella (la variable de entorno pisa a `.env`), marcarla como producción y quitar la fecha del
+   demo. La URL es la de tu `.env` cambiando solo el nombre de la base a `sga_prod`; con la de `.env.example`:
+   `export DATABASE_URL="postgresql+asyncpg://sga:sga@localhost:5432/sga_prod" ENTORNO=produccion`.
+   Para la fecha, comenta o borra la línea `FECHA_DEMO` del `.env` (acuérdate de restaurarla para volver al demo), o
+   exporta `export FECHA_DEMO=<la fecha de hoy, AAAA-MM-DD>`. Exportarla vacía **no** sirve: una variable vacía se
+   ignora y gana el valor del `.env`.
+3. Migrar: `uv run alembic upgrade head` (`migrations/env.py` lee `settings.database_url`).
+4. Sembrar: `uv run python -m app.seed.produccion --inicio AAAA-MM-DD [--docentes]`; luego `python -m app.seed.reales <csv>`.
+5. Volver al demo: `unset DATABASE_URL ENTORNO FECHA_DEMO` (o cerrar esa terminal) y, si la comentaste, restaura la línea
+   `FECHA_DEMO` del `.env`: el demo la necesita. Sin las variables, todo apunta otra vez a `sga` y `ENTORNO` vuelve a
+   `desarrollo`.
+
+Opcional, con la misma `DATABASE_URL`: `uv run python -m app.seed.clerk --docentes` (si no se pasó `--docentes` al
+sembrar, o para reintentar si Clerk falló a medias) y `uv run python -m app.seed.cloudinary --todas` (sílabos
+genéricos; el material de ejemplo lo sube el docente).
+
+**Estudiantes reales.** El CSV vive **fuera de git** (el `.gitignore` ignora todo `*.csv`; nunca lo agregues a la
+fuerza) y trae `correo,nombres,apellido_paterno,apellido_materno`, con correos `@unac.edu.pe`. Por cada fila crea la
+persona, el estudiante (código desde `2615210201`), su matrícula en las 7 secciones y la deuda «Derecho de matrícula»
+(el cupo de 22 deja 10 ficticios + hasta 12 reales por sección); después crea su usuario en Clerk, sin contraseña:
+entra con el código que le llega al correo. Se puede repetir (lo que ya existe se salta). Se detiene sin tocar nada
+si una fila es inválida, si el correo no es `@unac.edu.pe`, si es el de un ficticio o si el cupo se llena.
+Necesita el seed de producción corrido y un periodo en curso (`--inicio` de hoy o antes).
+
+**Clerk compartido.** Se usa el Clerk de desarrollo actual, el mismo del demo. Las cuentas se buscan por `external_id`
+(= `persona.id`) y los ids de ambas bases pueden coincidir. Por eso nunca se toca una cuenta que ya exista con ese
+`external_id` y otro correo (el de la persona de esa base; en las cuentas de demo, `DEMO_CORREO_*`): con `--docentes` (y
+con `app.seed.clerk`) se salta con un `AVISO` y, al final, se dice cuántas se saltaron; los reales se detienen sin tocar
+esa cuenta (bórrala en Clerk o revisa el orden del CSV; los anteriores del CSV ya quedaron). El caso conocido es el Dr.
+Villanueva: es la persona 1 en `sga` y en `sga_prod`, pero su cuenta de demo usa `DEMO_CORREO_DOCENTE` y el docente de
+producción `jvillanueva@unac.edu.pe`, así que `--docentes` salta a `100001`, que no queda con `usuario` en `sga_prod`
+(entrar con esa cuenta da `403`). Para probar docentes en producción, usa `100002` a `100004`. Sin `--docentes` ni
+reales no se toca Clerk.
+
+**Instancia de Clerk de producción (futuro, sin construir).** Cuando haya servidor y dominio: una instancia aparte
+(sin Test mode) con **Invite-only**, el claim de sesión `{"external_id": "{{user.external_id}}"}` (Sessions › Customize
+session token), username opcional y solo numérico, Google con credenciales propias (en producción Clerk no presta las
+suyas) y su propia Secret key y PEM en las variables del servidor, con `ENTORNO=produccion`. Reconfirmar en Clerk sus
+límites de peticiones, que difieren de los de desarrollo.
+
+## 8. Pruebas
+
+- Un test mínimo por comportamiento nuevo: el más pequeño que falla si la lógica se rompe.
+- `httpx.AsyncClient` con `ASGITransport(app=app)` y `@pytest.mark.anyio`, contra PostgreSQL real.
+- La autenticación se reemplaza en pruebas con `app.dependency_overrides`.
+- pytest importa con `--import-mode=importlib` (`pyproject.toml`): dos carpetas pueden tener un `test_service.py`.
+- pytest usa la base de `DATABASE_URL` con `_test` al final del nombre (`sga` → `sga_test`): `tests/conftest.py` cambia
+  la URL antes de importar `app.core.db`, fija `FECHA_DEMO` en 2026-12-03 y migra a `head`. Si el engine no apunta a una
+  base `_test`, pytest se detiene sin tocar nada. Las pruebas del seed lo corren por su cuenta, porque vacía toda la base.
+
+```python
+# tests/modules/programacion/test_router.py
+import pytest
+from httpx import ASGITransport, AsyncClient
+from app.main import app
+
+@pytest.mark.anyio
+async def test_mi_horario_sin_token_responde_401():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        r = await ac.get("/api/v1/horarios/mio")
+    assert r.status_code == 401
+```
+
+## 9. Ramas, commits y CI
+
+- `main` = producción, `develop` = desarrollo (por defecto). Cada cambio en `feature/<tema>` desde `develop`, PR a `develop`.
+- Commits con Conventional Commits en español: `feat: agrega endpoint de horario`.
+- CI (GitHub Actions): el workflow está en `.github/workflows/ci.yml`; en cada PR instala las librerías del sistema de WeasyPrint (`libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core`) y corre ruff (check y format --check), pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con un PostgreSQL de servicio cuya base se llama `sga_test` (`POSTGRES_DB` y `DATABASE_URL`).
+- El flujo de trabajo con agentes (spec → developer → reviewer) está en `CLAUDE.md` de la carpeta `Proyecto-SGA`.
