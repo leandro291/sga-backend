@@ -35,14 +35,19 @@ _CANDADO_DE_ALTAS = 0x53474101
 _GRADO_DEL_DOCENTE = "Lic."
 # Los nombres vienen de un claim que la persona edita: se recortan.
 _LARGO_MAXIMO = 100
+# Caracteres de control (`\x00` lo rechaza PostgreSQL) y sustitutos sueltos (asyncpg no
+# los codifica): ambos darían un 500 al insertar.
+_CON_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 
 
 def _texto(valor: Any) -> str | None:
     """El texto sin espacios; `None` si no es texto, va vacío o es un shortcode de
-    Clerk sin resolver (`{{user.first_name}}`)."""
+    Clerk sin resolver (`{{user.first_name}}`). 403 si trae caracteres de control."""
     if not isinstance(valor, str):
         return None
     valor = valor.strip()
+    if _CON_CONTROL.search(valor):
+        raise prohibido()
     return None if not valor or "{{" in valor else valor
 
 

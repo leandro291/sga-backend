@@ -240,6 +240,20 @@ async def test_apellidos_se_parten_en_la_primera_palabra_y_se_recortan(
     assert cuerpo["nombres"] == "N" * 100
 
 
+@pytest.mark.parametrize("malo", ["Ana\x00", "\x00", "A\x00na", "Ana\nPaz", "\ud800"])
+@pytest.mark.parametrize(
+    "campos", [["nombres"], ["apellidos"], ["nombres", "apellidos"]]
+)
+@pytest.mark.parametrize("rol", ["estudiante", "docente"])
+async def test_control_en_nombres_o_apellidos_da_403_y_no_crea(
+    bd: AsyncSession, malo: str, campos: list[str], rol: str
+):
+    antes = await _conteos(bd)
+    r = await _yo(_claims(rol, **{c: malo for c in campos}))
+    assert r.status_code == 403 and r.json() == PROHIBIDO
+    assert await _conteos(bd) == antes
+
+
 # --- Sin rol, rol inválido, sin sub ---
 
 

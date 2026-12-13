@@ -84,7 +84,10 @@ async def salud(session: SesionBD, response: Response) -> Salud:
     responses={
         401: {"description": "Inicia sesión para continuar."},
         403: {"description": "Sin rol, rol distinto al registrado o correo no válido."},
-        503: {"description": "Sin periodo en curso: no se pudo crear el registro."},
+        503: {
+            "description": "Sin periodo en curso o sin códigos de estudiante libres "
+            "este año: no se pudo crear el registro."
+        },
     },
 )
 async def yo(usuario: Annotated[Yo, Depends(usuario_que_se_crea)]) -> Yo:
