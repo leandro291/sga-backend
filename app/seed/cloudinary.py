@@ -4,8 +4,12 @@ Sube un PDF ficticio como sílabo de las secciones de 2026B del Dr. Villanueva (
 del lienzo), con un `public_id` fijo: `material/silabo-<curso>-<sección>.pdf`. Salta las
 que ya tienen sílabo, así que se puede repetir. Hay que repetirlo tras cada `app.seed`
 (vacía la BD, no Cloudinary). No entra en `app.seed` ni en pytest: usa la red.
+
+Con `--todas` sube, en cambio, el de todas las secciones del periodo en curso que no
+lo tienen (seed de producción): `material/produccion-silabo-<curso>-<sección>.pdf`.
 """
 
+import argparse
 import asyncio
 from io import BytesIO
 
@@ -17,7 +21,8 @@ from app.core.db import engine, session_factory
 from app.core.fecha import ahora
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.programacion import service as programacion
-from app.modules.programacion.models import Material
+from app.modules.programacion.models import Material, Seccion
+from app.modules.programacion.schemas import SeccionDictada
 from app.seed.clerk import personas_demo
 
 
@@ -44,15 +49,10 @@ def _pdf(texto: str) -> bytes:
     return pdf + f"startxref\n{xref}\n%%EOF\n".encode()
 
 
-async def subir_silabos(session: AsyncSession) -> list[str]:
+async def subir_silabos(
+    session: AsyncSession, secciones: list[SeccionDictada], prefijo: str = "silabo"
+) -> list[str]:
     """Sube el sílabo de las secciones que no lo tienen; devuelve los `public_id`."""
-    actual = await programacion.periodo_actual(session)
-    if actual is None:
-        raise SystemExit("Hoy no hay un periodo en curso: no se subió nada.")
-    villanueva = (await personas_demo(session))["docente"]
-    secciones = await programacion.secciones_del_docente(
-        session, villanueva.id, actual.id
-    )
     codigos = await planes_estudio.codigos_de_cursos(
         session, [s.curso_id for s in secciones]
     )
@@ -64,7 +64,7 @@ async def subir_silabos(session: AsyncSession) -> list[str]:
         if await session.scalar(tiene) is not None:
             continue
         curso = codigos[s.curso_id]
-        public_id = f"material/silabo-{curso}-{s.codigo}.pdf"
+        public_id = f"material/{prefijo}-{curso}-{s.codigo}.pdf"
         pdf = _pdf(f"Silabo ficticio {curso} {s.codigo}")
         subido = await archivos.subir(BytesIO(pdf), public_id)
         session.add(
@@ -86,10 +86,24 @@ async def subir_silabos(session: AsyncSession) -> list[str]:
     return subidos
 
 
-async def main() -> None:
+async def main(todas: bool = False) -> None:
     try:
         async with session_factory() as session:
-            subidos = await subir_silabos(session)
+            actual = await programacion.periodo_actual(session)
+            if actual is None:
+                raise SystemExit("Hoy no hay un periodo en curso: no se subió nada.")
+            if todas:
+                ids = await session.scalars(
+                    select(Seccion.id).where(Seccion.periodo_id == actual.id)
+                )
+                secciones = await programacion.secciones_por_id(session, list(ids))
+                subidos = await subir_silabos(session, secciones, "produccion-silabo")
+            else:
+                villanueva = (await personas_demo(session))["docente"]
+                secciones = await programacion.secciones_del_docente(
+                    session, villanueva.id, actual.id
+                )
+                subidos = await subir_silabos(session, secciones)
     finally:
         await engine.dispose()
     for public_id in subidos:
@@ -98,4 +112,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--todas", action="store_true", help="todas las secciones")
+    asyncio.run(main(parser.parse_args().todas))
