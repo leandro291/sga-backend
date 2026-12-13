@@ -403,8 +403,11 @@ el calendario y la oferta; no vacía nada ni toca Clerk, Stripe ni migraciones.
 2027A: `2027-03-29`; la matrícula va del 15 al 26 de marzo) y `--turnos` (por defecto 1) crea N juegos de las 7 secciones
 (`01S`, `02S`…), cada turno sin cruces propios y con **22 plazas por sección**: con `--turnos 2` caben 44 estudiantes.
 Usa los docentes del periodo más reciente y el plan vigente más reciente. Si el periodo ya tiene esas secciones, dice
-«ya está» y no cambia nada; se niega si `--inicio` no es lunes, si `--turnos` es menor que 1 o si el periodo ya existe
-con otro inicio. Los borradores abandonados ocupan plaza; sin cupo, guardar el borrador da `409`.
+«ya está» y no cambia nada; se niega, sin escribir, si `--inicio` no es lunes ni posterior a hoy (`hoy()` respeta
+`FECHA_DEMO`), si `--turnos` es menor que 1, si los turnos no caben (con el seed de producción, 8 como máximo: se agotan
+docentes y aulas) o si el periodo ya existe con otro inicio. Los turnos no se cruzan entre sí; si el periodo ya existía
+con otras secciones, también esquivan los docentes y aulas de sus horarios. Los borradores abandonados ocupan plaza;
+sin cupo, guardar el borrador da `409`.
 
 **Pasos del director (una vez).** Con `DATABASE_URL` tomada de `~/.sga-neon` y escrita solo en la terminal, nunca en el `.env`:
 
@@ -414,6 +417,9 @@ export ENTORNO=produccion FECHA_DEMO=$(TZ=America/Lima date +%F)
 uv run python -m app.seed.primer_ciclo --inicio 2027-03-29 --turnos 2
 unset DATABASE_URL ENTORNO FECHA_DEMO
 ```
+
+`primer_ciclo` no mira `ENTORNO`: `ENTORNO=produccion` es solo costumbre y seguridad de otros comandos de esa terminal.
+`FECHA_DEMO` sí cuenta: fija el «hoy» de la validación `--inicio` posterior a hoy.
 
 Nunca `python -m app.seed` ni `pytest` en esa terminal. Después, con una cuenta nueva de Clerk con `{"rol": "estudiante"}`:
 inicio con el aviso de la deuda, «Deudas y pagos» con S/ 120.00, Matrícula con 7 cursos y la regla «Deudas» en rojo; «Pagar»

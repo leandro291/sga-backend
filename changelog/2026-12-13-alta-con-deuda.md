@@ -19,7 +19,12 @@
   código, monto y vencimiento a 30 días que antes).
 - Nuevo `uv run python -m app.seed.primer_ciclo --inicio AAAA-MM-DD [--turnos N]`: crea el periodo con su calendario y,
   por turno, las 7 secciones de ciclo 1 (22 plazas cada una) sin vaciar nada; repetirlo no cambia nada. Se extrajo
-  `produccion.armar_secciones`.
+  `produccion.armar_secciones`. Se niega sin escribir si `--inicio` no es posterior a hoy o si los turnos no caben
+  (8 como máximo con el seed de producción); si el periodo ya tenía secciones, esquiva sus docentes y aulas.
+- `emitir_derecho_de_matricula` solo reutiliza una deuda de la misma persona: un código de pago ocupado por otra
+  persona hace fallar el `unique` (el alta da `403`) en vez de dejar al estudiante sin deuda. La descripción OpenAPI
+  del `503` de `GET /yo` ahora dice sin periodo de matrícula, sin concepto o sin códigos libres; el `503` sin
+  concepto se registra en el log (el texto al usuario no cambia).
 - Documentos: `SETUP.md` (comando, «Dar de alta», «Borrar a un invitado», pasos del director), `ARCHITECTURE.md` §6,
   `SYSTEM-DESIGN.md` §7 y `CLAUDE.md`.
 
