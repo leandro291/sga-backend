@@ -1,6 +1,6 @@
 """Deudas, pagos con Stripe y lo que de ellos se calcula (RF-35)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import cast
 
 from sqlalchemy import exists, select
@@ -16,9 +16,13 @@ from app.modules.pagos.exceptions import (
     DeudaPagada,
     PagoEnConfirmacion,
     PagosNoConfigurados,
+    SinConceptoDeMatricula,
 )
 from app.modules.pagos.models import ConceptoPago, Deuda, Pago
 from app.modules.programacion import service as programacion
+from app.modules.programacion.schemas import PeriodoEnCurso, PeriodoMatricula
+
+DERECHO_DE_MATRICULA = "Derecho de matrícula"
 
 # Pagada = con un pago `succeeded`: se calcula, no se guarda.
 _PAGADA = exists().where(Pago.deuda_id == Deuda.id, Pago.estado == "succeeded")
@@ -32,6 +36,47 @@ async def _esta_pagada(session: AsyncSession, deuda_id: int) -> bool:
 async def tiene_deuda(session: AsyncSession, persona_id: int) -> bool:
     pendiente = exists().where(Deuda.persona_id == persona_id, ~_PAGADA)
     return bool(await session.scalar(select(pendiente)))
+
+
+async def emitir_derecho_de_matricula(
+    session: AsyncSession,
+    persona_id: int,
+    codigo: str,
+    periodo: PeriodoEnCurso | PeriodoMatricula,
+    vence_el: date,
+) -> None:
+    """Emite hoy la deuda del derecho de matrícula del periodo, con el monto y la moneda
+    del concepto (nunca de quien la pide); si ya existe la suya, no repite. Con
+    `flush`, sin `commit`. El código de pago es `{código}-{AA}{A|B}-0001`: una por
+    estudiante y periodo; si ese código ya es de otra persona, el `unique` falla
+    (`IntegrityError`) en lugar de dejar al estudiante sin deuda. Sin el concepto,
+    lanza `SinConceptoDeMatricula`."""
+    concepto = await session.scalar(
+        select(ConceptoPago).where(ConceptoPago.nombre == DERECHO_DE_MATRICULA)
+    )
+    if concepto is None:
+        raise SinConceptoDeMatricula
+    codigo_pago = f"{codigo}-{periodo.codigo[2:]}-0001"
+    # De esta persona: si el código fuera de otra, el `unique` hace fallar el alta en
+    # lugar de dejar al estudiante nuevo sin deuda.
+    ya = select(Deuda.id).where(
+        Deuda.codigo_pago == codigo_pago, Deuda.persona_id == persona_id
+    )
+    if await session.scalar(ya):
+        return
+    session.add(
+        Deuda(
+            persona_id=persona_id,
+            concepto_id=concepto.id,
+            periodo_id=periodo.id,
+            codigo_pago=codigo_pago,
+            monto_centimos=concepto.monto_centimos,
+            moneda=concepto.moneda,
+            emitida_el=hoy(),
+            vence_el=vence_el,
+        )
+    )
+    await session.flush()
 
 
 async def estado_de_cuenta(

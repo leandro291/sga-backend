@@ -218,6 +218,7 @@ claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el
 | `uv run python -m app.seed.cloudinary --todas` | sube el sílabo genérico de **todas** las secciones del periodo en curso que no lo tienen (`material/produccion-silabo-<curso>-<sección>.pdf`); se puede repetir |
 | `uv run python -m app.seed.produccion --inicio AAAA-MM-DD [--docentes]` | seed **sin vaciar** (se niega si hay personas o periodos): estructura, un periodo que empieza ese lunes, 4 docentes, 7 secciones del ciclo 1 y 70 estudiantes ficticios; ver «Probar el seed sin tocar el demo» |
 | `uv run python -m app.seed.reales <archivo.csv>` | da de alta a los estudiantes reales de un CSV (hasta 12); ver la misma sección |
+| `uv run python -m app.seed.primer_ciclo --inicio AAAA-MM-DD [--turnos N]` | **sin vaciar**: crea el periodo siguiente (lunes de `--inicio`) con su calendario y, por turno, las 7 secciones del ciclo 1 (22 cupos cada una); si ya están, no cambia nada; ver «Sembrar el primer ciclo del siguiente periodo» |
 | `docker compose exec db createdb -U sga sga_test` | crea la base de pruebas, una sola vez |
 | `uv run pytest` | pruebas sobre `sga_test` (la migra sola; no toca `sga`) |
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
@@ -274,9 +275,11 @@ misma instancia de Clerk en local y en producción.
    muestra Metadata, usa la Backend API: `npx clerk@latest api users/<id>/metadata -X PATCH` con `{"public_metadata": {"rol": "docente"}}`.
 3. La persona entra al front. La API, con el `sub` y los claims del token, crea en una sola transacción:
    - **Estudiante:** `persona`, `estudiante` (plan vigente con `vigente_desde` más reciente, hoy el 2026; sede Callao;
-     `periodo_ingreso` = el periodo en curso; código `AA15210NNN` con `AA` el año del periodo y `NNN` desde `301`), su
-     `usuario` y su `usuario_rol`. **Sin matrícula ni deuda**: ve el inicio vacío y no puede matricularse hasta que exista
-     el periodo de matrícula siguiente.
+     `periodo_ingreso` = el **periodo de matrícula** (el siguiente al actual: así su primer ciclo es el 1); código
+     `AA15210NNN` con `AA` el año de ese periodo y `NNN` desde `301`), su `usuario`, su `usuario_rol` y su **deuda de
+     «Derecho de matrícula»** (S/ 120 del concepto, vence al cerrar el plazo de matrícula). **Sin matrícula**: ve el aviso
+     de la deuda en el inicio, arma el borrador, y al pagarla (Stripe de prueba) puede completar la matrícula. Necesita
+     el periodo sembrado (`app.seed.primer_ciclo`).
    - **Docente:** `persona`, `docente` (grado `Lic.`, el departamento de la estructura), `usuario` y `usuario_rol`. Sin
      secciones. El grado se corrige a mano en la base si hace falta.
    - Nombres: `nombres` o, si falta, la parte local del correo; `apellidos`, paterno = primera palabra y materno = el resto.
@@ -289,8 +292,8 @@ misma instancia de Clerk en local y en producción.
 
 Casos que dan `403` y no crean nada: sin `rol` válido (`estudiante` o `docente`), correo no verificado o fuera de
 `@unac.edu.pe`, y **correo que ya es de una persona existente** (por ejemplo, un docente sembrado: no se vincula ni se
-duplica; se resuelve a mano). Sin periodo en curso, el **estudiante** recibe `503` (usa el periodo para su ingreso y su
-código); el docente entra igual. Las cuentas con `external_id` (las del seed y las de `app.seed.clerk`) siguen entrando sin `rol`; si lo traen, debe ser el de la base.
+duplica; se resuelve a mano). Sin periodo de matrícula (no hay un periodo que empiece después de hoy con su plazo) o sin el
+concepto «Derecho de matrícula», el **estudiante** recibe `503` y no se crea nada; el docente entra igual. Las cuentas con `external_id` (las del seed y las de `app.seed.clerk`) siguen entrando sin `rol`; si lo traen, debe ser el de la base.
 
 ### Pagos con Stripe
 
@@ -389,6 +392,40 @@ reales no se toca Clerk.
 (sin Test mode) con **Invite-only**, los claims de sesión del paso 6 (Sessions › Customize session token), username opcional y solo numérico, Google con credenciales propias (en producción Clerk no presta las
 suyas) y su propia Secret key y PEM en las variables del servidor, con `ENTORNO=produccion`. Reconfirmar en Clerk sus
 límites de peticiones, que difieren de los de desarrollo.
+
+### Sembrar el primer ciclo del siguiente periodo
+
+El estudiante que da de alta la API ingresa en el **periodo de matrícula** (el primero que empieza después de hoy) y
+necesita sus secciones de ciclo 1. En Neon solo existía el periodo en curso, así que se siembra el siguiente. Cambia solo
+el calendario y la oferta; no vacía nada ni toca Clerk, Stripe ni migraciones.
+
+`uv run python -m app.seed.primer_ciclo --inicio AAAA-MM-DD [--turnos N]`: `--inicio` es el lunes de la semana 1 (el
+2027A: `2027-03-29`; la matrícula va del 15 al 26 de marzo) y `--turnos` (por defecto 1) crea N juegos de las 7 secciones
+(`01S`, `02S`…), cada turno sin cruces propios y con **22 plazas por sección**: con `--turnos 2` caben 44 estudiantes.
+Usa los docentes del periodo más reciente y el plan vigente más reciente. Si el periodo ya tiene esas secciones, dice
+«ya está» y no cambia nada; se niega, sin escribir, si `--inicio` no es lunes ni posterior a hoy (`hoy()` respeta
+`FECHA_DEMO`), si `--turnos` es menor que 1, si los turnos no caben (con el seed de producción, 8 como máximo: se agotan
+docentes y aulas) o si el periodo ya existe con otro inicio. Los turnos no se cruzan entre sí; si el periodo ya existía
+con otras secciones, también esquivan los docentes y aulas de sus horarios. Los borradores abandonados ocupan plaza;
+sin cupo, guardar el borrador da `409`.
+
+**Pasos del director (una vez).** Con `DATABASE_URL` tomada de `~/.sga-neon` y escrita solo en la terminal, nunca en el `.env`:
+
+```bash
+read -rs DATABASE_URL && export DATABASE_URL    # pegar la cadena de Neon; no se ve ni queda en el historial
+export ENTORNO=produccion FECHA_DEMO=$(TZ=America/Lima date +%F)
+uv run python -m app.seed.primer_ciclo --inicio 2027-03-29 --turnos 2
+unset DATABASE_URL ENTORNO FECHA_DEMO
+```
+
+`primer_ciclo` no mira `ENTORNO`: `ENTORNO=produccion` es solo costumbre y seguridad de otros comandos de esa terminal.
+`FECHA_DEMO` sí cuenta: fija el «hoy» de la validación `--inicio` posterior a hoy.
+
+Nunca `python -m app.seed` ni `pytest` en esa terminal. Después, con una cuenta nueva de Clerk con `{"rol": "estudiante"}`:
+inicio con el aviso de la deuda, «Deudas y pagos» con S/ 120.00, Matrícula con 7 cursos y la regla «Deudas» en rojo; «Pagar»
+con `4242 4242 4242 4242` → «Confirmando…» → desbloqueo sin recargar → «Matricular». **Antes del 29-03-2027** repite el
+comando para 2027B (`--inicio` otro lunes): desde esa fecha no hay «siguiente» y el alta da `503`. Una cuenta de prueba
+creada antes de este cambio (ingreso 2026B, sin deuda) se borra con el SQL de «Borrar a un invitado» y vuelve a ingresar.
 
 ## 8. Pruebas
 
@@ -535,11 +572,12 @@ No guardar en git ni en PRs capturas o logs con datos del estudiante real.
 ### Borrar a un invitado
 
 A mano (no hay comando), al terminar la demo, si lo pide o para cambiar de rol a quien dio de alta la API
-(el registro que crea la API no tiene deuda ni cliente de Stripe: basta este SQL).
+(el registro que crea la API nace con la deuda del derecho de matrícula, y este SQL borra la deuda y su pago; solo
+tiene cliente de Stripe si pulsó «Pagar»).
 **Para cambiar de rol a una persona, solo el paso 3 (no borres su cuenta de Clerk).**
 
 1. Clerk › Users: borrar su cuenta.
-2. Stripe (sandbox) › Customers: borrar el cliente con su correo (solo existe si pulsó «Pagar»; `app/core/pasarela.py`
+2. Stripe (sandbox) › Customers: borrar el cliente con su correo (solo si pagó o pulsó «Pagar»; `app/core/pasarela.py`
    lo crea con su correo y nombre). Borrar el cliente quita sus tarjetas. Límite conocido: no está confirmado que los
    PaymentIntents o las sesiones de Checkout de prueba conserven el correo, ni que borrar el cliente los limpie;
    revisar en el Dashboard (Payments) que no muestren su correo.

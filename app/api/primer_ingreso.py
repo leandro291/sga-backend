@@ -1,10 +1,12 @@
-"""Primer ingreso: `GET /yo` crea la persona, su subtipo y su cuenta (RF-01, RF-02).
+"""Primer ingreso: `GET /yo` crea la persona, su subtipo y su cuenta (RF-01, RF-02); el
+estudiante nace con la deuda del derecho de matrícula (RF-16, RF-35).
 
 El rol sale solo del claim `rol` (la metadata pública de Clerk, que solo escribe el
 backend de Clerk). Es el único punto con escritura en código de seguridad:
 `usuario_actual` nunca escribe.
 """
 
+import logging
 import re
 from typing import Annotated, Any
 
@@ -25,10 +27,12 @@ from app.modules.estructura_academica import service as estructura_academica
 from app.modules.identidad import service as identidad
 from app.modules.identidad.schemas import Yo
 from app.modules.matricula import service as matricula
-from app.modules.matricula.exceptions import SinCodigoLibre
+from app.modules.matricula.exceptions import SinCodigoLibre, SinPeriodo
+from app.modules.pagos.exceptions import SinConceptoDeMatricula
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.programacion import service as programacion
 
+_log = logging.getLogger(__name__)
 _CORREO = re.compile(r"[a-z0-9._%+-]{1,64}@unac\.edu\.pe")
 # Serializa las altas: dos ingresos a la vez del mismo `sub` y el código secuencial.
 _CANDADO_DE_ALTAS = 0x53474101
@@ -98,13 +102,10 @@ async def _dar_de_alta(session: AsyncSession, claims: dict[str, Any], rol: str) 
                     await estructura_academica.departamento_id(session),
                 )
             else:
-                # Solo el estudiante usa el periodo (ingreso y código); el docente no.
-                periodo = await programacion.periodo_actual(session)
+                # Solo el estudiante usa el periodo (ingreso, código, deuda).
+                periodo = await programacion.periodo_de_matricula(session)
                 if periodo is None:
-                    raise HTTPException(
-                        status.HTTP_503_SERVICE_UNAVAILABLE,
-                        "No hay un periodo en curso. Inténtalo más tarde.",
-                    )
+                    raise SinPeriodo
                 persona_id = await matricula.crear_estudiante(
                     session,
                     nombres,
@@ -113,8 +114,7 @@ async def _dar_de_alta(session: AsyncSession, claims: dict[str, Any], rol: str) 
                     correo,
                     await planes_estudio.plan_vigente_reciente(session),
                     await estructura_academica.sede_id(session),
-                    periodo.id,
-                    periodo.codigo[2:4],
+                    periodo,
                 )
             await identidad.enlazar_usuario(
                 session,
@@ -127,6 +127,15 @@ async def _dar_de_alta(session: AsyncSession, claims: dict[str, Any], rol: str) 
         except IntegrityError as e:
             await session.rollback()
             raise prohibido() from e
+        except (SinPeriodo, SinConceptoDeMatricula) as e:
+            await session.rollback()
+            if isinstance(e, SinConceptoDeMatricula):
+                # El usuario ve lo mismo que sin periodo: solo el log los distingue.
+                _log.warning("Alta de estudiante sin el concepto de matrícula.")
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "No hay una matrícula abierta. Inténtalo más tarde.",
+            ) from e
         except SinCodigoLibre as e:
             await session.rollback()
             raise HTTPException(

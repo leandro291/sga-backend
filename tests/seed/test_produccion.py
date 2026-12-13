@@ -154,6 +154,11 @@ async def test_reales_idempotente(
     for sql, esperado in cuentas.items():
         assert await _uno(sesion, sql) == esperado, sql
     assert len(clerk_falso.cuentas) == 1
+    deuda = """
+        SELECT codigo_pago || ' ' || monto_centimos || ' ' || moneda || ' '
+               || (vence_el - emitida_el) FROM deuda
+    """
+    assert await _uno(sesion, deuda) == "2615210201-26B-0001 12000 pen 30"
 
     # Un ficticio con el correo de un real: se detiene todo.
     ficticio = await _uno(sesion, "SELECT correo FROM persona WHERE id = 5")

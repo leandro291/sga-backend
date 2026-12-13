@@ -91,15 +91,17 @@ async def crear_estudiante(
     correo: str,
     plan_id: int,
     sede_id: int,
-    periodo_id: int,
-    anio: str,
+    periodo: PeriodoMatricula,
 ) -> int:
-    """Crea la persona y su fila `estudiante` (código siguiente `AA15210NNN`, con `AA`
-    = `anio`), sin matrícula, con `flush` (sin `commit`). El `usuario` y el rol los pone
-    `enlazar_usuario`. Da el `persona.id`. Quien llama serializa las altas (candado):
-    sin él, dos altas a la vez tomarían el mismo número y la `unique` frenaría a una.
-    Sin números libres, lanza `SinCodigoLibre`."""
-    prefijo = f"{anio}15210"
+    """Crea la persona, su fila `estudiante` (código siguiente `AA15210NNN`, con `AA` =
+    el año del `periodo` de matrícula, que es su periodo de ingreso: así su primer
+    ciclo es el 1) y su deuda del derecho de matrícula, que vence al cerrar el plazo (o
+    hoy, si ya cerró). Sin matrícula, con `flush` (sin `commit`). El `usuario` y el rol
+    los pone `enlazar_usuario`. Da el `persona.id`. Quien llama serializa las altas
+    (candado): sin él, dos altas a la vez tomarían el mismo número y la `unique`
+    frenaría a una. Sin números libres, lanza `SinCodigoLibre`; sin el concepto de
+    matrícula, `SinConceptoDeMatricula`."""
+    prefijo = f"{periodo.codigo[2:4]}15210"
     usados = await session.scalars(
         select(Estudiante.codigo).where(Estudiante.codigo.like(f"{prefijo}%"))
     )
@@ -107,16 +109,20 @@ async def crear_estudiante(
     if numero > _ULTIMO_NUMERO:
         raise SinCodigoLibre
     persona = await identidad.crear_persona(session, nombres, paterno, materno, correo)
+    codigo = f"{prefijo}{numero:03d}"
     session.add(
         Estudiante(
             persona_id=persona.id,
-            codigo=f"{prefijo}{numero:03d}",
+            codigo=codigo,
             plan_id=plan_id,
             sede_id=sede_id,
-            periodo_ingreso_id=periodo_id,
+            periodo_ingreso_id=periodo.id,
         )
     )
     await session.flush()
+    await pagos.emitir_derecho_de_matricula(
+        session, persona.id, codigo, periodo, max(periodo.plazo_fin, hoy())
+    )
     return persona.id
 
 
