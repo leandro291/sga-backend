@@ -133,7 +133,7 @@ typeCheckingMode = "standard"
 
 Los contratos de import-linter están en [ARCHITECTURE.md](ARCHITECTURE.md#4-import-linter).
 
-**Base de datos** (`app/core/db.py`): `create_async_engine(settings.database_url)` y
+**Base de datos** (`app/core/db.py`): `create_async_engine(settings.database_url, pool_pre_ping=True)` y
 `async_sessionmaker(engine, expire_on_commit=False)`; una sesión por petición entregada con `Depends`.
 Las relaciones se cargan de forma explícita (`selectinload`): no hay carga perezosa en async.
 
@@ -193,6 +193,15 @@ claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el
 **ENTORNO**: `desarrollo` (por defecto) o `produccion`. Con `produccion`, `sembrar()` (lo que corre `python -m app.seed`) termina con un mensaje sin tocar la base (vacía toda la base: no debe correr en producción). Lo demás no cambia; los comandos de producción (`produccion`, `reales`, `clerk`, `cloudinary`) no leen `ENTORNO`.
 
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
+
+### Base en Neon
+
+- La cadena es `postgresql+asyncpg://…?ssl=require`: asyncpg no acepta `sslmode` ni `channel_binding`, así que de la
+  que da Neon se cambia el esquema, se quita `channel_binding` y `sslmode=require` pasa a `ssl=require`.
+- Usa la conexión directa (host sin `-pooler`).
+- Guárdala fuera del repo y expórtala junto a `ENTORNO=produccion`, solo en esa terminal. Nunca en el `.env`: lo usan
+  las pruebas y el seed de demo. En esa terminal no corras `pytest` (tomaría la URL exportada).
+- Neon suspende el cómputo sin actividad y cierra las conexiones: el engine usa `pool_pre_ping` y abre otra.
 
 ## 7. Comandos
 
