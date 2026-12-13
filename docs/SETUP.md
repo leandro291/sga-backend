@@ -167,6 +167,10 @@ PAGOS_URL_RETORNO=http://localhost:5173/deudas
 
 `FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía en el
 `.env` o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
+Con `2026-12-03` la matrícula 2026B de Alejandra está congelada (se habilita la 2027A al vencer la U4, el 19-12):
+para ver o armar la matrícula 2027A, usa `FECHA_DEMO=2026-12-19`, el último día de 2026B. Ese día Alejandra ya
+tiene ISEE501, 502 y 504 desaprobados (notas 10, 8 y 8), así que ISEE602, 603 y 605 no salen en su lista y el borrador 2027A
+del seed (que trae ISEE602 y 603) no se puede matricular sin cambiar sus secciones.
 
 **Clerk**: `verify_token_async` con `jwt_key` (la PEM de `CLERK_JWT_KEY`, verifica sin red) y `authorized_parties`
 (`CLERK_AUTHORIZED_PARTIES`, separados por comas). El claim `external_id` del token identifica a la persona en
