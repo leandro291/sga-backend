@@ -434,4 +434,5 @@ async def _temas_y_material(
                 }
             )
     await session.execute(insert(TemaSemana), temas)
-    await session.execute(insert(Material), material)
+    if material:  # sin secciones del lienzo no hay grabaciones ni enlaces
+        await session.execute(insert(Material), material)
