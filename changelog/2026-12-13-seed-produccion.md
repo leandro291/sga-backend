@@ -1,7 +1,7 @@
 # feat: seed de producción con docentes, cursos del ciclo 1 y estudiantes reales
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/46
 - **Spec:** 2026-12-13-seed-produccion.md
 
 ## Qué cambió
