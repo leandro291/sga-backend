@@ -1,7 +1,7 @@
 # feat: el rol se define en Clerk y el registro se crea solo en el primer ingreso
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/54
 - **Spec:** 2026-12-13-rol-en-clerk.md
 
 ## Qué cambió
