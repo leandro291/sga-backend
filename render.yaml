@@ -1,0 +1,36 @@
+# Blueprint de Render (docs/SETUP.md §10). El repo es público: aquí no va ningún secreto;
+# los `sync: false` se piden en el panel al crear el Blueprint.
+services:
+  - type: web
+    name: sga-api
+    runtime: docker
+    plan: free
+    region: virginia
+    branch: main
+    autoDeployTrigger: commit
+    healthCheckPath: /api/v1/salud
+    envVars:
+      - key: ENTORNO
+        value: produccion
+      - key: DATABASE_URL
+        sync: false
+      - key: CLERK_JWT_KEY
+        sync: false
+      - key: CLERK_AUTHORIZED_PARTIES
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: PAGOS_URL_RETORNO
+        sync: false
+      - key: VERIFICAR_URL_BASE
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
