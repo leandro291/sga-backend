@@ -148,12 +148,16 @@ async def test_el_seed_corre_dos_veces_sin_duplicar(sesion: AsyncSession):
     assert await _uno(sesion, persona, c=ALEJANDRA) == id_primera
 
 
-async def test_alejandra_no_debe_y_9_de_90_si(sesion: AsyncSession):
+async def test_deben_alejandra_y_9_mas_el_derecho_2027a(sesion: AsyncSession):
     await sembrar(sesion)
-    deuda = "SELECT deuda_pendiente FROM estudiante WHERE codigo = :c"
-    assert await _uno(sesion, deuda, c=ALEJANDRA) is False
-    con_deuda = "SELECT count(*) FROM estudiante WHERE deuda_pendiente"
-    assert await _uno(sesion, con_deuda) == 9
+    pendientes = """
+        SELECT count(*) FROM deuda d WHERE NOT EXISTS (
+            SELECT 1 FROM pago p WHERE p.deuda_id = d.id AND p.estado = 'succeeded'
+        )
+    """
+    assert await _uno(sesion, pendientes) == 10
+    suya = pendientes + " AND d.codigo_pago = :c || '-27A-0001'"
+    assert await _uno(sesion, suya, c=ALEJANDRA) == 1
 
 
 async def test_nadie_es_estudiante_y_docente_y_cada_rol_tiene_su_fila(

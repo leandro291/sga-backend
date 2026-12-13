@@ -59,13 +59,18 @@ async def sesion_demo() -> AsyncIterator[AsyncSession]:
     from app.core.db import engine, session_factory
     from app.modules.identidad.models import Usuario, UsuarioRol
     from app.modules.matricula.models import Estudiante
+    from app.modules.pagos.models import ConceptoPago
     from app.seed import datos, sembrar
 
     # Otros tests pueden dejar conexiones de un bucle ya cerrado: se descartan.
     await engine.dispose(close=False)
     async with session_factory() as session:
         alejandra = select(Estudiante).where(Estudiante.codigo == datos.ALEJANDRA)
-        if await session.scalar(alejandra) is None:
+        # Sin conceptos de pago, el seed es anterior a las deudas: se vuelve a cargar.
+        if (
+            await session.scalar(alejandra) is None
+            or await session.scalar(select(ConceptoPago.id).limit(1)) is None
+        ):
             await sembrar(session)
         await session.execute(delete(UsuarioRol))
         await session.execute(delete(Usuario))

@@ -285,7 +285,7 @@ COHORTES = (
     ("2026A", 10, 2026, "26", 101),
     ("2026B", 10, 2026, "26", 201),
 )
-# Uno de cada diez estudiantes (9 de 90) tiene deuda pendiente; Alejandra no debe.
+# Deben el derecho 2027A uno de cada diez estudiantes (9 de 90) y Alejandra.
 DEUDA_CADA = 10
 
 # Notas docente: los 22 alumnos de ISEE504 02S (código, apellido paterno, materno,
@@ -315,6 +315,25 @@ ALUMNOS_ISEE504_02S = (
     ("2415210353", "Zevallos", "Ponce", "Luis Miguel", (12, 13, 14), None),
 )
 ALEJANDRA = "2415210318"
+
+# Deudas y pagos (lienzo, «Deudas y pagos»): montos en céntimos.
+MONEDA = "pen"
+MATRICULA = "Derecho de matrícula"
+CONSTANCIA_NOTAS = "Constancia de notas"
+CARNE = "Carné universitario"
+CONCEPTOS = ((MATRICULA, 12000), (CONSTANCIA_NOTAS, 1000), (CARNE, 1500))
+EMISION_2027A, VENCE_2027A = date(2026, 12, 2), date(2027, 3, 26)
+PAGO_2027A = date(2026, 12, 3)
+# Pagos anteriores de Alejandra: fecha, concepto, periodo y recibo. El carné es del
+# año, no de un periodo.
+PAGOS_ALEJANDRA = (
+    (date(2026, 9, 14), CONSTANCIA_NOTAS, "2026A", "R-0045-118930"),
+    (date(2026, 8, 12), MATRICULA, "2026B", "R-0045-118204"),
+    (date(2026, 3, 20), CARNE, None, "R-0045-104477"),
+    (date(2026, 3, 18), MATRICULA, "2026A", "R-0045-104120"),
+    (date(2025, 8, 14), MATRICULA, "2025B", "R-0045-091532"),
+    (date(2025, 3, 17), MATRICULA, "2025A", "R-0045-083318"),
+)
 
 # Plan Académico: nota final de Alejandra en los ciclos 1 a 4. Sin ISEE304 ni ISEE406
 # (decisión 17: la regla 2 limita a 22 créditos y no son requisito de ningún curso).
