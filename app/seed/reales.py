@@ -107,7 +107,7 @@ async def registrar(
             Estudiante.codigo >= f"{PREFIJO_CODIGO}{PRIMER_REAL}"
         )
     )
-    siguiente = int(ultimo[3:]) + 1 if ultimo else PRIMER_REAL
+    siguiente = int(ultimo[-3:]) + 1 if ultimo else PRIMER_REAL
 
     alumnos: list[tuple[Persona, str]] = []
     for f in filas:
