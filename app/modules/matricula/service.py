@@ -30,6 +30,7 @@ from app.modules.matricula.models import (
     Estudiante,
     Matricula,
 )
+from app.modules.pagos import service as pagos
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.planes_estudio.service import CursoDelPlan
 from app.modules.programacion import service as programacion
@@ -249,7 +250,7 @@ async def ver_matricula(session: AsyncSession, persona_id: int) -> schemas.Matri
         plazo_fin=periodo.plazo_fin,
         plan=await planes_estudio.nombre_plan(session, estudiante.plan_id),
         sede=await estructura_academica.nombre_sede(session, estudiante.sede_id),
-        deuda_pendiente=estudiante.deuda_pendiente,
+        deuda_pendiente=await pagos.tiene_deuda(session, persona_id),
         max_creditos=periodo.max_creditos,
         validacion=_validar(elegidos),
         numero=matricula.numero if matricula else None,
@@ -502,8 +503,8 @@ async def deuda_del_estudiante(
     session: AsyncSession, persona_id: int
 ) -> schemas.DeudaEstudiante:
     """Si el estudiante tiene deuda pendiente. Solo lee."""
-    estudiante = await session.get_one(Estudiante, persona_id)
-    return schemas.DeudaEstudiante(deuda_pendiente=estudiante.deuda_pendiente)
+    deuda = await pagos.tiene_deuda(session, persona_id)
+    return schemas.DeudaEstudiante(deuda_pendiente=deuda)
 
 
 async def inicio_estudiante(
@@ -562,7 +563,7 @@ async def inicio_estudiante(
         )
         if matricula
         else None,
-        deuda_pendiente=estudiante.deuda_pendiente,
+        deuda_pendiente=await pagos.tiene_deuda(session, persona_id),
         siguiente=schemas.SiguienteMatricula(
             periodo=siguiente.codigo,
             plazo_inicio=siguiente.plazo_inicio,

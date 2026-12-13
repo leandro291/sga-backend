@@ -117,7 +117,7 @@ class SiguienteMatricula(BaseModel):
 
 
 class DeudaEstudiante(BaseModel):
-    """Si el estudiante tiene deuda pendiente (dato fijo del seed, sin monto)."""
+    """Si el estudiante tiene deuda pendiente."""
 
     deuda_pendiente: bool
 

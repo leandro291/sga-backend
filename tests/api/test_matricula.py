@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, NamedTuple
 
 import pytest
@@ -27,6 +27,8 @@ from app.seed import datos
 from app.seed.clerk import organizacion_raiz, personas_demo
 
 pytestmark = pytest.mark.anyio
+
+FijarDeuda = Callable[[str, bool], Awaitable[None]]
 
 
 class Escena(NamedTuple):
@@ -79,16 +81,6 @@ async def _valores(session: AsyncSession, clave: Any, valor: Any) -> dict[Any, A
     return {k: v for k, v in await session.execute(select(clave, valor))}
 
 
-async def _deuda(session: AsyncSession, valor: bool, *claims: dict[str, str]) -> None:
-    ids = [int(c["external_id"]) for c in claims]
-    await session.execute(
-        update(Estudiante)
-        .where(Estudiante.persona_id.in_(ids))
-        .values(deuda_pendiente=valor)
-    )
-    await session.commit()
-
-
 async def _restaurar(
     session: AsyncSession, clave: Any, valor: Any, original: dict[Any, Any]
 ) -> None:
@@ -101,9 +93,11 @@ async def _restaurar(
 
 
 @pytest.fixture
-async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
+async def escena(
+    sesion_demo: AsyncSession, fijar_deuda: FijarDeuda
+) -> AsyncIterator[Escena]:
     """Enlaza las cuentas, deja a Alejandra sin deuda y, al terminar, restaura el
-    borrador 2027A de Alejandra, los estados y fechas de las matrículas, las deudas,
+    borrador 2027A de Alejandra, los estados y fechas de las matrículas, su deuda,
     los máximos de créditos, los cupos y los correquisitos, y borra las matrículas y la
     auditoría nuevas."""
     personas = await personas_demo(sesion_demo)
@@ -130,13 +124,12 @@ async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
     columnas = (
         (Matricula.id, Matricula.estado),
         (Matricula.id, Matricula.completada_en),
-        (Estudiante.persona_id, Estudiante.deuda_pendiente),
         (Periodo.id, Periodo.max_creditos),
         (Seccion.id, Seccion.cupo),
         (Grupo.id, Grupo.cupo),
     )
     originales = [await _valores(sesion_demo, c, v) for c, v in columnas]
-    await _deuda(sesion_demo, False, alejandra_claims)
+    await fijar_deuda(datos.ALEJANDRA, False)
     correquisitos = [
         tuple(fila)
         for fila in await sesion_demo.execute(
@@ -672,10 +665,8 @@ async def _rechazo(r: Response, motivos: str, estado: int = 422) -> None:
     )
 
 
-async def test_matricular_con_deuda_se_rechaza(
-    sesion_demo: AsyncSession, escena: Escena
-):
-    await _deuda(sesion_demo, True, escena.alejandra)
+async def test_matricular_con_deuda_se_rechaza(escena: Escena, fijar_deuda: FijarDeuda):
+    await fijar_deuda(datos.ALEJANDRA, True)
     r = await _pedir(escena.alejandra, completar=True)
 
     await _rechazo(r, "tienes una deuda pendiente")
@@ -711,9 +702,10 @@ async def test_matricular_audita_y_bloquea(sesion_demo: AsyncSession, escena: Es
 
 
 async def test_matricular_pasa_el_maximo_de_creditos(
-    sesion_demo: AsyncSession, escena: Escena
+    sesion_demo: AsyncSession, escena: Escena, fijar_deuda: FijarDeuda
 ):
-    await _deuda(sesion_demo, False, escena.otro)
+    otro = await service.codigo_de(sesion_demo, int(escena.otro["external_id"]))
+    await fijar_deuda(otro, False)
     await sesion_demo.execute(update(Periodo).values(max_creditos=12))
     await sesion_demo.commit()
 

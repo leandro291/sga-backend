@@ -100,10 +100,24 @@ def upgrade() -> None:
     op.create_unique_constraint(
         op.f("uq_persona_stripe_customer_id"), "persona", ["stripe_customer_id"]
     )
+    op.drop_column("estudiante", "deuda_pendiente")  # ahora se calcula
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    # La columna vuelve con lo que digan las deudas, antes de borrarlas.
+    op.add_column(
+        "estudiante",
+        sa.Column(
+            "deuda_pendiente", sa.Boolean(), nullable=False, server_default=sa.false()
+        ),
+    )
+    op.execute(
+        "UPDATE estudiante e SET deuda_pendiente = true WHERE EXISTS ("
+        "SELECT 1 FROM deuda d WHERE d.persona_id = e.persona_id AND NOT EXISTS ("
+        "SELECT 1 FROM pago p WHERE p.deuda_id = d.id AND p.estado = 'succeeded'))"
+    )
+    op.alter_column("estudiante", "deuda_pendiente", server_default=None)
     op.drop_constraint(op.f("uq_persona_stripe_customer_id"), "persona", type_="unique")
     op.drop_column("persona", "stripe_customer_id")
     op.drop_table("pago")

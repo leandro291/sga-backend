@@ -136,29 +136,39 @@ async def completada_2027a_alejandra(sesion_demo: AsyncSession) -> AsyncIterator
 async def fijar_deuda(
     sesion_demo: AsyncSession,
 ) -> AsyncIterator[Callable[[str, bool], Awaitable[None]]]:
-    """`await fijar_deuda(codigo, valor)` fija la deuda de un estudiante; al terminar,
-    devuelve la que tenía cada uno."""
-    from app.modules.matricula.models import Estudiante
+    """`await fijar_deuda(codigo, valor)` quita (deuda) o pone (sin deuda) el pago del
+    derecho 2027A de un estudiante; al terminar, deja los pagos que tenía."""
+    from app.modules.pagos.models import Deuda, Pago
 
-    originales: dict[str, bool] = {}
+    columnas = [c for c in Pago.__table__.c if c.name != "id"]
+    originales: dict[int, list[dict[str, Any]]] = {}
 
     async def fijar(codigo: str, valor: bool) -> None:
-        por_codigo = Estudiante.codigo == codigo
-        if codigo not in originales:
-            consulta = select(Estudiante.deuda_pendiente).where(por_codigo)
-            originales[codigo] = (await sesion_demo.execute(consulta)).scalar_one()
-        await sesion_demo.execute(
-            update(Estudiante).where(por_codigo).values(deuda_pendiente=valor)
-        )
+        deuda = (
+            await sesion_demo.execute(
+                select(Deuda).where(Deuda.codigo_pago == f"{codigo}-27A-0001")
+            )
+        ).scalar_one()
+        suyos = Pago.deuda_id == deuda.id
+        if deuda.id not in originales:
+            filas = await sesion_demo.execute(select(*columnas).where(suyos))
+            originales[deuda.id] = [dict(f) for f in filas.mappings()]
+        await sesion_demo.execute(delete(Pago).where(suyos))
+        if not valor:
+            sesion_demo.add(
+                Pago(
+                    deuda_id=deuda.id,
+                    estado="succeeded",
+                    monto_centimos=deuda.monto_centimos,
+                    moneda=deuda.moneda,
+                )
+            )
         await sesion_demo.commit()
 
     yield fijar
-    for codigo, valor in originales.items():
-        await sesion_demo.execute(
-            update(Estudiante)
-            .where(Estudiante.codigo == codigo)
-            .values(deuda_pendiente=valor)
-        )
+    for deuda_id, filas in originales.items():
+        await sesion_demo.execute(delete(Pago).where(Pago.deuda_id == deuda_id))
+        sesion_demo.add_all(Pago(**f) for f in filas)
     await sesion_demo.commit()
 
 
