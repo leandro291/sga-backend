@@ -56,6 +56,15 @@ async def test_periodo_de_matricula_es_el_siguiente(sesion_demo: AsyncSession):
     ) == ("2027A", 22, date(2027, 3, 15), date(2027, 3, 26))
 
 
+async def test_periodo_de_matricula_con_id_no_exige_futuro(sesion_demo: AsyncSession):
+    periodo = await periodo_de_matricula(
+        sesion_demo, await _periodo(sesion_demo, "2026B")
+    )
+    assert periodo is not None  # 2026B ya empezó: sin id no sale
+    assert periodo.codigo == "2026B"
+    assert periodo.plazo_inicio < date(2026, 12, 3)
+
+
 async def test_periodo_de_matricula_sin_evento_es_none(sesion_demo: AsyncSession):
     # Un periodo antes de 2027A y sin plazo: el siguiente no se salta.
     intermedio = Periodo(
