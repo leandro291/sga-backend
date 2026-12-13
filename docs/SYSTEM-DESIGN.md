@@ -196,8 +196,11 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
 2. Entra en el front, sin invitación, con Google o con correo y contraseña (las del seed, también con su código de 10 o
    6 dígitos). Son los flujos de Clerk (incluida la recuperación de acceso, RF-01).
 3. El front envía el token de sesión en `Authorization: Bearer`; el backend lo verifica. En el primer ingreso de quien no
-   tiene `external_id`, `GET /yo` crea la persona, su subtipo y su cuenta (estudiante sin matrícula; docente sin secciones).
-   Sin `rol` válido, correo verificado `@unac.edu.pe` o con un correo que ya es de otra persona, `403`; sin periodo en curso, `503` solo para el estudiante.
+   tiene `external_id`, `GET /yo` crea la persona, su subtipo y su cuenta (estudiante sin matrícula y con la deuda de 120 del
+   derecho de matrícula, que vence al cerrar el plazo; docente sin secciones). El estudiante ingresa en el **periodo de
+   matrícula** (el siguiente al actual), así su primer ciclo es el 1 y su código empieza por el año de ese periodo.
+   Sin `rol` válido, correo verificado `@unac.edu.pe` o con un correo que ya es de otra persona, `403`; sin periodo de matrícula, `503` solo para el estudiante.
+   Con la deuda, arma el borrador pero no completa la matrícula (regla 3) hasta que pague (RF-16, RF-35).
 4. Con `external_id` o `sub` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
    si no, `403` (regla 9); si el token trae `rol`, debe coincidir con el de la BD.
 
