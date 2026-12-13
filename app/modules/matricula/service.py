@@ -499,14 +499,6 @@ async def completar(session: AsyncSession, persona_id: int) -> schemas.Matricula
     return await ver_matricula(session, persona_id)
 
 
-async def deuda_del_estudiante(
-    session: AsyncSession, persona_id: int
-) -> schemas.DeudaEstudiante:
-    """Si el estudiante tiene deuda pendiente. Solo lee."""
-    deuda = await pagos.tiene_deuda(session, persona_id)
-    return schemas.DeudaEstudiante(deuda_pendiente=deuda)
-
-
 async def inicio_estudiante(
     session: AsyncSession, persona_id: int
 ) -> schemas.InicioEstudiante:

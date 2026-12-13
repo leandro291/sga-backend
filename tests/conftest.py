@@ -138,6 +138,7 @@ async def fijar_deuda(
 ) -> AsyncIterator[Callable[[str, bool], Awaitable[None]]]:
     """`await fijar_deuda(codigo, valor)` quita (deuda) o pone (sin deuda) el pago del
     derecho 2027A de un estudiante; al terminar, deja los pagos que tenía."""
+    from app.core.fecha import ahora
     from app.modules.pagos.models import Deuda, Pago
 
     columnas = [c for c in Pago.__table__.c if c.name != "id"]
@@ -161,6 +162,8 @@ async def fijar_deuda(
                     estado="succeeded",
                     monto_centimos=deuda.monto_centimos,
                     moneda=deuda.moneda,
+                    recibo=f"PRUEBA-{deuda.id}",
+                    pagado_en=ahora(),
                 )
             )
         await sesion_demo.commit()
