@@ -9,7 +9,9 @@
 - `.dockerignore`: ningún `*.csv` entra en la imagen.
 - `render.yaml`: Blueprint del servicio `sga-api` (Docker, gratuito, Virginia, rama `main`), sin secretos.
 - Documentos: `SETUP.md` (§10 «Despliegue», con el borrado de un invitado), `ARCHITECTURE.md` y `SYSTEM-DESIGN.md`
-  (regla de datos: los estudiantes invitados son reales).
+  (regla de datos: los estudiantes invitados son reales y se borran en Neon, Clerk y Stripe). El orden B (Render) → C
+  (Vercel) usa la URL prevista del front `https://sga-intranet.vercel.app`, que se confirma en C.
+  `main` queda como rama por defecto; `develop`, de integración.
 
 ## Por qué
 El SGA se publica como demo en línea (Vercel, Render y Neon).
