@@ -1,7 +1,7 @@
 # feat: el estudiante nuevo nace con la deuda de matrícula y, al pagarla, matricula el primer ciclo
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/55
 - **Spec:** 2026-12-13-alta-con-deuda-matricula.md
 
 ## Qué cambió
