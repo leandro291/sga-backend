@@ -1,5 +1,6 @@
 """`POST /api/v1/estudiante/deudas/{id}/pagar`, con Stripe sustituido (sin red)."""
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
@@ -101,6 +102,24 @@ async def test_abre_la_pagina_de_pago_y_la_reutiliza(
     ]
     guardada = select(Deuda.stripe_checkout_session_id).where(Deuda.id == deuda)
     assert await sesion_demo.scalar(guardada) == "cs_falso_1"
+
+
+async def test_dos_a_la_vez_abren_una_sola_pagina(
+    cuentas: Any,
+    stripe_falso: StripeFalso,
+    deuda: int,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    crear = stripe_falso.crear_sesion
+
+    async def lenta(**pedido: Any) -> pasarela.Sesion:
+        await asyncio.sleep(0.2)
+        return await crear(**pedido)
+
+    monkeypatch.setattr(pasarela, "crear_sesion", lenta)
+    a, b = await asyncio.gather(*(_pagar(cuentas[0], deuda) for _ in range(2)))
+    assert a.json() == b.json() == _url(1)
+    assert len(stripe_falso.sesiones) == 1
 
 
 async def test_la_vencida_crea_otra_y_la_completa_espera_el_aviso(

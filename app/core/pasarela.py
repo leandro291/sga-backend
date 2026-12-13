@@ -38,7 +38,8 @@ def disponible() -> bool:
 
 @cache
 def _cliente(clave: str) -> stripe.StripeClient:
-    return stripe.StripeClient(clave, http_client=stripe.HTTPXClient())
+    # Corto a propósito (el SDK trae 80 s): se llama con la fila de la deuda bloqueada.
+    return stripe.StripeClient(clave, http_client=stripe.HTTPXClient(timeout=20))
 
 
 def _stripe() -> stripe.StripeClient:
