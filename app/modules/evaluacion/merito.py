@@ -27,7 +27,7 @@ def puestos(promedios: dict[int, Decimal]) -> dict[int, tuple[int, bool]]:
     return {i: (ordenados.index(p) + 1, iguales[p] > 1) for i, p in promedios.items()}
 
 
-def _ponderado(cursos: list[Curso]) -> Decimal | None:
+def ponderado(cursos: list[Curso]) -> Decimal | None:
     """`Σ(promedio × créditos) / Σ(créditos)` a 2 decimales, mitad hacia arriba."""
     if not cursos:
         return None
@@ -36,7 +36,7 @@ def _ponderado(cursos: list[Curso]) -> Decimal | None:
     return (Decimal(suma) / creditos).quantize(_CENTESIMAS, ROUND_HALF_UP)
 
 
-async def _publicado(session: AsyncSession, periodo_id: int) -> bool:
+async def publicado(session: AsyncSession, periodo_id: int) -> bool:
     """El orden vale cuando venció la fecha límite de la U4 del periodo (regla 11)."""
     limites = await programacion.fechas_limite(session, periodo_id)
     return 4 in limites and limites[4] < hoy()
@@ -66,7 +66,7 @@ async def _del_periodo(
             cursos.setdefault(estudiante, []).append(
                 (creditos[secciones[seccion]], promedio)
             )
-    ponderados = {e: _ponderado(c) for e, c in cursos.items()}
+    ponderados = {e: ponderado(c) for e, c in cursos.items()}
     grupo = {e: p for e, p in ponderados.items() if p is not None}
     if persona_id not in grupo:
         return None, []
@@ -89,7 +89,7 @@ async def merito_de(
     ciclo = dict(await matricula.periodos_del_estudiante(session, persona_id)).get(
         periodo_id
     )
-    if ciclo is None or not await _publicado(session, periodo_id):
+    if ciclo is None or not await publicado(session, periodo_id):
         return None
     return (await _del_periodo(session, persona_id, periodo_id, ciclo))[0]
 
@@ -107,13 +107,13 @@ async def orden_de_merito(session: AsyncSession, persona_id: int) -> OrdenDeMeri
     todos: list[Curso] = []
     for p in empezados:
         merito = None
-        if await _publicado(session, p.id):
+        if await publicado(session, p.id):
             merito, cursos = await _del_periodo(session, persona_id, p.id, ciclos[p.id])
             todos += cursos
         periodos.append(
             PeriodoMerito(periodo=p.codigo, ciclo=ciclos[p.id], merito=merito)
         )
-    acumulado = _ponderado(todos)
+    acumulado = ponderado(todos)
     return OrdenDeMerito(
         promedio_acumulado=None if acumulado is None else float(acumulado),
         periodos=periodos,

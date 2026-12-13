@@ -65,6 +65,22 @@ async def codigo_de(session: AsyncSession, persona_id: int) -> str:
     ).scalar_one()
 
 
+async def ficha_del_estudiante(
+    session: AsyncSession, persona_id: int
+) -> schemas.FichaEstudiante:
+    """Su código, su plan, su periodo de ingreso (`2024B`) y su sede."""
+    estudiante = await session.get_one(Estudiante, persona_id)
+    (ingreso,) = await programacion.periodos_por_id(
+        session, [estudiante.periodo_ingreso_id]
+    )
+    return schemas.FichaEstudiante(
+        codigo=estudiante.codigo,
+        plan_id=estudiante.plan_id,
+        ingreso=ingreso.codigo,
+        sede=await estructura_academica.nombre_sede(session, estudiante.sede_id),
+    )
+
+
 async def estudiante_de(session: AsyncSession, matricula_id: int) -> int | None:
     """El `persona_id` del estudiante de la matrícula, o `None` si no existe."""
     matricula = await session.get(Matricula, matricula_id)
