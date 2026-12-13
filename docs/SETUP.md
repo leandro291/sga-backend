@@ -165,8 +165,8 @@ PAGOS_URL_RETORNO=http://localhost:5173/deudas
 `VERIFICAR_URL_BASE` es la página pública del front que verifica un documento: el QR del PDF lleva a
 `{VERIFICAR_URL_BASE}/{código}`. Opcional; al desplegar, se cambia por la URL pública del front.
 
-`FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía
-o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
+`FECHA_DEMO` es el día que la demo toma como «hoy» (el seed lo exige dentro de 2026B, del 31-08 al 19-12-2026). Vacía en el
+`.env` o sin la línea, «hoy» es la fecha real de Lima. El código lee «hoy» solo con `hoy()` (`app/core/fecha.py`).
 
 **Clerk**: `verify_token_async` con `jwt_key` (la PEM de `CLERK_JWT_KEY`, verifica sin red) y `authorized_parties`
 (`CLERK_AUTHORIZED_PARTIES`, separados por comas). El claim `external_id` del token identifica a la persona en
@@ -186,6 +186,8 @@ responde `500`). Detalle en [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 **Stripe**: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` y `PAGOS_URL_RETORNO` (ver «Pagos con Stripe», §7). Las
 claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el webhook responden `503`.
 
+**ENTORNO**: `desarrollo` (por defecto) o `produccion`. Con `produccion`, `sembrar()` (lo que corre `python -m app.seed`) termina con un mensaje sin tocar la base (vacía toda la base: no debe correr en producción). Lo demás no cambia; los comandos de producción (`produccion`, `reales`, `clerk`, `cloudinary`) no leen `ENTORNO`.
+
 **CORS**: `CORSMiddleware` con los orígenes de `CORS_ORIGINS` (el servidor de Vite en desarrollo).
 
 ## 7. Comandos
@@ -195,9 +197,13 @@ claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el
 | `docker compose up -d` | levanta PostgreSQL |
 | `uv run fastapi dev` | API con recarga en http://localhost:8000 (docs en `/docs`) |
 | `uv run alembic upgrade head` | aplica migraciones |
-| `uv run python -m app.seed` | **vacía** la BD de `DATABASE_URL` (ya migrada) y la llena con datos ficticios, en una transacción; los `id` salen iguales cada vez; imprime las filas por tabla |
+| `uv run python -m app.seed` | **vacía** la BD (se niega si `ENTORNO=produccion`) de `DATABASE_URL` (ya migrada) y la llena con datos ficticios, en una transacción; los `id` salen iguales cada vez; imprime las filas por tabla |
 | `uv run python -m app.seed.clerk` | crea en Clerk (si faltan) las cuentas de Alejandra Quispe y del Dr. Villanueva, les pone su código y su contraseña, y las enlaza (`usuario` y `usuario_rol`); se puede repetir sin duplicar (las que ya existen se actualizan); **hay que volver a correrlo después de cada `app.seed`** |
 | `uv run python -m app.seed.cloudinary` | sube un PDF ficticio como sílabo de las tres secciones del lienzo (las del Dr. Villanueva) con `public_id` fijo `material/silabo-<curso>-<sección>.pdf`; salta las que ya tienen sílabo, así que se puede repetir; usa Cloudinary de verdad (necesita las tres `CLOUDINARY_*`) y **hay que repetirlo tras cada `app.seed`** |
+| `uv run python -m app.seed.clerk --docentes` | lo mismo para **todos los docentes** de la base (en vez de las dos cuentas de demo): usuario `100001`, `100002`… por orden de `persona.id` y contraseña `DEMO_PASSWORD`; no pide los `DEMO_CORREO_*` |
+| `uv run python -m app.seed.cloudinary --todas` | sube el sílabo genérico de **todas** las secciones del periodo en curso que no lo tienen (`material/produccion-silabo-<curso>-<sección>.pdf`); se puede repetir |
+| `uv run python -m app.seed.produccion --inicio AAAA-MM-DD [--docentes]` | seed **sin vaciar** (se niega si hay personas o periodos): estructura, un periodo que empieza ese lunes, 4 docentes, 7 secciones del ciclo 1 y 70 estudiantes ficticios; ver «Probar el seed sin tocar el demo» |
+| `uv run python -m app.seed.reales <archivo.csv>` | da de alta a los estudiantes reales de un CSV (hasta 12); ver la misma sección |
 | `docker compose exec db createdb -U sga sga_test` | crea la base de pruebas, una sola vez |
 | `uv run pytest` | pruebas sobre `sga_test` (la migra sola; no toca `sga`) |
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
@@ -279,6 +285,60 @@ docker compose exec db psql -U sga -d sga \
 
 Ese SQL devuelve la deuda, pero la matrícula que ya se completó sigue completada: para repetir la demo entera
 (bloqueada → paga → matricula) hay que volver a sembrar.
+
+### Probar el seed sin tocar el demo
+
+El seed de producción (`app.seed.produccion`) deja la base como si se usara de verdad: estructura, un periodo en curso
+que empieza en `--inicio` (un lunes; `2026B` si cae de julio a diciembre, `2026A` si no), 4 docentes (`100001` a
+`100004`), 7 cursos del ciclo 1 (plan 2026) con su horario sin cruces y 70 estudiantes ficticios (`2615210101` a
+`2615210170`, 10 distintos por curso, cada uno en un solo curso). No crea notas, asistencia, actas ni deudas, y no
+vacía nada: si la base ya tiene personas o periodos, se niega. `--inicio` no puede ser un periodo ya terminado.
+
+Solo variables de modo local: `DATABASE_URL` y `ENTORNO=produccion` (solo para esta terminal), `DEMO_PASSWORD`,
+`CLERK_SECRET_KEY` y `CLOUDINARY_*` del `.env` actual. Sin `FECHA_DEMO` al correr el comando (el paso 2 dice cómo): con la
+del demo puesta, «hoy» sería esa fecha y el seed se negaría con un `--inicio` posterior. Con `ENTORNO=produccion`, un
+`uv run python -m app.seed` olvidado en esa terminal se niega en vez de vaciar `sga_prod`.
+
+1. Crear la base, una vez: `docker compose exec db createdb -U sga sga_prod`.
+2. Apuntar esa terminal a ella (la variable de entorno pisa a `.env`), marcarla como producción y quitar la fecha del
+   demo. La URL es la de tu `.env` cambiando solo el nombre de la base a `sga_prod`; con la de `.env.example`:
+   `export DATABASE_URL="postgresql+asyncpg://sga:sga@localhost:5432/sga_prod" ENTORNO=produccion`.
+   Para la fecha, comenta o borra la línea `FECHA_DEMO` del `.env` (acuérdate de restaurarla para volver al demo), o
+   exporta `export FECHA_DEMO=<la fecha de hoy, AAAA-MM-DD>`. Exportarla vacía **no** sirve: una variable vacía se
+   ignora y gana el valor del `.env`.
+3. Migrar: `uv run alembic upgrade head` (`migrations/env.py` lee `settings.database_url`).
+4. Sembrar: `uv run python -m app.seed.produccion --inicio AAAA-MM-DD [--docentes]`; luego `python -m app.seed.reales <csv>`.
+5. Volver al demo: `unset DATABASE_URL ENTORNO FECHA_DEMO` (o cerrar esa terminal) y, si la comentaste, restaura la línea
+   `FECHA_DEMO` del `.env`: el demo la necesita. Sin las variables, todo apunta otra vez a `sga` y `ENTORNO` vuelve a
+   `desarrollo`.
+
+Opcional, con la misma `DATABASE_URL`: `uv run python -m app.seed.clerk --docentes` (si no se pasó `--docentes` al
+sembrar, o para reintentar si Clerk falló a medias) y `uv run python -m app.seed.cloudinary --todas` (sílabos
+genéricos; el material de ejemplo lo sube el docente).
+
+**Estudiantes reales.** El CSV vive **fuera de git** (el `.gitignore` ignora todo `*.csv`; nunca lo agregues a la
+fuerza) y trae `correo,nombres,apellido_paterno,apellido_materno`, con correos `@unac.edu.pe`. Por cada fila crea la
+persona, el estudiante (código desde `2615210201`), su matrícula en las 7 secciones y la deuda «Derecho de matrícula»
+(el cupo de 22 deja 10 ficticios + hasta 12 reales por sección); después crea su usuario en Clerk, sin contraseña:
+entra con el código que le llega al correo. Se puede repetir (lo que ya existe se salta). Se detiene sin tocar nada
+si una fila es inválida, si el correo no es `@unac.edu.pe`, si es el de un ficticio o si el cupo se llena.
+Necesita el seed de producción corrido y un periodo en curso (`--inicio` de hoy o antes).
+
+**Clerk compartido.** Se usa el Clerk de desarrollo actual, el mismo del demo. Las cuentas se buscan por `external_id`
+(= `persona.id`) y los ids de ambas bases pueden coincidir. Por eso nunca se toca una cuenta que ya exista con ese
+`external_id` y otro correo (el de la persona de esa base; en las cuentas de demo, `DEMO_CORREO_*`): con `--docentes` (y
+con `app.seed.clerk`) se salta con un `AVISO` y, al final, se dice cuántas se saltaron; los reales se detienen sin tocar
+esa cuenta (bórrala en Clerk o revisa el orden del CSV; los anteriores del CSV ya quedaron). El caso conocido es el Dr.
+Villanueva: es la persona 1 en `sga` y en `sga_prod`, pero su cuenta de demo usa `DEMO_CORREO_DOCENTE` y el docente de
+producción `jvillanueva@unac.edu.pe`, así que `--docentes` salta a `100001`, que no queda con `usuario` en `sga_prod`
+(entrar con esa cuenta da `403`). Para probar docentes en producción, usa `100002` a `100004`. Sin `--docentes` ni
+reales no se toca Clerk.
+
+**Instancia de Clerk de producción (futuro, sin construir).** Cuando haya servidor y dominio: una instancia aparte
+(sin Test mode) con **Invite-only**, el claim de sesión `{"external_id": "{{user.external_id}}"}` (Sessions › Customize
+session token), username opcional y solo numérico, Google con credenciales propias (en producción Clerk no presta las
+suyas) y su propia Secret key y PEM en las variables del servidor, con `ENTORNO=produccion`. Reconfirmar en Clerk sus
+límites de peticiones, que difieren de los de desarrollo.
 
 ## 8. Pruebas
 

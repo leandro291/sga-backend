@@ -19,7 +19,7 @@ from app.modules.programacion.models import (
     TemaSemana,
 )
 from app.seed import datos
-from app.seed.estructura import Estructura
+from app.seed.estructura import Estructura, PeriodoSeed
 from app.seed.personas import Personas
 
 
@@ -286,6 +286,18 @@ async def cargar(
         _asignar(plan, ocupacion[plan.periodo], pool[giro:] + pool[:giro], est, rng)
         turno += sin_docente
 
+    resultado = await insertar(session, est, planes, datos.PERIODO_ACTUAL)
+    por_curso: dict[tuple[str, int], list[SeccionSeed]] = defaultdict(list)
+    for s in resultado:
+        por_curso[(s.periodo, s.curso.id)].append(s)
+    return Programacion(resultado, dict(por_curso))
+
+
+async def insertar(
+    session: AsyncSession, est: Estructura, planes: list[_Plan], actual: str
+) -> list[SeccionSeed]:
+    """Inserta las secciones, grupos y horarios de planes ya asignados, y los temas y el
+    material del periodo `actual`. Devuelve las secciones en el orden de `planes`."""
     secciones = [
         Seccion(
             periodo_id=est.periodos[p.periodo].id,
@@ -367,12 +379,8 @@ async def cargar(
                 z.asistencia,
             )  # fmt: skip
         )
-    por_curso: dict[tuple[str, int], list[SeccionSeed]] = defaultdict(list)
-    for s in resultado:
-        por_curso[(s.periodo, s.curso.id)].append(s)
-
-    await _temas_y_material(session, est, resultado)
-    return Programacion(resultado, dict(por_curso))
+    await _temas_y_material(session, est.periodos[actual], resultado)
+    return resultado
 
 
 def _instante(fecha: date, hora: time) -> datetime:
@@ -380,10 +388,9 @@ def _instante(fecha: date, hora: time) -> datetime:
 
 
 async def _temas_y_material(
-    session: AsyncSession, est: Estructura, secciones: list[SeccionSeed]
+    session: AsyncSession, actual: PeriodoSeed, secciones: list[SeccionSeed]
 ) -> None:
-    """Temas de 2026B y, en las secciones del lienzo, enlaces y grabaciones."""
-    actual = est.periodos[datos.PERIODO_ACTUAL]
+    """Temas del periodo en curso y, en las secciones del lienzo, enlaces y clases."""
     hoy_ = hoy()
     temas, material = [], []
     for s in (s for s in secciones if s.periodo == actual.codigo):
@@ -427,4 +434,5 @@ async def _temas_y_material(
                 }
             )
     await session.execute(insert(TemaSemana), temas)
-    await session.execute(insert(Material), material)
+    if material:  # sin secciones del lienzo no hay grabaciones ni enlaces
+        await session.execute(insert(Material), material)
