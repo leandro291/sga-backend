@@ -1,7 +1,7 @@
 # feat: ver los cursos de cada plan de estudios (backend)
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/44
 - **Spec:** 2026-12-13-ver-cursos-por-plan.md
 
 ## Qué cambió
