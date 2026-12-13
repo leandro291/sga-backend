@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     cloudinary_cloud_name: str | None = None
     cloudinary_api_key: str | None = None
     cloudinary_api_secret: str | None = None
+    # Stripe en modo prueba (`app.core.pasarela`): sin ellas no hay pagos en línea.
+    stripe_secret_key: str | None = None
+    stripe_webhook_secret: str | None = None
+    # Página del front a la que Stripe devuelve tras pagar o cancelar.
+    pagos_url_retorno: str = "http://localhost:5173/deudas"
 
 
 settings = Settings()  # pyright: ignore[reportCallIssue]  # database_url llega del entorno

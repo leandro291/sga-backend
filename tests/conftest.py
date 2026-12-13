@@ -21,6 +21,9 @@ if not (_url.database or "").endswith("_test"):
         hide_password=False
     )
 settings.fecha_demo = date(2026, 12, 3)
+# Las claves de Stripe del .env no entran a pytest: ver la fixture `claves_falsas`.
+settings.stripe_secret_key = settings.stripe_webhook_secret = None
+settings.pagos_url_retorno = "http://localhost:5173/deudas"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -42,6 +45,12 @@ def base_de_pruebas() -> None:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.fixture
+def claves_falsas(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "stripe_secret_key", "sk_test_falsa")
+    monkeypatch.setattr(settings, "stripe_webhook_secret", "whsec_falso")
 
 
 @pytest.fixture
