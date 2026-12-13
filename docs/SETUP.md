@@ -247,6 +247,9 @@ aviso que Stripe manda al webhook. Solo hace falta para pagar: el resto de la AP
 | `STRIPE_WEBHOOK_SECRET` | `stripe listen --print-secret` (`whsec_…`) |
 | `PAGOS_URL_RETORNO` | opcional; solo si el front no está en `http://localhost:5173` |
 
+La tarjeta debe estar activada en los métodos de pago del sandbox (Dashboard › Settings › Payment methods); si no,
+«Pagar» responde `502`.
+
 No hace falta la clave publicable. Las claves no van a git ni al chat. Con una clave que no empiece con `sk_test_` o
 `rk_test_` (o si falta alguna de las dos), «Pagar» y el webhook responden `503`: una clave real nunca se usa.
 
