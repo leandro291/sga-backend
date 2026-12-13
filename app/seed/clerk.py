@@ -6,6 +6,10 @@ persona. Se puede repetir: busca cada cuenta por `external_id` y la actualiza.
 
 Con `--docentes` hace lo mismo con todos los docentes de la base (en vez de las dos
 cuentas de demo): su usuario es `100001`, `100002`... por orden de `persona.id`.
+
+Nunca toca una cuenta que ya exista con ese `external_id` pero con otro correo (es de
+otra persona: el demo y producción comparten Clerk y sus `persona.id` coinciden): la
+salta con un AVISO y, al final, dice cuántas saltó.
 """
 
 import argparse
@@ -72,6 +76,10 @@ async def codigos_de_docentes(session: AsyncSession) -> list[tuple[Persona, str]
     return [(d, str(100_000 + n)) for n, d in enumerate(docentes, 1)]
 
 
+class CuentaAjena(Exception):
+    """Clerk ya tiene una cuenta con ese `external_id` pero con otro correo."""
+
+
 async def asegurar_cuenta(
     clerk: Clerk,
     session: AsyncSession,
@@ -84,7 +92,8 @@ async def asegurar_cuenta(
 ) -> tuple[User, str]:
     """La cuenta de Clerk de la persona (se busca por `external_id`), creada o
     actualizada, y enlazada a su `usuario`. Sin `password` entra con código al correo.
-    No hace commit; devuelve la cuenta y `creada` o `ya existía`."""
+    No hace commit; devuelve la cuenta y `creada` o `ya existía`. Si la que existe no
+    tiene `correo`, lanza `CuentaAjena` antes de actualizar o enlazar nada."""
     encontrados = await clerk.users.list_async(
         request={"external_id": [str(persona.id)]}
     )
@@ -92,6 +101,10 @@ async def asegurar_cuenta(
         encontrados = encontrados.data
     if encontrados:
         usuario = encontrados[0]
+        if correo.lower() not in {
+            e.email_address.lower() for e in usuario.email_addresses
+        }:
+            raise CuentaAjena
         if username or password:
             usuario = await clerk.users.update_async(
                 user_id=usuario.id,
@@ -160,17 +173,26 @@ async def main(docentes: bool = False) -> None:
                     (rol, persona, CODIGOS[rol], correos[rol])
                     for rol, persona in (await personas_demo(session)).items()
                 ]
+            saltadas = 0
             for rol, persona, codigo, correo in cuentas:
-                usuario, estado = await asegurar_cuenta(
-                    clerk,
-                    session,
-                    persona,
-                    rol,
-                    raiz,
-                    correo,
-                    codigo,
-                    settings.demo_password,
-                )
+                try:
+                    usuario, estado = await asegurar_cuenta(
+                        clerk,
+                        session,
+                        persona,
+                        rol,
+                        raiz,
+                        correo,
+                        codigo,
+                        settings.demo_password,
+                    )
+                except CuentaAjena:
+                    saltadas += 1
+                    print(
+                        f"AVISO {rol} {codigo} (persona {persona.id}): Clerk ya tiene "
+                        "una cuenta con ese external_id y otro correo; se saltó."
+                    )
+                    continue
                 await session.commit()
                 correos_clerk = ", ".join(
                     e.email_address for e in usuario.email_addresses
@@ -180,6 +202,8 @@ async def main(docentes: bool = False) -> None:
                     f"(persona {persona.id}) · {correos_clerk} · {usuario.id} · "
                     f"usuario {codigo} · {estado}"
                 )
+            if saltadas:
+                print(f"{saltadas} cuenta(s) saltada(s): no se tocaron (ver AVISO).")
     except ClerkBaseError as e:
         raise SystemExit(f"Clerk rechazó la petición ({e.status_code}): {e}") from e
     finally:

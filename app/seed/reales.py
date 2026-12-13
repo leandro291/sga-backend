@@ -205,11 +205,18 @@ async def main(ruta: Path) -> None:
             await session.commit()
             raiz = await clerk.organizacion_raiz(session)
             for persona, codigo in alumnos:
-                usuario, estado = await clerk.asegurar_cuenta(
-                    cliente, session, persona, "estudiante", raiz, persona.correo
-                )
+                try:
+                    usuario, estado = await clerk.asegurar_cuenta(
+                        cliente, session, persona, "estudiante", raiz, persona.correo
+                    )
+                except clerk.CuentaAjena:
+                    raise SystemExit(
+                        f"Clerk ya tiene la cuenta del estudiante {codigo} con "
+                        f"external_id {persona.id} y otro correo: no se tocó. "
+                        "Bórrala en Clerk o revisa el orden del CSV."
+                    ) from None
                 await session.commit()
-                print(f"{codigo}: {persona.correo} · {usuario.id} · {estado}")
+                print(f"{codigo} · {usuario.id} · {estado}")
     except ClerkBaseError as e:
         raise SystemExit(f"Clerk rechazó la petición ({e.status_code}): {e}") from e
     finally:

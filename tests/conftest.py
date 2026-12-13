@@ -21,6 +21,8 @@ if not (_url.database or "").endswith("_test"):
         hide_password=False
     )
 settings.fecha_demo = date(2026, 12, 3)
+# `sembrar` se niega con ENTORNO=produccion: pytest siempre corre como desarrollo.
+settings.entorno = "desarrollo"
 # Las claves de Stripe del .env no entran a pytest: ver la fixture `claves_falsas`.
 settings.stripe_secret_key = settings.stripe_webhook_secret = None
 settings.pagos_url_retorno = "http://localhost:5173/deudas"

@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.db import Base
 from app.core.fecha import hoy
 
@@ -35,7 +36,10 @@ async def sembrar(session: AsyncSession) -> dict[str, int]:
     """Vacía las 34 tablas y las llena en una sola transacción.
 
     Devuelve cuántas filas quedaron en cada tabla. Si algo falla, la BD queda igual.
+    Con `ENTORNO=produccion` se niega sin tocar nada.
     """
+    if settings.entorno == "produccion":
+        raise SystemExit("ENTORNO=produccion: app.seed vacía la base y no corre aquí.")
     inicio = dict(datos.PERIODOS)[datos.PERIODO_ACTUAL]
     if not inicio <= hoy() <= inicio + timedelta(days=datos.DIAS_PERIODO):
         raise SystemExit(

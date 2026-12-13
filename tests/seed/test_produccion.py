@@ -1,7 +1,7 @@
-import runpy
 from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import cloudinary.uploader
@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.db import Base, engine, session_factory
-from app.seed import clerk, produccion, reales
+from app.seed import clerk, produccion, reales, sembrar
 from app.seed import cloudinary as seed_cloudinary
 from tests.seed.test_seed import VIOLACIONES, ClerkFalso
 
@@ -51,6 +51,14 @@ def clerk_falso(monkeypatch: pytest.MonkeyPatch) -> ClerkFalso:
 
 async def _uno(sesion: AsyncSession, sql: str) -> Any:
     return (await sesion.execute(text(sql))).scalar_one()
+
+
+def _ajena(falso: ClerkFalso, persona_id: int) -> SimpleNamespace:
+    """Una cuenta de otra persona (otro correo) bajo el `external_id` de esta base."""
+    correo = SimpleNamespace(email_address="otra.persona@gmail.com")
+    cuenta = SimpleNamespace(id="user_ajena", email_addresses=[correo])
+    falso.cuentas[str(persona_id)] = cuenta
+    return cuenta
 
 
 def _csv(ruta: Path, correos: list[str]) -> Path:
@@ -118,10 +126,13 @@ async def test_produccion_se_niega_con_un_inicio_que_no_sirve(sesion: AsyncSessi
     assert await _uno(sesion, "SELECT count(*) FROM persona") == 0
 
 
-def test_demo_se_niega_en_produccion(monkeypatch: pytest.MonkeyPatch):
+async def test_demo_se_niega_en_produccion(
+    sesion: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setattr(settings, "entorno", "produccion")
     with pytest.raises(SystemExit, match="ENTORNO=produccion"):
-        runpy.run_module("app.seed", run_name="__main__")
+        await sembrar(sesion)
+    assert await _uno(sesion, "SELECT count(*) FROM estudiante") == 70
 
 
 async def test_reales_idempotente(
@@ -174,6 +185,40 @@ async def test_docentes_con_cuenta_y_repetir_no_duplica(
         for usuario in usuarios
     ]
     assert await _uno(sesion, "SELECT count(*) FROM usuario") == 4
+
+
+async def test_reales_no_pisan_una_cuenta_ajena(
+    sesion: AsyncSession, clerk_falso: ClerkFalso, tmp_path: Path
+):
+    _ajena(clerk_falso, 75)  # el primer real será la persona 75
+    with pytest.raises(SystemExit, match="otro correo"):
+        await reales.main(_csv(tmp_path / "r.csv", [CORREO.format("real1")]))
+    assert clerk_falso.escrituras == []
+    assert await _uno(sesion, "SELECT count(*) FROM usuario") == 0
+
+
+async def test_docentes_saltan_una_cuenta_ajena(
+    sesion: AsyncSession,
+    clerk_falso: ClerkFalso,
+    capsys: pytest.CaptureFixture[str],
+):
+    ajena = _ajena(clerk_falso, 2)
+    await clerk.main(docentes=True)
+    await clerk.main(docentes=True)
+    # Solo los otros 3 se crean (y la segunda vez se actualizan); la ajena no cambia.
+    assert [e[0:2] for e in clerk_falso.escrituras] == [
+        (accion, usuario)
+        for accion in ("crear", "actualizar")
+        for usuario in ("100001", "100003", "100004")
+    ]
+    assert clerk_falso.cuentas["2"] is ajena
+    usuarios = "SELECT count(*) FROM usuario"
+    assert await _uno(sesion, usuarios) == 3
+    assert await _uno(sesion, f"{usuarios} WHERE clerk_user_id = 'user_ajena'") == 0
+    salida = capsys.readouterr().out
+    assert "AVISO docente 100002" in salida
+    assert "1 cuenta(s) saltada(s)" in salida
+    assert "otra.persona" not in salida
 
 
 async def test_silabos_de_todas_las_secciones(
