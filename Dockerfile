@@ -17,4 +17,5 @@ COPY . .
 
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
-CMD ["fastapi", "run"]
+# Migra antes de servir (una sola instancia). `fastapi run` lee PORT; sin la variable, 8000.
+CMD ["sh", "-c", "alembic upgrade head && exec fastapi run"]

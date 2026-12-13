@@ -222,7 +222,7 @@ claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
 | `uv run pyright` | tipos |
 | `uv run lint-imports` | verifica los límites entre capas y módulos |
-| `docker build -t sga-backend .` | construye la imagen de la API (Python 3.13, Pango, HarfBuzz y DejaVu); `.dockerignore` deja fuera `.env`, `.env.*` salvo `.env.example`, `.venv` y `tests`. Para correrla: `docker run -p 8000:8000 --env-file .env sga-backend` (con un `DATABASE_URL` alcanzable desde el contenedor) |
+| `docker build -t sga-backend .` | construye la imagen de la API (Python 3.13, Pango, HarfBuzz y DejaVu); `.dockerignore` deja fuera `.env`, `.env.*` salvo `.env.example`, `.venv`, `tests` y todo `*.csv`. Para correrla: `docker run -p 8000:8000 --env-file .env sga-backend` (con un `DATABASE_URL` alcanzable desde el contenedor). Al arrancar **aplica las migraciones** a esa base; escucha en `PORT` (8000 sin la variable) |
 
 **Clerk: pasos manuales (una vez).** En el Dashboard de la instancia de desarrollo `app_3N9VmMDn1ZDtAEE2jGBCGAOCDaB`:
 
@@ -329,8 +329,9 @@ Opcional, con la misma `DATABASE_URL`: `uv run python -m app.seed.clerk --docent
 sembrar, o para reintentar si Clerk falló a medias) y `uv run python -m app.seed.cloudinary --todas` (sílabos
 genéricos; el material de ejemplo lo sube el docente).
 
-**Estudiantes reales.** El CSV vive **fuera de git** (el `.gitignore` ignora todo `*.csv`; nunca lo agregues a la
-fuerza) y trae `correo,nombres,apellido_paterno,apellido_materno`, con correos `@unac.edu.pe`. Por cada fila crea la
+**Estudiantes reales.** Antes de poner a alguien en el CSV se le pide permiso (regla de datos, §10). El CSV vive
+**fuera de git** (el `.gitignore` ignora todo `*.csv`; nunca lo agregues a la fuerza) y trae
+`correo,nombres,apellido_paterno,apellido_materno`, con correos `@unac.edu.pe`. Por cada fila crea la
 persona, el estudiante (código desde `2615210201`), su matrícula en las 7 secciones y la deuda «Derecho de matrícula»
 (el cupo de 22 deja 10 ficticios + hasta 12 reales por sección); después crea su usuario en Clerk, sin contraseña:
 entra con el código que le llega al correo. Se puede repetir (lo que ya existe se salta). Se detiene sin tocar nada
@@ -378,7 +379,159 @@ async def test_mi_horario_sin_token_responde_401():
 
 ## 9. Ramas, commits y CI
 
-- `main` = producción, `develop` = desarrollo (por defecto). Cada cambio en `feature/<tema>` desde `develop`, PR a `develop`.
+- `main` = producción y rama por defecto; `develop` = integración, protegida (PR con CI verde y rama al día). Cada cambio en `feature/<tema>` desde `develop`, PR a `develop`; a `main` solo `develop`.
 - Commits con Conventional Commits en español: `feat: agrega endpoint de horario`.
 - CI (GitHub Actions): el workflow está en `.github/workflows/ci.yml`; en cada PR instala las librerías del sistema de WeasyPrint (`libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core`) y corre ruff (check y format --check), pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con un PostgreSQL de servicio cuya base se llama `sga_test` (`POSTGRES_DB` y `DATABASE_URL`).
 - El flujo de trabajo con agentes (spec → developer → reviewer) está en `CLAUDE.md` de la carpeta `Proyecto-SGA`.
+
+## 10. Despliegue
+
+Demo en línea: front `sga-intranet` en **Vercel**, API `sga-api` en **Render** (plan gratuito) y base en **Neon**
+(proyecto «SGA-PW-us», rama `main`, `aws-us-east-1`, PostgreSQL 18), ya migrada y sembrada con
+`app.seed.produccion`. Stripe en modo prueba, Clerk de desarrollo (la misma aplicación que en local) y sin dominio
+propio. El proyecto Neon anterior («SGA-PW») queda sin usar.
+
+**Datos.** Docentes y estudiantes del seed: ficticios. Los estudiantes que el director invita son **reales**: antes de
+ponerlos en el CSV se les pide permiso (avisando que es una demo), sus datos nunca entran a git, logs, PRs ni capturas,
+y se borran **en Neon, Clerk y Stripe** al terminar o si lo piden (ver «Borrar a un invitado»). A Cloudinary el
+estudiante no sube nada (el material lo sube el docente): no queda nada suyo allí.
+
+Los pasos van en orden y se hacen en los paneles. No pegar valores en git ni en el chat.
+
+### A. Publicar el código
+
+PR `develop` → `main` en cada repo, con **merge commit** (no squash). Render y Vercel despliegan solo `main`. Conviene
+proteger `main` en ambos (solo PR con CI).
+
+### B. Render
+
+Antes, en Neon › Connect: proyecto «SGA-PW-us», rama `main`, «Connection pooling» apagado. La cadena queda
+`postgresql+asyncpg://USUARIO:CLAVE@HOST/BASE?ssl=require` (host sin `-pooler`; ver «Base en Neon», §6).
+
+Luego: New › Blueprint › `sga-backend`, rama `main`. [`render.yaml`](../render.yaml) crea el servicio y el panel pide:
+
+| Variables | Valor |
+|---|---|
+| `DATABASE_URL` | la cadena de arriba |
+| `CLERK_JWT_KEY` | la PEM completa (Clerk › API keys); si el formulario no admite saltos de línea, editarla luego en Environment |
+| `CLERK_AUTHORIZED_PARTIES`, `CORS_ORIGINS` | `https://sga-intranet.vercel.app`, sin `/` final |
+| `PAGOS_URL_RETORNO` | `https://sga-intranet.vercel.app/deudas` |
+| `VERIFICAR_URL_BASE` | `https://sga-intranet.vercel.app/verificar` |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | los del `.env` local |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | `sk_test_…`; el `whsec_…` sale en D (primero, cualquier texto) |
+
+`https://sga-intranet.vercel.app` es la URL prevista del front: Vercel la deriva del nombre del proyecto (`sga-intranet`)
+y, si está ocupado, agrega un sufijo. Es la URL prevista; se confirma en C paso 5 (SETUP del front) y, si cambió, se
+corrigen las cuatro variables y se redespliega.
+
+`ENTORNO=produccion` ya va en el Blueprint. **No** crear `CLERK_SECRET_KEY`, `DEMO_*`, `FECHA_DEMO` ni `PORT`. Anotar
+la URL que Render muestre para el servicio (`https://….onrender.com`; el nombre exacto lo asigna Render): se usa en C y D.
+El panel solo pide estos valores al crear el Blueprint: después se cambian en Environment (una variable nueva en
+`render.yaml` hay que añadirla a mano).
+
+El contenedor corre `alembic upgrade head` antes de servir; si una migración falla, queda la versión anterior.
+
+### C. Vercel
+
+Add New › Project › `sga-frontend`, nombre `sga-intranet`, preset Vite. Variables de **Production**: `VITE_API_URL` (la
+URL de Render anotada en B, sin `/` final), `VITE_CLERK_PUBLISHABLE_KEY` (`pk_test_…`) y `ENABLE_EXPERIMENTAL_COREPACK` = `1`.
+Settings › Build and Deployment › Node.js **24.x** y volver a desplegar. Luego **confirmar la URL del front**
+(Settings › Domains): si no es `https://sga-intranet.vercel.app`, corregir en Render `CLERK_AUTHORIZED_PARTIES`,
+`CORS_ORIGINS`, `PAGOS_URL_RETORNO` y `VERIFICAR_URL_BASE`, y redesplegar. Cambiar una `VITE_*` exige redesplegar.
+Detalle (paso 5 incluido) en el SETUP del
+[front](https://github.com/leandro291/sga-frontend/blob/develop/docs/SETUP.md).
+
+### D. Stripe
+
+En el mismo sandbox de la clave: Webhooks › Create an event destination › Your account › payload **Snapshot** (no
+«Thin», que sale recomendado) › evento `checkout.session.completed` › Webhook endpoint ›
+`https://….onrender.com/api/v1/pagos/webhook`. Copiar su `whsec_…` (no es el de `stripe listen`) a
+`STRIPE_WEBHOOK_SECRET` en Render y redesplegar.
+
+### E. Cuentas
+
+Desde la máquina del director, con `CLERK_SECRET_KEY` y `DEMO_PASSWORD` en el `.env`. La base y los sílabos ya están.
+**Nunca `python -m app.seed` contra Neon** ni `pytest` en esta terminal. La `DATABASE_URL` va solo en la terminal, no en
+el `.env`; `FECHA_DEMO` no debe valer la del demo (§7, «Probar el seed sin tocar el demo»).
+
+```bash
+read -rs DATABASE_URL && export DATABASE_URL    # pegar la cadena de B: no se ve ni queda en el historial
+export ENTORNO=produccion FECHA_DEMO=$(TZ=America/Lima date +%F)
+uv run python -m app.seed.clerk --docentes      # se puede repetir
+uv run python -m app.seed.reales <csv>          # CSV fuera de git (§7, «Estudiantes reales»)
+unset DATABASE_URL ENTORNO FECHA_DEMO
+```
+
+`100001` se salta porque es la cuenta del demo local (§7, «Clerk compartido»). Los correos de los invitados no deben
+estar ya en otra cuenta de Clerk (p. ej. `DEMO_CORREO_*`). La salida de estos comandos no se pega en el chat, PRs ni
+issues: los errores muestran correos.
+
+### F. Clerk
+
+En Users, activar **Bypass Device Trust** en las cuentas de docentes que se vayan a enseñar: sus correos son ficticios y
+no reciben el código. Los reales entran con el código que llega a su correo.
+
+### Verificación
+
+1. `https://….onrender.com/api/v1/salud` → `200` con `base_datos: "ok"`; el log de Render muestra Alembic y el puerto
+   10000.
+2. Log de Vercel: Node 24 y pnpm 12. Abrir `/horario` directo y recargar: sin 404.
+3. En ventana privada, entrar como `100002`: carga el inicio, sin errores de CORS ni `401` en la consola.
+4. Entrar como el estudiante de demo (real): «Mi horario», matrícula y constancia en PDF; el QR abre
+   `/verificar/{código}`.
+5. Docente: descargar un sílabo (Cloudinary).
+6. Con ese estudiante, «Pagar» el derecho de matrícula con `4242 4242 4242 4242`: vuelve a `/deudas`, queda pagada y
+   Stripe marca el evento `200`.
+7. Tras 20 min sin uso, abrir la app: responde en alrededor de 1 min.
+
+No guardar en git ni en PRs capturas o logs con datos del estudiante real.
+
+### Límites de la demo
+
+- Render duerme a los 15 min sin tráfico y tarda ~1 min en despertar; Neon, a los 5 min. Si el aviso de Stripe llega
+  con la API dormida, en sandbox reintenta 3 veces en unas horas; también se puede usar «Resend».
+- El Clerk es el mismo que en local: `app.seed.clerk` en local puede cambiar la contraseña de una cuenta en línea con el
+  mismo `external_id` y correo. Límite: 100 usuarios.
+- Cuotas gratuitas: Neon, 100 CU-horas al mes; Render, 750 horas.
+
+**Volver atrás:** redesplegar la versión anterior en Render o Vercel. Las migraciones no se deshacen solas.
+
+### Borrar a un invitado
+
+A mano (no hay comando), al terminar la demo o si lo pide:
+
+1. Clerk › Users: borrar su cuenta.
+2. Stripe (sandbox) › Customers: borrar el cliente con su correo (solo existe si pulsó «Pagar»; `app/core/pasarela.py`
+   lo crea con su correo y nombre). Borrar el cliente quita sus tarjetas. Límite conocido: no está confirmado que los
+   PaymentIntents o las sesiones de Checkout de prueba conserven el correo, ni que borrar el cliente los limpie;
+   revisar en el Dashboard (Payments) que no muestren su correo.
+3. Neon › SQL Editor (proyecto «SGA-PW-us», rama `main`): correr esto con su correo, en minúsculas. Es una sola
+   transacción; no guardar la consulta con el correo y borrar la entrada del historial del editor.
+
+   ```sql
+   DO $$
+   DECLARE
+     p int := (SELECT persona_id FROM estudiante JOIN persona ON persona.id = persona_id
+               WHERE correo = 'CORREO@unac.edu.pe');
+     m int[] := ARRAY(SELECT id FROM matricula WHERE estudiante_id = p);
+     d int[] := ARRAY(SELECT id FROM detalle_matricula WHERE matricula_id = ANY(m));
+   BEGIN
+     IF p IS NULL THEN RAISE EXCEPTION 'No hay un estudiante con ese correo'; END IF;
+     DELETE FROM asistencia WHERE detalle_id = ANY(d);
+     DELETE FROM calificacion WHERE detalle_id = ANY(d);
+     DELETE FROM detalle_matricula_grupo WHERE detalle_id = ANY(d);
+     DELETE FROM detalle_matricula WHERE id = ANY(d);
+     DELETE FROM documento WHERE matricula_id = ANY(m);
+     DELETE FROM matricula WHERE id = ANY(m);
+     DELETE FROM pago WHERE deuda_id IN (SELECT id FROM deuda WHERE persona_id = p);
+     DELETE FROM deuda WHERE persona_id = p;
+     DELETE FROM usuario_rol WHERE usuario_id IN (SELECT id FROM usuario WHERE persona_id = p);
+     DELETE FROM usuario WHERE persona_id = p;
+     DELETE FROM estudiante WHERE persona_id = p;
+     DELETE FROM persona WHERE id = p;
+   END $$;
+   ```
+
+4. Quitar su fila del CSV (o `app.seed.reales` lo vuelve a crear).
+
+La auditoría queda: solo guarda ids y estados.
