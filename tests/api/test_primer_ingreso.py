@@ -227,6 +227,19 @@ async def test_nombres_faltantes_usan_el_correo(bd: AsyncSession):
     assert r.json()["nombres"] == "ana.paz"
 
 
+async def test_apellidos_se_parten_en_la_primera_palabra_y_se_recortan(
+    bd: AsyncSession,
+):
+    r = await _yo(_claims(apellidos="  De  la Cruz   Soto ", nombres="N" * 300))
+    assert r.status_code == 200
+    cuerpo = r.json()
+    assert (cuerpo["apellido_paterno"], cuerpo["apellido_materno"]) == (
+        "De",
+        "la Cruz   Soto",
+    )
+    assert cuerpo["nombres"] == "N" * 100
+
+
 # --- Sin rol, rol inválido, sin sub ---
 
 
@@ -284,6 +297,7 @@ async def test_correo_no_verificado_no_entra_ni_crea(bd: AsyncSession, verificad
         "a na@unac.edu.pe",
         "{{user.primary_email_address}}",
         ["ana@unac.edu.pe"],
+        "\u212aaren@unac.edu.pe",  # signo Kelvin: `.lower()` lo volvería «k»
     ],
 )
 async def test_correo_fuera_de_dominio_no_entra_ni_crea(bd: AsyncSession, correo: Any):
@@ -433,12 +447,21 @@ async def test_doble_ingreso_de_dos_cuentas_da_codigos_distintos(bd: AsyncSessio
 # --- Sin periodo ---
 
 
-@pytest.mark.parametrize("rol", ["estudiante", "docente"])
-async def test_sin_periodo(bd: AsyncSession, monkeypatch: pytest.MonkeyPatch, rol: str):
+async def test_sin_periodo_el_estudiante_da_503_y_no_crea(
+    bd: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setattr(settings, "fecha_demo", date(2030, 1, 1))
     antes = await _conteos(bd)
-    assert (await _yo(_claims(rol))).status_code == 503
+    assert (await _yo(_claims("estudiante"))).status_code == 503
     assert await _conteos(bd) == antes
+
+
+async def test_sin_periodo_el_docente_entra(
+    bd: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "fecha_demo", date(2030, 1, 1))
+    r = await _yo(_claims("docente"))
+    assert r.status_code == 200 and r.json()["roles"] == ["docente"]
 
 
 # --- Solo /yo crea ---

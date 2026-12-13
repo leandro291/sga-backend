@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     SesionBD,
@@ -32,6 +33,8 @@ _CORREO = re.compile(r"[a-z0-9._%+-]{1,64}@unac\.edu\.pe")
 # Serializa las altas: dos ingresos a la vez del mismo `sub` y el código secuencial.
 _CANDADO_DE_ALTAS = 0x53474101
 _GRADO_DEL_DOCENTE = "Lic."
+# Los nombres vienen de un claim que la persona edita: se recortan.
+_LARGO_MAXIMO = 100
 
 
 def _texto(valor: Any) -> str | None:
@@ -48,21 +51,27 @@ def _correo(claims: dict[str, Any]) -> str:
     verificado = claims.get("email_verified")
     if not (verificado is True or _texto(verificado) == "true"):
         raise prohibido()
-    correo = (_texto(claims.get("email")) or "").lower()
-    if not _CORREO.fullmatch(correo):
+    correo = _texto(claims.get("email")) or ""
+    # `isascii` antes de `lower`: «K» (signo Kelvin) pasa a «k» y daría otro correo.
+    if not correo.isascii() or not _CORREO.fullmatch(correo.lower()):
         raise prohibido()
-    return correo
+    return correo.lower()
 
 
 def _nombres(claims: dict[str, Any], correo: str) -> tuple[str, str, str]:
     """Nombres (o la parte local del correo), apellido paterno (la 1ª palabra) y materno
     (el resto, puede ir vacío)."""
     nombres = _texto(claims.get("nombres")) or correo.split("@")[0]
-    paterno, _, materno = (_texto(claims.get("apellidos")) or "").partition(" ")
-    return nombres, paterno, materno.strip()
+    apellidos = (_texto(claims.get("apellidos")) or "").split(maxsplit=1)
+    paterno, materno = (apellidos + ["", ""])[:2]
+    return (
+        nombres[:_LARGO_MAXIMO].strip(),
+        paterno[:_LARGO_MAXIMO],
+        materno[:_LARGO_MAXIMO].strip(),
+    )
 
 
-async def _dar_de_alta(session: SesionBD, claims: dict[str, Any], rol: str) -> Yo:
+async def _dar_de_alta(session: AsyncSession, claims: dict[str, Any], rol: str) -> Yo:
     sub = claims["sub"]
     correo = _correo(claims)
     nombres, paterno, materno = _nombres(claims, correo)
@@ -72,12 +81,6 @@ async def _dar_de_alta(session: SesionBD, claims: dict[str, Any], rol: str) -> Y
     if yo is None:
         if await identidad.persona_con_correo(session, correo) is not None:
             raise prohibido()  # no se vincula ni se duplica una persona existente
-        periodo = await programacion.periodo_actual(session)
-        if periodo is None:
-            raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "No hay un periodo en curso. Inténtalo más tarde.",
-            )
         try:
             if rol == "docente":
                 persona_id = await identidad.crear_docente(
@@ -90,6 +93,13 @@ async def _dar_de_alta(session: SesionBD, claims: dict[str, Any], rol: str) -> Y
                     await estructura_academica.departamento_id(session),
                 )
             else:
+                # Solo el estudiante usa el periodo (ingreso y código); el docente no.
+                periodo = await programacion.periodo_actual(session)
+                if periodo is None:
+                    raise HTTPException(
+                        status.HTTP_503_SERVICE_UNAVAILABLE,
+                        "No hay un periodo en curso. Inténtalo más tarde.",
+                    )
                 persona_id = await matricula.crear_estudiante(
                     session,
                     nombres,

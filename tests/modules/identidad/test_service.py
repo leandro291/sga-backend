@@ -9,6 +9,7 @@ from app.modules.identidad.service import (
     crear_docente,
     enlazar_usuario,
     es_docente,
+    nombre_completo,
     nombres_con_apellidos,
     nombres_de_docentes,
     persona_con_correo,
@@ -58,4 +59,13 @@ async def test_crear_docente_y_buscar_por_sub(sesion_demo: AsyncSession):
     assert await buscar_por_sub(sesion_demo, "otro") is None
     assert await persona_con_correo(sesion_demo, "APAZ@unac.edu.pe") == persona_id
     assert await es_docente(sesion_demo, persona_id)
+    await sesion_demo.rollback()
+
+
+@pytest.mark.anyio
+async def test_nombre_completo_sin_materno_no_deja_espacio(sesion_demo: AsyncSession):
+    alumna = (await personas_demo(sesion_demo))["estudiante"]
+    assert await nombre_completo(sesion_demo, alumna.id) == "Alejandra Quispe Huamán"
+    alumna.apellido_materno = ""
+    assert await nombre_completo(sesion_demo, alumna.id) == "Alejandra Quispe"
     await sesion_demo.rollback()

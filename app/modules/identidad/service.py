@@ -55,7 +55,8 @@ async def buscar_por_sub(session: AsyncSession, clerk_user_id: str) -> Yo | None
 async def nombre_completo(session: AsyncSession, persona_id: int) -> str:
     """«Alejandra Quispe Huamán»: nombres, apellido paterno y materno."""
     persona = await session.get_one(Persona, persona_id)
-    return f"{persona.nombres} {persona.apellido_paterno} {persona.apellido_materno}"
+    partes = (persona.nombres, persona.apellido_paterno, persona.apellido_materno)
+    return " ".join(p for p in partes if p)
 
 
 async def cliente_de_pagos(
