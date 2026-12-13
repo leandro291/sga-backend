@@ -35,6 +35,7 @@ from app.modules.matricula.exceptions import (
 from app.modules.matricula.schemas import (
     Borrador,
     CursosEstudiante,
+    DeudaEstudiante,
     InicioEstudiante,
     Matricula,
 )
@@ -234,6 +235,19 @@ async def inicio_estudiante(
 ) -> InicioEstudiante:
     """La portada: clases de hoy, matrícula en curso, deuda y la siguiente matrícula."""
     return await matricula.inicio_estudiante(session, estudiante.persona_id)
+
+
+@api_router.get(
+    "/estudiante/deuda",
+    response_model=DeudaEstudiante,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def deuda_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> DeudaEstudiante:
+    """Si el estudiante tiene deuda pendiente (la ventana «Deudas y pagos»)."""
+    return await matricula.deuda_del_estudiante(session, estudiante.persona_id)
 
 
 @api_router.get(

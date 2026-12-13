@@ -285,7 +285,8 @@ COHORTES = (
     ("2026A", 10, 2026, "26", 101),
     ("2026B", 10, 2026, "26", 201),
 )
-DEUDA_CADA = 10  # uno de cada diez estudiantes (≈ 10 %) tiene deuda pendiente
+# Uno de cada diez estudiantes (9 de 90) tiene deuda pendiente; Alejandra no debe.
+DEUDA_CADA = 10
 
 # Notas docente: los 22 alumnos de ISEE504 02S (código, apellido paterno, materno,
 # nombres, notas de U1 a U3, nota de U4 o None si falta). Todos ingresaron en 2024B.
