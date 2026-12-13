@@ -30,8 +30,10 @@ from app.modules.matricula.models import (
 from app.modules.pagos.models import ConceptoPago
 from app.modules.programacion.models import Periodo
 from app.seed import clerk, datos, estructura
+from app.seed.estructura import Estructura
 from app.seed.personas import _correo
 from app.seed.programacion import (
+    SeccionSeed,
     _asignar,
     _Ocupacion,
     _piezas_del_curso,
@@ -90,6 +92,41 @@ async def matricular(
         for g in grupos
     )
     await session.flush()
+
+
+async def armar_secciones(
+    session: AsyncSession,
+    est: Estructura,
+    planes: list[_Plan],
+    periodo: str,
+    ocupacion: _Ocupacion,
+    rng: random.Random,
+) -> list[SeccionSeed]:
+    """Asigna días, franjas y aulas sin cruces (contra lo puesto en `ocupacion`) e
+    inserta las secciones del `periodo` con sus grupos y horarios, y las 4 unidades y
+    la fórmula general de cada una. Devuelve las secciones en el orden de `planes`."""
+    for plan in planes:
+        _asignar(plan, ocupacion, [], est, rng)
+    secciones = await insertar(session, est, planes, periodo)
+    session.add_all(
+        Unidad(seccion_id=s.id, numero=u, nombre=f"Unidad {u}")
+        for s in secciones
+        for u in range(1, 5)
+    )
+    await session.flush()
+    session.add_all(
+        Evaluacion(
+            seccion_id=s.id,
+            codigo=cod,
+            nombre=nombre,
+            peso=peso,
+            unidad_numero=unidad,
+            publicada_en=None,
+        )
+        for s in secciones
+        for cod, nombre, peso, unidad in datos.FORMULA_GENERAL
+    )
+    return secciones
 
 
 async def sembrar_produccion(session: AsyncSession, inicio: date) -> dict[str, int]:
@@ -174,29 +211,7 @@ async def sembrar_produccion(session: AsyncSession, inicio: date) -> dict[str, i
         _Plan(codigo, c, "01S", codigo, 0, docentes[i // 2].id, _piezas_del_curso(c))
         for i, c in enumerate(cursos)
     ]
-    ocupacion = _Ocupacion()
-    for plan in planes:
-        _asignar(plan, ocupacion, [], est, rng)
-    secciones = await insertar(session, est, planes, codigo)
-
-    session.add_all(
-        Unidad(seccion_id=s.id, numero=u, nombre=f"Unidad {u}")
-        for s in secciones
-        for u in range(1, 5)
-    )
-    await session.flush()
-    session.add_all(
-        Evaluacion(
-            seccion_id=s.id,
-            codigo=cod,
-            nombre=nombre,
-            peso=peso,
-            unidad_numero=unidad,
-            publicada_en=None,
-        )
-        for s in secciones
-        for cod, nombre, peso, unidad in datos.FORMULA_GENERAL
-    )
+    secciones = await armar_secciones(session, est, planes, codigo, _Ocupacion(), rng)
     session.add_all(
         ConceptoPago(nombre=nombre, monto_centimos=monto, moneda=datos.MONEDA)
         for nombre, monto in datos.CONCEPTOS

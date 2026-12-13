@@ -61,6 +61,18 @@ async def nombre_plan(session: AsyncSession, plan_id: int) -> str:
     return (await session.get_one(PlanEstudios, plan_id)).nombre
 
 
+async def plan_vigente_reciente(session: AsyncSession) -> int:
+    """El `id` del plan vigente con `vigente_desde` más reciente (hoy, el 2026)."""
+    return (
+        await session.execute(
+            select(PlanEstudios.id)
+            .where(PlanEstudios.estado == "vigente")
+            .order_by(PlanEstudios.vigente_desde.desc(), PlanEstudios.id.desc())
+            .limit(1)
+        )
+    ).scalar_one()
+
+
 async def nombres_de_cursos(session: AsyncSession, ids: list[int]) -> dict[int, str]:
     """El nombre de cada curso por su `id`; `{}` sin ids."""
     filas = await session.execute(

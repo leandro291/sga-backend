@@ -26,7 +26,7 @@ sga-backend/
 │   ├── core/                # configuración, base de datos, fecha (`hoy()`, `ahora()`), Clerk (`clerk.py`), Excel (`excel.py`), Cloudinary (`archivos.py`), Stripe (`pasarela.py`), errores (*)
 │   ├── modules/             # un paquete por dominio (sección 2)
 │   │   └── constancias/     # `pdf.py` (`qr_svg`, `renderizar`, `generar_pdf`), `service.py`, `exceptions.py` y `templates/` (`base.html`, `constancia.html`, `reconocimiento.html`)
-│   └── seed/                # datos ficticios: `python -m app.seed`; cuentas de demo en Clerk: `python -m app.seed.clerk`; sílabos de demo: `python -m app.seed.cloudinary`; seed sin vaciar: `python -m app.seed.produccion` y `python -m app.seed.reales` (SETUP §7)
+│   └── seed/                # datos ficticios: `python -m app.seed`; cuentas de demo en Clerk: `python -m app.seed.clerk`; sílabos de demo: `python -m app.seed.cloudinary`; seed sin vaciar: `python -m app.seed.produccion`, `python -m app.seed.reales` y `python -m app.seed.primer_ciclo` (SETUP §7)
 └── tests/                   # replica la estructura de modules/; `conftest.py` fija la base `_test`
 ```
 
@@ -146,24 +146,45 @@ El backend solo verifica el token; no emite tokens ni guarda contraseñas.
   en cada petición. El front envía `Authorization: Bearer`; `api/deps.py` lo toma con `HTTPBearer(auto_error=False)`
   (el candado de `/docs`). No se usa `authenticate_request_async`: el token ya llega separado y así no se aceptan
   cookies `__session`. Si falta `CLERK_JWT_KEY`, `500` (error de configuración, no de token).
-- El token lleva solo el claim `external_id` (el `persona.id`), puesto en el panel de Clerk (Sessions → Customize
-  session token): `{"external_id": "{{user.external_id}}"}`. El correo sale de `persona`.
-- `usuario_actual` busca la fila `usuario` por `external_id` y exige que su `clerk_user_id` sea el `sub` del token.
-  `401`: falta el token o no es válido (con `WWW-Authenticate: Bearer`). `403`: sin `external_id`, cuenta sin
-  enlazar, `sub` distinto o rol que falta o sin su fila de subtipo (regla 9). El `detail` no dice el motivo técnico.
+- Claims propios (Sessions → Customize session token, ~250 bytes de los 1,2 KB que Clerk deja): `external_id`, `rol`
+  (`{{user.public_metadata.rol}}`), `email`, `email_verified`, `nombres` y `apellidos`. El rol sale **solo** de la
+  metadata **pública** (solo se escribe desde el backend de Clerk); la `unsafe_metadata` la edita el usuario y nunca se
+  lee. Solo `estudiante` y `docente` valen: cualquier otra cosa (nulo, lista, shortcode sin resolver) es «sin rol».
+- `usuario_actual` (`api/deps.py`, `identificar`) tiene dos caminos y **nunca escribe**. Con `external_id` numérico (las
+  cuentas del seed): busca el `usuario` por él y exige que su `clerk_user_id` sea el `sub`; si el token trae un `rol`
+  válido, debe ser el único de la base. Sin `external_id` (nulo o vacío): busca el `usuario` por `sub` y exige un `rol`
+  válido igual al de la base. `401`: falta el token o no es válido (con `WWW-Authenticate: Bearer`). `403`: sin `sub`,
+  cuenta sin enlazar, `sub` distinto, rol que falta, distinto o sin su fila de subtipo (regla 9), o ambos roles. El
+  `detail` no dice el motivo técnico.
+- **Solo `GET /yo` crea** (`api/primer_ingreso.py`, `usuario_que_se_crea`): sin cuenta y con `rol` válido, exige
+  `email_verified` (bool `True` o texto `"true"`) y un correo `@unac.edu.pe`, toma `pg_advisory_xact_lock`, relee por
+  `sub` (cubre el doble ingreso y el código secuencial), rechaza con `403` un correo que ya es de una persona (no se
+  vincula ni se duplica) y crea persona, subtipo, `usuario` y `usuario_rol` en una transacción con un solo `commit`
+  (`IntegrityError` → rollback → `403`). Estudiante: `matricula.service.crear_estudiante` (plan vigente más reciente,
+  sede única, `programacion.periodo_de_matricula` (solo el estudiante lo pide): ese es su periodo de ingreso y su `AA`,
+  así su primer ciclo es el 1; código `AA15210NNN` desde el 301, sin matrícula) y, en la misma transacción, su deuda
+  del derecho de matrícula (`pagos.service.emitir_derecho_de_matricula`: monto y moneda del `concepto_pago`, nunca de un
+  claim; código `{código}-{AA}{A|B}-0001`; emitida hoy y vence `max(plazo_fin, hoy)`; no repite). Docente: `identidad.service.crear_docente`
+  (grado `Lic.`, el departamento de la estructura). Sin periodo de matrícula o sin el concepto, el estudiante recibe `503`
+  («No hay una matrícula abierta. Inténtalo más tarde.»), con rollback y nada creado; el docente entra. El periodo lo
+  siembra `app.seed.primer_ciclo` (SETUP §7); sin cupo, `409`. Con deuda no se completa la matrícula (regla 3). El correo debe ser ASCII y los nombres se recortan a 100. Quitar el `rol` en Clerk
+  corta el acceso nuevo en ≤1 min (el token se renueva cada 60 s); el registro queda.
 - Permisos: en el MVP, el permiso es el propio rol. Cada endpoint declara `requiere_rol("docente")` (alias
   `UsuarioActual` para leer a la persona). La regla 9 la combina `api/deps.py` con `identidad.service.es_docente` y
   `matricula.service.es_estudiante`: `identidad` no puede importar `matricula`. `GET /api/v1/yo` devuelve la persona
   y sus roles válidos; el front solo los usa para ocultar menús.
-- Modo **Invite-only** (`restricted`): nadie se registra solo. Sin webhooks ni correo de invitación: la persona
-  existe primero en nuestra BD y `uv run python -m app.seed.clerk` crea su usuario en Clerk (con `external_id`, el
-  correo verificado, su código como username y la contraseña de `DEMO_PASSWORD`) y su `usuario` y `usuario_rol` (con
-  la organización raíz). Si la cuenta ya existe, le actualiza username y contraseña sin cerrar sus sesiones. Una
-  invitación de Clerk no admite `external_id`.
+- Modo **Invite-only** (`restricted`): nadie se registra solo. El director crea el usuario en Clerk (correo
+  `@unac.edu.pe` verificado, nombres y apellidos) y le escribe el `rol` en la metadata pública; la API no llama a Clerk
+  (sin `CLERK_SECRET_KEY` en el servidor) y crea el registro en el primer ingreso (SETUP §7, «Dar de alta a alguien con
+  rol»). Las cuentas de demo y reales siguen naciendo por `app.seed.clerk`, que sí crea el usuario de Clerk con su
+  `external_id`, el correo verificado, su código como username y la contraseña de `DEMO_PASSWORD`, y su `usuario` y
+  `usuario_rol` (con la organización raíz). Si la cuenta ya existe, le actualiza username y contraseña sin cerrar sus
+  sesiones. Una invitación de Clerk no admite `external_id`.
 - Se entra con **Google**, o con **código y contraseña**; el código enviado al correo sigue funcionando. Google solo
-  deja entrar a cuentas que ya existen (Clerk lo vincula a la del mismo correo verificado). El código del estudiante es
+  deja entrar a cuentas que ya existen (Clerk lo vincula a la del mismo correo verificado). Los usuarios del alta con
+  rol no tienen username: entran con Google o con correo y contraseña. El código del estudiante es
   `estudiante.codigo` (10 dígitos); el del docente (6 dígitos, desde `100001`) vive solo en Clerk, sin columna en la
-  base. La API no distingue cómo entró: identifica a la persona por `external_id`. La contraseña la guarda Clerk.
+  base. La API no distingue cómo entró: identifica a la persona por `external_id` o, sin él, por `sub`. La contraseña la guarda Clerk.
 - Solo los dos usuarios de demostración (Alejandra Quispe y el Dr. Villanueva) tienen cuenta; el resto del seed son
   personas sin cuenta. Sus correos van en `DEMO_CORREO_ESTUDIANTE` y `DEMO_CORREO_DOCENTE` (solo en el `.env`): por
   ejemplo, alias de un buzón propio (`nombre+estudiante@unac.edu.pe`, `nombre+docente@unac.edu.pe`) o, sin buzón,
@@ -244,10 +265,10 @@ suba si la BD no responde, y cierra el engine; CORS), `app/api/router.py`
 `evaluacion/service.py` (`material_del_docente`, `material_del_estudiante`, `selector_de_secciones`, `alumnos_con_notas`) y `schemas.py` (`MaterialDocente`, `MaterialEstudiante`, `SeccionesDocente`, `NotasDeSeccion` y sus partes), y `evaluacion/formula.py` (`formula_de_seccion`, `guardar_formula`, el catálogo y sus esquemas y excepciones) `evaluacion/notas.py` (`registro_de_notas`, `guardar_notas`, `notas_xlsx`, sus esquemas y excepciones), `evaluacion/publicacion.py` (`publicar_unidad`) y `evaluacion/actas.py` (`cerrar_actas_vencidas`, `acta_cerrada`; `app/main.py` la llama al arrancar); `asistencia/service.py` (`asistencia_de_seccion`, `esta_inhabilitado`), `asistencia/sesiones.py` (`sesiones_de_seccion`, `sesion_de_seccion`, `guardar_sesion`, `MarcasNuevas`, `SesionBloqueada`, `MarcasInvalidas`) y `schemas.py` (`AsistenciaDeSeccion`, `Sesion`, `SesionesDeSeccion`, `SesionDetalle`, `AlumnoDeSesion`, `AsistenciaEstudiante` y sus partes) y `asistencia/estudiante.py` (`asistencia_del_estudiante`, que usa `matricula.detalles_matriculados` y `programacion.bloques_del_alumno`); `constancias/pdf.py` (`qr_svg`, `renderizar`, `generar_pdf`), `constancias/templates/` (`base.html`, `constancia.html`, `reconocimiento.html`), `constancias/service.py`
 (`emitir_documento`, `constancia_pdf`, `reconocimiento_pdf`, `verificar`), `schemas.py` (`Verificacion`) y `exceptions.py` (`SinReconocimiento`); `migrations/` con las migraciones de las 34 tablas vigentes de
 [MODELO-DATOS.md](MODELO-DATOS.md), la inicial, la que baja el tope de `material.bytes` a 10 MB (`9083c8378926`), la que crea los pagos y borra la deuda fija (`20e8a25b6315`), y el plugin `alembic.ext.checkconstraint_byname`; `app/seed/` (`datos`, `estructura`,
-`personas`, `programacion`, `matricula`, `evaluacion` y los comandos `clerk`, `cloudinary`, `produccion` y `reales`: ver SETUP §7); `tests/conftest.py` (base
+`personas`, `programacion`, `matricula`, `evaluacion` y los comandos `clerk`, `cloudinary`, `produccion`, `reales` y `primer_ciclo`: ver SETUP §7); `tests/conftest.py` (base
 `_test`, migración, la sesión `sesion_demo` y las fixtures `matricula_2026b_alejandra`, `en_borrador`, `cuentas`, `documentos_limpios`, `villanueva`, `secciones_2026b`, `fijar_deuda` y `claves_falsas`), `tests/api/test_salud.py`, `tests/api/test_yo.py`,
 `tests/api/test_verificar.py`, `tests/api/test_material.py`, `tests/api/test_docente_material.py`, `tests/api/test_estudiante_material.py`, `tests/api/test_docente_secciones.py`, `tests/api/test_formula.py`, `tests/api/test_notas.py`, `tests/api/test_publicar.py`, `tests/modules/evaluacion/test_publicacion.py`, `tests/api/test_material_enlaces.py`, `tests/api/test_material_editar.py`, `tests/api/conftest.py`, `tests/api/test_matricula.py`, `tests/api/test_estudiante_inicio.py`, `tests/api/test_estudiante_deuda.py`, `tests/api/test_pagar.py`, `tests/api/test_webhook_pagos.py`, `tests/core/test_pasarela.py`, `tests/api/test_docente_inicio.py`, `tests/api/test_estudiante_cursos.py`, `tests/api/test_estudiante_horario.py`, `tests/api/test_constancia.py`, `tests/api/test_reconocimiento.py`, `tests/modules/{estructura_academica,planes_estudio,programacion}/test_service.py`, `tests/modules/programacion/test_inicio_docente.py`, `tests/modules/matricula/{test_inicio,test_constancia,test_alumnos,test_detalles}.py`, `tests/modules/identidad/test_service.py`, `tests/modules/evaluacion/test_service.py`, `tests/api/test_asistencia_sesiones.py`, `tests/api/test_estudiante_asistencia.py`, `tests/modules/asistencia/test_service.py`, `tests/modules/auditoria/test_auditoria.py`,
-`tests/modules/constancias/test_service.py`, `tests/modules/constancias/test_reconocimiento.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py`, `tests/seed/test_cloudinary.py`, `tests/seed/test_produccion.py` y `tests/test_migracion.py`;
+`tests/modules/constancias/test_service.py`, `tests/modules/constancias/test_reconocimiento.py`, `tests/core/test_fecha.py`, `tests/core/test_excel.py`, `tests/seed/test_seed.py`, `tests/seed/test_cloudinary.py`, `tests/seed/test_produccion.py`, `tests/seed/test_primer_ciclo.py`, `tests/modules/pagos/test_emitir.py` y `tests/test_migracion.py`;
 `docker-compose.yml`; `Dockerfile`, `.dockerignore` y `render.yaml`; `.github/workflows/ci.yml` (en cada PR: instala Pango, HarfBuzz y
 DejaVu, y corre ruff, pyright, lint-imports, la migración arriba, abajo y arriba más `alembic check`, y pytest con PostgreSQL de servicio). Dependencias: `fastapi[standard]`, `pydantic-settings`,
 `sqlalchemy[asyncio]`, `asyncpg`, `alembic`, `clerk-backend-api`, `stripe[async]`, `weasyprint`, `jinja2`, `segno`, `openpyxl`, `cloudinary` y, de desarrollo, `pytest`, `httpx`, `ruff`, `pyright`, `import-linter`.

@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.api.docente import router as router_docente
 from app.api.pagos import router as router_pagos
+from app.api.primer_ingreso import usuario_que_se_crea
 from app.modules.asistencia.estudiante import asistencia_del_estudiante
 from app.modules.asistencia.schemas import AsistenciaEstudiante
 from app.modules.constancias import service as constancias
@@ -77,11 +78,22 @@ async def salud(session: SesionBD, response: Response) -> Salud:
     return Salud(api="ok", base_datos="ok")
 
 
-@api_router.get("/yo", response_model=Yo)
-async def yo(
-    usuario: Annotated[Yo, Depends(requiere_rol("estudiante", "docente"))],
-) -> Yo:
-    """La persona que inició sesión y sus roles (el front los usa para sus menús)."""
+@api_router.get(
+    "/yo",
+    response_model=Yo,
+    responses={
+        401: {"description": "Inicia sesión para continuar."},
+        403: {"description": "Sin rol, rol distinto al registrado o correo no válido."},
+        503: {
+            "description": "Sin periodo de matrícula, sin concepto de matrícula o sin "
+            "códigos de estudiante libres este año: no se pudo crear el registro."
+        },
+    },
+)
+async def yo(usuario: Annotated[Yo, Depends(usuario_que_se_crea)]) -> Yo:
+    """La persona que inició sesión y sus roles (el front los usa para sus menús). Es
+    el único endpoint que crea: en el primer ingreso con `rol` en Clerk, crea la
+    persona, su subtipo y su cuenta."""
     return usuario
 
 

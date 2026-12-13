@@ -22,6 +22,7 @@ from app.modules.matricula.exceptions import (
     MatriculaCongelada,
     NoSePuedeMatricular,
     SeccionInvalida,
+    SinCodigoLibre,
     SinCupo,
     SinMatriculaCompletada,
     SinPeriodo,
@@ -74,6 +75,55 @@ class _Elegido:
 
 async def es_estudiante(session: AsyncSession, persona_id: int) -> bool:
     return await session.get(Estudiante, persona_id) is not None
+
+
+# Los códigos `AA15210NNN` del 101 al 212 son del seed; los del alta automática
+# empiezan en el 301.
+_PRIMER_NUMERO = 301
+_ULTIMO_NUMERO = 999
+
+
+async def crear_estudiante(
+    session: AsyncSession,
+    nombres: str,
+    paterno: str,
+    materno: str,
+    correo: str,
+    plan_id: int,
+    sede_id: int,
+    periodo: PeriodoMatricula,
+) -> int:
+    """Crea la persona, su fila `estudiante` (código siguiente `AA15210NNN`, con `AA` =
+    el año del `periodo` de matrícula, que es su periodo de ingreso: así su primer
+    ciclo es el 1) y su deuda del derecho de matrícula, que vence al cerrar el plazo (o
+    hoy, si ya cerró). Sin matrícula, con `flush` (sin `commit`). El `usuario` y el rol
+    los pone `enlazar_usuario`. Da el `persona.id`. Quien llama serializa las altas
+    (candado): sin él, dos altas a la vez tomarían el mismo número y la `unique`
+    frenaría a una. Sin números libres, lanza `SinCodigoLibre`; sin el concepto de
+    matrícula, `SinConceptoDeMatricula`."""
+    prefijo = f"{periodo.codigo[2:4]}15210"
+    usados = await session.scalars(
+        select(Estudiante.codigo).where(Estudiante.codigo.like(f"{prefijo}%"))
+    )
+    numero = max([_PRIMER_NUMERO - 1, *(int(c[-3:]) for c in usados)]) + 1
+    if numero > _ULTIMO_NUMERO:
+        raise SinCodigoLibre
+    persona = await identidad.crear_persona(session, nombres, paterno, materno, correo)
+    codigo = f"{prefijo}{numero:03d}"
+    session.add(
+        Estudiante(
+            persona_id=persona.id,
+            codigo=codigo,
+            plan_id=plan_id,
+            sede_id=sede_id,
+            periodo_ingreso_id=periodo.id,
+        )
+    )
+    await session.flush()
+    await pagos.emitir_derecho_de_matricula(
+        session, persona.id, codigo, periodo, max(periodo.plazo_fin, hoy())
+    )
+    return persona.id
 
 
 async def codigo_de(session: AsyncSession, persona_id: int) -> str:
