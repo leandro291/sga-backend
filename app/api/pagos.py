@@ -3,10 +3,10 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request, Response
 
 from app.api.deps import SesionBD, requiere_rol
-from app.core.pasarela import FalloPasarela
+from app.core.pasarela import AvisoInvalido, FalloPasarela
 from app.modules.identidad.schemas import Yo
 from app.modules.pagos import service as pagos
 from app.modules.pagos.exceptions import (
@@ -76,3 +76,26 @@ async def pagar(
         _log.exception("Stripe no abrió la página de pago.")
         raise HTTPException(502, _FALLO_STRIPE) from e
     return EnlaceDePago(url=url)
+
+
+@router.post(
+    "/pagos/webhook",
+    response_class=Response,
+    responses={
+        400: {"description": "Firma o cuerpo inválidos."},
+        503: {"description": _SIN_CLAVES},
+    },
+)
+async def aviso_de_stripe(
+    request: Request,
+    session: SesionBD,
+    stripe_signature: Annotated[str | None, Header()] = None,
+) -> Response:
+    """Lo llama Stripe, sin sesión: la firma sobre el cuerpo crudo es la credencial."""
+    try:
+        await pagos.registrar_aviso(session, await request.body(), stripe_signature)
+    except PagosNoConfigurados as e:
+        raise HTTPException(503, _SIN_CLAVES) from e
+    except AvisoInvalido as e:
+        raise HTTPException(400, "Aviso inválido.") from e
+    return Response(status_code=200)

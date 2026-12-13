@@ -7,7 +7,8 @@ from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import pasarela
-from app.core.fecha import LIMA, hoy
+from app.core.fecha import LIMA, ahora, hoy
+from app.modules.auditoria import service as auditoria
 from app.modules.identidad import service as identidad
 from app.modules.pagos import schemas
 from app.modules.pagos.exceptions import (
@@ -129,3 +130,50 @@ async def iniciar_pago(session: AsyncSession, persona_id: int, deuda_id: int) ->
     deuda.stripe_checkout_session_id = sesion.id
     await session.commit()
     return cast(str, sesion.url)
+
+
+async def registrar_aviso(
+    session: AsyncSession, cuerpo: bytes, firma: str | None
+) -> None:
+    """El aviso de Stripe: si una página de pago nuestra se pagó, guarda el pago una
+    sola vez. Cualquier otro aviso no cambia nada."""
+    if not pasarela.disponible():
+        raise PagosNoConfigurados
+    evento = pasarela.leer_evento(cuerpo, firma)
+    if evento["type"] != "checkout.session.completed":
+        return
+    sesion = evento["data"]["object"]
+    if sesion["payment_status"] != "paid":
+        return
+    # La fila bloqueada pone en cola los avisos repetidos: el segundo ya la ve pagada.
+    deuda = await session.scalar(
+        select(Deuda)
+        .where(Deuda.stripe_checkout_session_id == sesion["id"])
+        .with_for_update()
+    )
+    if deuda is None or await _esta_pagada(session, deuda.id):
+        return
+    pago = Pago(
+        deuda_id=deuda.id,
+        stripe_payment_intent_id=sesion["payment_intent"],
+        estado="succeeded",
+        monto_centimos=sesion["amount_total"],
+        moneda=sesion["currency"],
+        pagado_en=ahora(),
+    )
+    session.add(pago)
+    await session.flush()
+    pago.recibo = f"R-0045-{200_000 + pago.id}"
+    await auditoria.registrar(
+        session,
+        usuario_id=None,  # lo registra el sistema, no una persona
+        accion="crear",
+        tabla=Pago.__tablename__,
+        registro_id=pago.id,
+        cambios={
+            "deuda_id": {"antes": None, "despues": deuda.id},
+            "monto_centimos": {"antes": None, "despues": pago.monto_centimos},
+            "recibo": {"antes": None, "despues": pago.recibo},
+        },
+    )
+    await session.commit()
