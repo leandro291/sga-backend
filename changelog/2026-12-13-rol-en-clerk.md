@@ -13,7 +13,7 @@
   sin `external_id`, busca por `sub` y exige un `rol` válido igual al de la base. Las cuentas actuales siguen entrando.
 - Alta: exige `email_verified` y correo `@unac.edu.pe`; toma `pg_advisory_xact_lock`, relee por `sub`, rechaza con `403`
   un correo que ya es de una persona y crea todo en una transacción con un solo `commit`. Sin periodo en curso, `503` solo para el estudiante (el docente no usa el periodo y entra).
-  El correo debe ser ASCII (el signo Kelvin daba otro correo al pasar a minúsculas) y nombres y apellidos se recortan a 100;
+  El correo debe ser ASCII (el signo Kelvin daba otro correo al pasar a minúsculas) y nombres y apellidos se recortan a 100.
   Un carácter de control (como `\x00`) o un sustituto suelto en `nombres` o `apellidos` da `403` genérico (antes, `500` al insertar).
   `nombre_completo` ya no deja un espacio final si falta el materno.
   Estudiante: plan vigente más reciente (2026), sede Callao, ingreso en el periodo en curso, código `AA15210NNN` desde el
