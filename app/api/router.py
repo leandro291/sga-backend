@@ -7,12 +7,15 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import SesionBD, prohibido, requiere_rol
 from app.api.docente import router as router_docente
+from app.modules.asistencia.estudiante import asistencia_del_estudiante
+from app.modules.asistencia.schemas import AsistenciaEstudiante
 from app.modules.constancias import service as constancias
 from app.modules.constancias.exceptions import SinReconocimiento
 from app.modules.constancias.schemas import Verificacion
-from app.modules.evaluacion import avance, merito
+from app.modules.evaluacion import avance, calificaciones, merito
 from app.modules.evaluacion import service as evaluacion
 from app.modules.evaluacion.schemas import (
+    CalificacionesEstudiante,
     MaterialDocente,
     MaterialEstudiante,
     OrdenDeMerito,
@@ -280,6 +283,21 @@ async def cursos_estudiante(
 
 
 @api_router.get(
+    "/estudiante/calificaciones",
+    response_model=CalificacionesEstudiante,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def calificaciones_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> CalificacionesEstudiante:
+    """«Registro de Calificaciones»: la nota publicada de cada unidad y el promedio."""
+    return await calificaciones.calificaciones_del_estudiante(
+        session, estudiante.persona_id
+    )
+
+
+@api_router.get(
     "/estudiante/merito",
     response_model=OrdenDeMerito,
     responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
@@ -352,6 +370,20 @@ async def material_estudiante(
 ) -> MaterialEstudiante:
     """«Sílabo y material»: los cursos que lleva en el periodo en curso."""
     return await evaluacion.material_del_estudiante(session, estudiante.persona_id)
+
+
+@api_router.get(
+    "/estudiante/asistencia",
+    response_model=AsistenciaEstudiante,
+    responses={k: _ERRORES_MATRICULA[k] for k in (401, 403)},
+)
+async def asistencia_estudiante(
+    session: SesionBD,
+    estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
+) -> AsistenciaEstudiante:
+    """«Registro de asistencia»: totales, % y marca por clase de los cursos que lleva
+    en el periodo en curso."""
+    return await asistencia_del_estudiante(session, estudiante.persona_id)
 
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

@@ -12,7 +12,8 @@
   una nota sin publicar nunca aprueba. `merito._publicado` y `merito._ponderado` pasan a ser públicos (`publicado`, `ponderado`)
   sin cambiar su lógica.
 - `planes_estudio.service`: `planes_de_la_carrera` y `equivalencias_de`; `CursoDelPlan` suma las horas de teoría, práctica y
-  laboratorio. `matricula.service`: `ficha_del_estudiante` y `detalles_matriculados` (el mismo helper de #41, con el mismo texto).
+  laboratorio. `matricula.service`: `ficha_del_estudiante`; los detalles de matrícula salen de
+  `detalles_matriculados` (de la 8.2).
 - Documentos: `SYSTEM-DESIGN.md` (flujo «Plan académico»), `ARCHITECTURE.md` y `CLAUDE.md`.
 
 ## Por qué
@@ -20,5 +21,4 @@ Tarjeta 9.1 (RF-06 a RF-09, RF-28, RF-29): el estudiante ve qué aprobó, qué c
 muestra lo que manda el servidor.
 
 ## Riesgo
-Sin migraciones, seed ni dependencias nuevas. `detalles_matriculados` coincide con el de #41 (8.2) y choca con
-`detalles_del_estudiante` de #42 (8.1): se resuelve al rebasar. Unas 5 consultas por periodo y hasta 6 periodos por petición.
+Sin migraciones, seed ni dependencias nuevas. Unas 5 consultas por periodo y hasta 6 periodos por petición.
