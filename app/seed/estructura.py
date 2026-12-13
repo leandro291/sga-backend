@@ -81,7 +81,9 @@ def _curso(
     )
 
 
-async def cargar(session: AsyncSession) -> Estructura:
+async def cargar(
+    session: AsyncSession, periodos: tuple[tuple[str, date], ...] = datos.PERIODOS
+) -> Estructura:
     # Organizaciones: cada nivel necesita el id de su padre.
     universidad = Organizacion(nombre=datos.UNIVERSIDAD, tipo="universidad")
     session.add(universidad)
@@ -120,7 +122,7 @@ async def cargar(session: AsyncSession) -> Estructura:
     plan_id = {anio: p.id for (anio, *_), p in zip(datos.PLANES, planes, strict=True)}
 
     cursos, requisitos = await _planes(session, plan_id)
-    periodos = await _periodos(session)
+    por_codigo = await _periodos(session, periodos)
     return Estructura(
         sede_id=sede.id,
         departamento_id=departamento.id,
@@ -128,7 +130,7 @@ async def cargar(session: AsyncSession) -> Estructura:
         planes=plan_id,
         cursos=cursos,
         requisitos=requisitos,
-        periodos=periodos,
+        periodos=por_codigo,
     )
 
 
@@ -213,8 +215,10 @@ async def _planes(
     return {2019: c2019, 2023: c2023, 2026: c2026}, requisitos
 
 
-async def _periodos(session: AsyncSession) -> dict[str, PeriodoSeed]:
-    """Seis periodos de 16 semanas con 8 eventos cada uno (decisión 7)."""
+async def _periodos(
+    session: AsyncSession, periodos: tuple[tuple[str, date], ...]
+) -> dict[str, PeriodoSeed]:
+    """Periodos de 16 semanas con 8 eventos cada uno (decisión 7; el demo trae seis)."""
     filas = [
         Periodo(
             codigo=codigo,
@@ -222,7 +226,7 @@ async def _periodos(session: AsyncSession) -> dict[str, PeriodoSeed]:
             fin=inicio + timedelta(days=datos.DIAS_PERIODO),
             max_creditos=datos.MAX_CREDITOS,
         )
-        for codigo, inicio in datos.PERIODOS
+        for codigo, inicio in periodos
     ]
     session.add_all(filas)
     await session.flush()
