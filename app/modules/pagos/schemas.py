@@ -28,3 +28,7 @@ class DeudaEstudiante(BaseModel):
     deuda_pendiente: bool
     pendientes: list[DeudaPendiente]
     pagos: list[PagoHecho]
+
+
+class EnlaceDePago(BaseModel):
+    url: str  # la página de pago de Stripe
