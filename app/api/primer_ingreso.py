@@ -6,6 +6,7 @@ backend de Clerk). Es el único punto con escritura en código de seguridad:
 `usuario_actual` nunca escribe.
 """
 
+import logging
 import re
 from typing import Annotated, Any
 
@@ -31,6 +32,7 @@ from app.modules.pagos.exceptions import SinConceptoDeMatricula
 from app.modules.planes_estudio import service as planes_estudio
 from app.modules.programacion import service as programacion
 
+_log = logging.getLogger(__name__)
 _CORREO = re.compile(r"[a-z0-9._%+-]{1,64}@unac\.edu\.pe")
 # Serializa las altas: dos ingresos a la vez del mismo `sub` y el código secuencial.
 _CANDADO_DE_ALTAS = 0x53474101
@@ -127,6 +129,9 @@ async def _dar_de_alta(session: AsyncSession, claims: dict[str, Any], rol: str) 
             raise prohibido() from e
         except (SinPeriodo, SinConceptoDeMatricula) as e:
             await session.rollback()
+            if isinstance(e, SinConceptoDeMatricula):
+                # El usuario ve lo mismo que sin periodo: solo el log los distingue.
+                _log.warning("Alta de estudiante sin el concepto de matrícula.")
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "No hay una matrícula abierta. Inténtalo más tarde.",

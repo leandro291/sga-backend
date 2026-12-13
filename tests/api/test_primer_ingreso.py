@@ -16,6 +16,7 @@ from app.api.deps import claims_del_token
 from app.core.config import settings
 from app.main import app
 from app.modules.estructura_academica import service as estructura
+from app.modules.identidad import service as identidad
 from app.modules.identidad.models import (
     Docente,
     Persona,
@@ -29,6 +30,7 @@ from app.modules.matricula.models import Estudiante, Matricula
 from app.modules.pagos import service as pagos
 from app.modules.pagos.models import ConceptoPago, Deuda
 from app.modules.planes_estudio.models import PlanEstudios
+from app.modules.programacion import service as programacion
 from app.modules.programacion.models import Periodo, Seccion
 from app.seed.clerk import personas_demo
 
@@ -407,6 +409,27 @@ async def test_primer_ingreso_crea_la_deuda_y_ignora_un_monto_del_claim(
     assert len(await _deudas_de(bd, r.json()["persona_id"])) == 1
 
 
+async def test_codigo_de_pago_ocupado_por_otra_persona_da_403_y_no_crea(
+    bd: AsyncSession,
+):
+    ajena = await identidad.crear_persona(bd, "Eva", "Gil", "", "eva.gil@unac.edu.pe")
+    periodo = await programacion.periodo_de_matricula(bd)
+    assert periodo
+    await pagos.emitir_derecho_de_matricula(
+        bd, ajena.id, "2715210301", periodo, date(2027, 3, 26)
+    )
+    await bd.commit()
+    antes = await _conteos(bd)
+    assert (await _yo(_claims())).status_code == 403
+    assert await _conteos(bd) == antes
+    assert (
+        await bd.scalar(
+            select(Estudiante.persona_id).where(Estudiante.codigo == "2715210301")
+        )
+        is None
+    )
+
+
 # --- Revocar y cambiar de rol ---
 
 
@@ -500,7 +523,13 @@ async def test_primer_ingreso_sin_periodo_de_matricula_da_503_y_no_crea(
     assert await _conteos(bd) == antes
 
 
-async def test_primer_ingreso_sin_concepto_da_503_y_no_crea(bd: AsyncSession):
+async def test_primer_ingreso_sin_concepto_da_503_y_no_crea(
+    bd: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # La migración de la sesión (`fileConfig`) apaga los loggers ya creados.
+    monkeypatch.setattr(primer_ingreso._log, "disabled", False)
     renombrar = update(ConceptoPago).where(
         ConceptoPago.nombre.in_((pagos.DERECHO_DE_MATRICULA, "Pausado"))
     )
@@ -508,7 +537,12 @@ async def test_primer_ingreso_sin_concepto_da_503_y_no_crea(bd: AsyncSession):
     await bd.commit()
     try:
         antes = await _conteos(bd)
-        assert (await _yo(_claims())).status_code == 503
+        r = await _yo(_claims())
+        assert r.status_code == 503
+        assert r.json() == {
+            "detail": "No hay una matrícula abierta. Inténtalo más tarde."
+        }
+        assert "sin el concepto de matrícula" in caplog.text
         assert await _conteos(bd) == antes
     finally:
         await bd.execute(
