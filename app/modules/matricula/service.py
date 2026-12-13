@@ -770,10 +770,18 @@ async def secciones_matriculadas(
 ) -> list[int]:
     """Los `id` de las secciones de su matrícula `completado` de ese periodo; vacío si
     no la tiene (un borrador no cuenta)."""
+    return list(await detalles_matriculados(session, persona_id, periodo_id))
+
+
+async def detalles_matriculados(
+    session: AsyncSession, persona_id: int, periodo_id: int
+) -> dict[int, tuple[int, int | None]]:
+    """Sección → (detalle, grupo elegido) de su matrícula `completado` de ese periodo;
+    `{}` si no la tiene (un borrador no cuenta)."""
     matricula = await _matricula_de(session, persona_id, periodo_id)
     if matricula is None or matricula.estado != "completado":
-        return []
-    return list(await _detalles(session, matricula))
+        return {}
+    return await _detalles(session, matricula)
 
 
 async def periodos_del_estudiante(
