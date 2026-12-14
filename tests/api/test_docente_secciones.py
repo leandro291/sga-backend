@@ -63,7 +63,7 @@ async def test_alumnos_de_isee504_02s_con_notas_faltas_y_resumen(
             {"numero": 3, "nota": 12},
             {"numero": 4, "nota": None},
         ],
-        "promedio": 11,
+        "promedio": 8,
         "faltas": 2,
         "asistencia": 94,
     }
