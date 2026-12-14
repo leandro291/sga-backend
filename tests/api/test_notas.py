@@ -1,29 +1,29 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from io import BytesIO
 from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from openpyxl import load_workbook
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
 from app.core.config import settings
-from app.core.fecha import ahora
+from app.core.fecha import LIMA
 from app.main import app
 from app.modules.auditoria.models import Auditoria
-from app.modules.evaluacion.models import Calificacion, Evaluacion
+from app.modules.evaluacion.models import Acta, Calificacion, Evaluacion
 from app.modules.programacion.models import Seccion
 
 pytestmark = pytest.mark.anyio
 
-# ISEE504 02S en el seed: U1 a U3 vencidas y publicadas, U4 abierta y a medias.
+# ISEE504 02S en el seed: U1 a U3 vencidas, U4 abierta y a medias.
 ALVARADO = "2415210302"  # 12, 14, 13 y 15
 CASTILLO = "2315210411"  # 9, 10, 8 y sin U4
 BENDEZU = "2415210305"  # 16, 15, 17 y 18
 RANGO = "La nota debe ser de 0 a 20, con hasta 2 decimales."
-CERRADA = "Solo se editan las notas de la unidad vigente si no está publicada."
+CERRADA = "Solo se editan las notas de la unidad vigente."
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -70,19 +70,13 @@ async def test_lee_las_notas_de_la_seccion(cuentas: Any, seccion: int):
         ("P1U3", 25, False),
         ("P1U4", 25, True),
     ]
-    assert [(u["numero"], u["publicada"], u["vencida"]) for u in c["unidades"]] == [
-        (1, True, True),
-        (2, True, True),
-        (3, True, True),
-        (4, False, False),
+    assert [(u["numero"], u["vencida"]) for u in c["unidades"]] == [
+        (1, True),
+        (2, True),
+        (3, True),
+        (4, False),
     ]
-    assert c["unidades"][3]["limite"] == "2026-12-18"
-    assert [u["publicada_en"] is not None for u in c["unidades"]] == [
-        True,
-        True,
-        True,
-        False,
-    ]
+    assert c["unidades"][3] == {"numero": 4, "limite": "2026-12-18", "vencida": False}
     assert c["acta_cerrada"] is False
     assert _alumno(c, ALVARADO)["notas"] == {
         "P1U1": 12,
@@ -210,47 +204,65 @@ async def test_editar_una_unidad_cerrada_responde_409_y_no_guarda_ni_las_buenas(
     leida = (await _pedir(cuentas[1], seccion)).json()
     celdas = [
         _celda(leida, ALVARADO, "P1U4", 10),  # abierta
-        _celda(leida, CASTILLO, "P1U1", 20),  # vencida y publicada
+        _celda(leida, CASTILLO, "P1U1", 20),  # vencida
     ]
     r = await _pedir(cuentas[1], seccion, celdas)
     assert (r.status_code, r.json()) == (409, {"detail": CERRADA})
     assert (await _pedir(cuentas[1], seccion)).json() == leida
 
 
-@pytest.mark.parametrize("motivo", ["publicada", "vencida"])
-async def test_la_u4_publicada_o_vencida_ya_no_se_edita(
-    cuentas: Any,
-    seccion: int,
-    sesion_demo: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-    motivo: str,
+async def test_corrige_antes_del_plazo_y_ambos_guardados_quedan_auditados(
+    cuentas: Any, seccion: int, sesion_demo: AsyncSession
 ):
     leida = (await _pedir(cuentas[1], seccion)).json()
-    celdas = [_celda(leida, ALVARADO, "P1U4", 10)]
-    if motivo == "publicada":
-        await sesion_demo.execute(
-            update(Evaluacion)
-            .where(Evaluacion.seccion_id == seccion, Evaluacion.codigo == "P1U4")
-            .values(publicada_en=ahora())
+    for nota in (10, 11):
+        r = await _pedir(cuentas[1], seccion, [_celda(leida, ALVARADO, "P1U4", nota)])
+        assert r.status_code == 200
+        assert _alumno(r.json(), ALVARADO)["notas"]["P1U4"] == nota
+    entradas = (
+        await sesion_demo.scalars(
+            select(Auditoria)
+            .where(Auditoria.tabla == "seccion", Auditoria.registro_id == seccion)
+            .order_by(Auditoria.id)
         )
-        await sesion_demo.commit()
-    else:  # la U4 vence el 18-12
-        monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))
+    ).all()
+    assert [e.cambios["notas"]["despues"][0]["nota"] for e in entradas] == [
+        "10.00",
+        "11.00",
+    ]
+
+
+async def test_la_u4_vencida_ya_no_se_edita(
+    cuentas: Any, seccion: int, monkeypatch: pytest.MonkeyPatch
+):
+    leida = (await _pedir(cuentas[1], seccion)).json()
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))  # vence el 18-12
     cerrada = (await _pedir(cuentas[1], seccion)).json()
     assert not any(e["editable"] for e in cerrada["evaluaciones"])
     assert cerrada["resumen"]["esperadas"] == 0
-    r = await _pedir(cuentas[1], seccion, celdas)
+    r = await _pedir(cuentas[1], seccion, [_celda(leida, ALVARADO, "P1U4", 10)])
     assert (r.status_code, r.json()) == (409, {"detail": CERRADA})
+
+
+async def test_la_ruta_de_publicar_ya_no_existe(cuentas: Any, seccion: int):
+    app.dependency_overrides[claims_del_token] = lambda: cuentas[1]
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as ac:
+            r = await ac.post(f"/api/v1/secciones/{seccion}/unidades/4/publicar")
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 404
 
 
 async def test_solo_la_unidad_vigente_por_calendario_es_editable(
     cuentas: Any, seccion: int, monkeypatch: pytest.MonkeyPatch
 ):
-    # Semana 2: la vigente es la U1 (publicada en el seed); la U4, sin publicar ni
-    # vencer, todavía no le toca.
+    # Semana 2: la vigente es la U1; la U4, sin vencer, todavía no le toca.
     monkeypatch.setattr(settings, "fecha_demo", date(2026, 9, 10))
     leida = (await _pedir(cuentas[1], seccion)).json()
-    assert not any(e["editable"] for e in leida["evaluaciones"])
+    assert [e["codigo"] for e in leida["evaluaciones"] if e["editable"]] == ["P1U1"]
     r = await _pedir(cuentas[1], seccion, [_celda(leida, ALVARADO, "P1U4", 10)])
     assert (r.status_code, r.json()) == (409, {"detail": CERRADA})
 
@@ -327,20 +339,11 @@ async def test_exporta_a_excel_con_las_columnas_y_notas_como_numeros(
 
 
 async def test_solo_la_unidad_vigente_es_editable(
-    cuentas: Any,
-    seccion: int,
-    sesion_demo: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    cuentas: Any, seccion: int, monkeypatch: pytest.MonkeyPatch
 ):
-    """Con U1 a U3 sin publicar, la vigente es la primera que no venció (regla 11)."""
+    """La vigente es la primera unidad que no venció (regla 11)."""
     leida = (await _pedir(cuentas[1], seccion)).json()
     limites = [date.fromisoformat(u["limite"]) for u in leida["unidades"]]
-    await sesion_demo.execute(
-        update(Evaluacion)
-        .where(Evaluacion.seccion_id == seccion)
-        .values(publicada_en=None)
-    )
-    await sesion_demo.commit()
 
     def editables(cuerpo: dict[str, Any]) -> list[str]:
         return [e["codigo"] for e in cuerpo["evaluaciones"] if e["editable"]]
@@ -366,3 +369,33 @@ async def test_solo_la_unidad_vigente_es_editable(
     r = await _pedir(cuentas[1], seccion, [propia])
     assert r.status_code == 200
     assert _alumno(r.json(), ALVARADO)["notas"]["P1U1"] == 17
+
+
+async def test_al_vencer_la_u4_el_acta_se_cierra_sola_una_vez_y_queda_auditada(
+    cuentas: Any,
+    seccion: int,
+    sesion_demo: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    antes = await _pedir(cuentas[1], seccion)
+    assert antes.json()["acta_cerrada"] is False
+    assert await sesion_demo.get(Acta, seccion) is None
+
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))
+    for _ in range(2):  # la segunda lectura no duplica nada
+        cuerpo = (await _pedir(cuentas[1], seccion)).json()
+        assert cuerpo["acta_cerrada"] is True
+        assert not any(e["editable"] for e in cuerpo["evaluaciones"])
+
+    sesion_demo.expire_all()
+    acta = await sesion_demo.get_one(Acta, seccion)
+    assert acta.cerrada_por is None
+    assert acta.cerrada_en == datetime(2026, 12, 18, 23, 59, tzinfo=LIMA)
+    entradas = (
+        await sesion_demo.scalars(
+            select(Auditoria).where(
+                Auditoria.tabla == "acta", Auditoria.registro_id == seccion
+            )
+        )
+    ).all()
+    assert [(e.accion, e.usuario_id) for e in entradas] == [("crear", None)]

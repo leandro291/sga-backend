@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from typing import NamedTuple
 
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auditoria.models import Auditoria
@@ -52,17 +52,10 @@ async def escena(sesion_demo: AsyncSession) -> AsyncIterator[Escena]:
 async def seccion(
     sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
 ) -> AsyncIterator[int]:
-    """El `id` de ISEE504 02S; al terminar, deja sus notas, publicaciones y actas como
-    en el seed (U1 a U3 publicadas, U4 abierta) y borra la auditoría de las pruebas."""
+    """El `id` de ISEE504 02S; al terminar, deja sus notas y actas como en el seed y
+    borra la auditoría de las pruebas."""
     i = secciones_2026b["ISEE504", "02S"]
     ids = select(Evaluacion.id).where(Evaluacion.seccion_id == i)
-    publicadas = (
-        await sesion_demo.execute(
-            select(Evaluacion.id, Evaluacion.publicada_en).where(
-                Evaluacion.seccion_id == i
-            )
-        )
-    ).all()
     notas = (
         await sesion_demo.execute(
             select(
@@ -72,12 +65,6 @@ async def seccion(
     ).all()
     yield i
     await sesion_demo.rollback()
-    for evaluacion_id, publicada_en in publicadas:
-        await sesion_demo.execute(
-            update(Evaluacion)
-            .where(Evaluacion.id == evaluacion_id)
-            .values(publicada_en=publicada_en)
-        )
     await sesion_demo.execute(
         delete(Calificacion).where(Calificacion.evaluacion_id.in_(ids))
     )
