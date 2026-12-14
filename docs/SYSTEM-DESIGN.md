@@ -204,7 +204,7 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    estudiante ingresa en el **periodo según la fecha**: el que está en curso y, en vacaciones, el siguiente (diciembre 2026
    → 2026B; abril 2027 → 2027A). Así su primer ciclo es el 1 y su código empieza por el año de ese periodo. Sin límite de
    semanas: quien entra tarde tiene 0 en las unidades ya vencidas y las sesiones pasadas no le cuentan como falta.
-   Sin `rol` válido, correo verificado `@unac.edu.pe` o con un correo que ya es de otra persona, `403`; sin periodo de matrícula, `503` solo para el estudiante.
+   Sin `rol` válido, correo verificado `@unac.edu.pe` o con un correo que ya es de otra persona, `403`; sin periodo de ingreso, `503` solo para el estudiante.
    Con la deuda, arma el borrador pero no completa la matrícula (regla 3) hasta que pague (RF-16, RF-35).
 4. Con `external_id` o `sub` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
    si no, `403` (regla 9); si el token trae `rol`, debe coincidir con el de la BD.

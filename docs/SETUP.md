@@ -420,7 +420,7 @@ vacaciones el alta da `503`.
 ```bash
 read -rs DATABASE_URL && export DATABASE_URL    # pegar la cadena de Neon; no se ve ni queda en el historial
 export ENTORNO=produccion FECHA_DEMO=$(TZ=America/Lima date +%F)
-uv run python -m app.seed.primer_ciclo --inicio 2027-03-29 --turnos 2
+uv run python -m app.seed.primer_ciclo --inicio 2027-08-23 --turnos 2
 unset DATABASE_URL ENTORNO FECHA_DEMO
 ```
 
@@ -638,6 +638,7 @@ La auditoría queda: solo guarda ids y estados.
 ### Pasar a la matrícula según la fecha (director, una vez)
 
 En este orden y **sin vaciar nada**. Los borrados en Neon son del director y el de las cuentas se confirma antes.
+Que nadie entre por primera vez hasta terminar el paso 4: entre publicar y borrar las actas caería en secciones con acta cerrada.
 
 1. Publicar back y front en `main`.
 2. Render › `sga-api` › Environment: **borrar `FECHA_DEMO`** y redesplegar. Antes de tocar las actas: con la fecha puesta,

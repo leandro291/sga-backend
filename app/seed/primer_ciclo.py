@@ -76,8 +76,8 @@ async def sembrar_primer_ciclo(session: AsyncSession, inicio: date, turnos: int)
         raise SystemExit(f"--inicio {inicio} no es lunes: no se tocó nada.")
     if inicio <= hoy():
         raise SystemExit(
-            f"--inicio {inicio} no es posterior a hoy ({hoy()}): el alta no lo tomaría "
-            "como periodo de matrícula. Si FECHA_DEMO está puesta, quítala o ponla en "
+            f"--inicio {inicio} no es posterior a hoy ({hoy()}): solo se siembra un "
+            "periodo que aún no empezó. Si FECHA_DEMO está puesta, quítala o ponla en "
             "la fecha de hoy. No se tocó nada."
         )
     if turnos < 1:
