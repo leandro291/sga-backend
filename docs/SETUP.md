@@ -275,11 +275,13 @@ misma instancia de Clerk en local y en producción.
    muestra Metadata, usa la Backend API: `npx clerk@latest api users/<id>/metadata -X PATCH` con `{"public_metadata": {"rol": "docente"}}`.
 3. La persona entra al front. La API, con el `sub` y los claims del token, crea en una sola transacción:
    - **Estudiante:** `persona`, `estudiante` (plan vigente con `vigente_desde` más reciente, hoy el 2026; sede Callao;
-     `periodo_ingreso` = el **periodo de matrícula** (el siguiente al actual: así su primer ciclo es el 1); código
+     `periodo_ingreso` = el **periodo según la fecha** (el que está en curso y, en vacaciones, el siguiente: así su primer
+     ciclo es el 1); código
      `AA15210NNN` con `AA` el año de ese periodo y `NNN` desde `301`), su `usuario`, su `usuario_rol` y su **deuda de
-     «Derecho de matrícula»** (S/ 120 del concepto, vence al cerrar el plazo de matrícula). **Sin matrícula**: ve el aviso
+     «Derecho de matrícula»** (S/ 120 del concepto, vence al cerrar el plazo de matrícula o, si ya pasó, en 7 días).
+     **Sin matrícula**: ve el aviso
      de la deuda en el inicio, arma el borrador, y al pagarla (Stripe de prueba) puede completar la matrícula. Necesita
-     el periodo sembrado (`app.seed.primer_ciclo`).
+     ese periodo sembrado con su ciclo 1 (seed de producción o `app.seed.primer_ciclo`).
    - **Docente:** `persona`, `docente` (grado `Lic.`, el departamento de la estructura), `usuario` y `usuario_rol`. Sin
      secciones. El grado se corrige a mano en la base si hace falta.
    - Nombres: `nombres` o, si falta, la parte local del correo; `apellidos`, paterno = primera palabra y materno = el resto.
@@ -292,7 +294,7 @@ misma instancia de Clerk en local y en producción.
 
 Casos que dan `403` y no crean nada: sin `rol` válido (`estudiante` o `docente`), correo no verificado o fuera de
 `@unac.edu.pe`, y **correo que ya es de una persona existente** (por ejemplo, un docente sembrado: no se vincula ni se
-duplica; se resuelve a mano). Sin periodo de matrícula (no hay un periodo que empiece después de hoy con su plazo) o sin el
+duplica; se resuelve a mano). Sin periodo de ingreso (ni uno en curso ni uno que empiece después de hoy, con su plazo) o sin el
 concepto «Derecho de matrícula», el **estudiante** recibe `503` y no se crea nada; el docente entra igual. Las cuentas con `external_id` (las del seed y las de `app.seed.clerk`) siguen entrando sin `rol`; si lo traen, debe ser el de la base.
 
 ### Pagos con Stripe
@@ -395,9 +397,9 @@ límites de peticiones, que difieren de los de desarrollo.
 
 ### Sembrar el primer ciclo del siguiente periodo
 
-El estudiante que da de alta la API ingresa en el **periodo de matrícula** (el primero que empieza después de hoy) y
-necesita sus secciones de ciclo 1. En Neon solo existía el periodo en curso, así que se siembra el siguiente. Cambia solo
-el calendario y la oferta; no vacía nada ni toca Clerk, Stripe ni migraciones.
+El estudiante que da de alta la API ingresa en el **periodo en curso** (en vacaciones, en el siguiente) y necesita sus
+secciones de ciclo 1. Como un periodo ya empezado no se puede sembrar, cada uno se siembra antes de que termine el
+anterior. Cambia solo el calendario y la oferta; no vacía nada ni toca Clerk, Stripe ni migraciones.
 
 `uv run python -m app.seed.primer_ciclo --inicio AAAA-MM-DD [--turnos N]`: `--inicio` es el lunes de la semana 1 (el
 2027A: `2027-03-29`; la matrícula va del 15 al 26 de marzo) y `--turnos` (por defecto 1) crea N juegos de las 7 secciones
@@ -409,7 +411,11 @@ docentes y aulas) o si el periodo ya existe con otro inicio. Los turnos no se cr
 con otras secciones, también esquivan los docentes y aulas de sus horarios. Los borradores abandonados ocupan plaza;
 sin cupo, guardar el borrador da `409`.
 
-**Pasos del director (una vez).** Con `DATABASE_URL` tomada de `~/.sga-neon` y escrita solo en la terminal, nunca en el `.env`:
+**Cuándo sembrar.** 2027B (`--inicio 2027-08-23`) antes del 17-07-2027, cuando termina 2027A (si ya está, el comando
+dice «ya está»); 2028A, antes del 11-12-2027, cuando termina 2027B. Y así con cada periodo siguiente: si falta, en
+vacaciones el alta da `503`.
+
+**Pasos del director.** Con `DATABASE_URL` tomada de `~/.sga-neon` y escrita solo en la terminal, nunca en el `.env`:
 
 ```bash
 read -rs DATABASE_URL && export DATABASE_URL    # pegar la cadena de Neon; no se ve ni queda en el historial
@@ -423,9 +429,7 @@ unset DATABASE_URL ENTORNO FECHA_DEMO
 
 Nunca `python -m app.seed` ni `pytest` en esa terminal. Después, con una cuenta nueva de Clerk con `{"rol": "estudiante"}`:
 inicio con el aviso de la deuda, «Deudas y pagos» con S/ 120.00, Matrícula con 7 cursos y la regla «Deudas» en rojo; «Pagar»
-con `4242 4242 4242 4242` → «Confirmando…» → desbloqueo sin recargar → «Matricular». **Antes del 29-03-2027** repite el
-comando para 2027B (`--inicio` otro lunes): desde esa fecha no hay «siguiente» y el alta da `503`. Una cuenta de prueba
-creada antes de este cambio (ingreso 2026B, sin deuda) se borra con el SQL de «Borrar a un invitado» y vuelve a ingresar.
+con `4242 4242 4242 4242` → «Confirmando…» → desbloqueo sin recargar → «Matricular».
 
 ## 8. Pruebas
 
@@ -630,3 +634,41 @@ tiene cliente de Stripe si pulsó «Pagar»).
 4. Si venía del CSV de reales, quitar su fila (o `app.seed.reales` lo vuelve a crear).
 
 La auditoría queda: solo guarda ids y estados.
+
+### Pasar a la matrícula según la fecha (director, una vez)
+
+En este orden y **sin vaciar nada**. Los borrados en Neon son del director y el de las cuentas se confirma antes.
+
+1. Publicar back y front en `main`.
+2. Render › `sga-api` › Environment: **borrar `FECHA_DEMO`** y redesplegar. Antes de tocar las actas: con la fecha puesta,
+   la API las vuelve a cerrar al arrancar. En local, `FECHA_DEMO` se queda.
+3. Neon › SQL Editor (proyecto «SGA-PW-us», rama `main`). Debe contar **7**:
+
+   ```sql
+   SELECT count(*) FROM acta a JOIN seccion s ON s.id = a.seccion_id JOIN periodo p ON p.id = s.periodo_id
+   WHERE p.codigo = '2026B' AND a.cerrada_por IS NULL;
+   ```
+
+   Borrar actas y auditoría en una sola sentencia (debe afectar **7** filas):
+
+   ```sql
+   WITH borradas AS (
+     DELETE FROM acta a USING seccion s, periodo p
+     WHERE a.seccion_id = s.id AND s.periodo_id = p.id AND p.codigo = '2026B' AND a.cerrada_por IS NULL
+     RETURNING a.seccion_id)
+   DELETE FROM auditoria WHERE tabla = 'acta' AND accion = 'crear' AND usuario_id IS NULL
+     AND registro_id IN (SELECT seccion_id FROM borradas);
+   ```
+
+   Comprobar que no quedó nada hecho con la fecha falsa (esperado: **0, 0, 0**; si no, avisar antes de seguir):
+
+   ```sql
+   SELECT (SELECT count(*) FROM evaluacion WHERE publicada_en IS NOT NULL),
+          (SELECT count(*) FROM calificacion), (SELECT count(*) FROM asistencia);
+   ```
+
+4. Las dos cuentas de prueba con registro: «Borrar a un invitado», **solo el paso 3** (el SQL; la cuenta de Clerk se
+   queda) y, si pulsaron «Pagar», su cliente de Stripe de prueba. Vuelven a entrar y nacen en 2026B. Si alguna es de una
+   persona real, pedirle permiso antes; si se deja, la matriculada en 2027A no verá cursos hasta el 29-03-2027.
+5. La cuenta de Clerk sin registro no necesita nada: entrar. Verificar con ella: inicio con el aviso de la deuda,
+   Matrícula 2026B con 7 cursos, pagar con `4242 4242 4242 4242`, matricular y ver «Mis Cursos».

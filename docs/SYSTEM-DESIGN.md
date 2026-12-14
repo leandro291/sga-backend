@@ -200,16 +200,20 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    6 dígitos). Son los flujos de Clerk (incluida la recuperación de acceso, RF-01).
 3. El front envía el token de sesión en `Authorization: Bearer`; el backend lo verifica. En el primer ingreso de quien no
    tiene `external_id`, `GET /yo` crea la persona, su subtipo y su cuenta (estudiante sin matrícula y con la deuda de 120 del
-   derecho de matrícula, que vence al cerrar el plazo; docente sin secciones). El estudiante ingresa en el **periodo de
-   matrícula** (el siguiente al actual), así su primer ciclo es el 1 y su código empieza por el año de ese periodo.
+   derecho de matrícula, que vence al cerrar el plazo o, si ya pasó, 7 días después del alta; docente sin secciones). El
+   estudiante ingresa en el **periodo según la fecha**: el que está en curso y, en vacaciones, el siguiente (diciembre 2026
+   → 2026B; abril 2027 → 2027A). Así su primer ciclo es el 1 y su código empieza por el año de ese periodo. Sin límite de
+   semanas: quien entra tarde tiene 0 en las unidades ya vencidas y las sesiones pasadas no le cuentan como falta.
    Sin `rol` válido, correo verificado `@unac.edu.pe` o con un correo que ya es de otra persona, `403`; sin periodo de matrícula, `503` solo para el estudiante.
    Con la deuda, arma el borrador pero no completa la matrícula (regla 3) hasta que pague (RF-16, RF-35).
 4. Con `external_id` o `sub` busca a la persona y sus roles en la BD, y decide qué puede hacer. El rol `estudiante` o `docente` solo vale si existe su fila en `estudiante` o `docente`;
    si no, `403` (regla 9); si el token trae `rol`, debe coincidir con el de la BD.
 
 **Matrícula (RF-16, RF-20)**
-1. El estudiante arma su matrícula (borrador) eligiendo secciones; es regular (RF-17 es futuro). Se matricula el
-   primer periodo que empieza después de hoy; el plazo (evento `matricula`) solo se muestra y no bloquea (P3). **Congelada:**
+1. El estudiante arma su matrícula (borrador) eligiendo secciones; es regular (RF-17 es futuro). El **nuevo** (sin
+   ninguna matrícula `completado`; un borrador no cuenta) matricula el periodo en curso o, en vacaciones, el siguiente; los
+   demás, el primer periodo que empieza después de hoy. El plazo (evento `matricula`) solo se muestra y no bloquea, aunque
+   ya haya pasado (P3). **Congelada:**
    mientras algún periodo ya empezado con matrícula `completado` siga sin publicar (no venció la fecha límite de la U4,
    regla 11), no se matricula el siguiente: `GET /api/v1/matricula` devuelve esa matrícula completada, solo lectura (solo
    sus cursos, cada uno con su sección y su grupo) y `habilita_desde` = el día siguiente a esa fecha; si no, `habilita_desde`
@@ -244,7 +248,8 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
 1. `GET /api/v1/estudiante/inicio` (solo estudiante) arma en una llamada lo real de la portada: `fecha` (`hoy()`) y
    `hora` (hora de Lima de `ahora()`), el `periodo` en curso (`inicio <= hoy() <= fin`), las `clases` de hoy, su
    `matricula` en ese periodo, la `deuda_pendiente` (calculada de sus deudas y pagos, sin monto) y `siguiente` (el periodo
-   que se matricula, con su plazo y el estado de su matrícula en él, o `null` si no empezó).
+   que se matricula según el punto 1 de «Matrícula», que para el nuevo puede ser el que está en curso, con su plazo y el
+   estado de su matrícula en él, o `null` si no empezó).
 2. Las clases salen solo de una matrícula `completado` del periodo en curso: un borrador, o ninguna matrícula, no da
    horario. Son los horarios de sus secciones y de los grupos guardados en `detalle_matricula_grupo` con
    `dia = hoy().isoweekday()` (1 = lunes), por hora de inicio. El `estado` de cada clase lo calcula el back con la hora

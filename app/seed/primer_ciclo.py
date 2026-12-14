@@ -2,14 +2,15 @@
 
 `uv run python -m app.seed.primer_ciclo --inicio AAAA-MM-DD [--turnos N]`
 
-Es lo que el estudiante nuevo ve al matricularse. No vacía nada: crea el periodo (16
+Es lo que ve al matricularse el estudiante que entra en ese periodo (el nuevo: el que
+está en curso o, en vacaciones, el siguiente). No vacía nada: crea el periodo (16
 semanas y su calendario, con la matrícula del 15 al 26 de marzo en el 2027A) si no
 existe y, por turno, las 7 secciones del ciclo 1 del plan vigente más reciente, con sus
 grupos, horarios, unidades y fórmula, a cargo de los docentes del periodo más reciente.
 Cada turno suma 22 cupos por sección. Si el periodo ya tiene esas secciones, no cambia
 nada. `--inicio` es el lunes de la semana 1; ha de ser posterior a hoy (`hoy()` respeta
-`FECHA_DEMO`: en producción se corre sin la del demo o con la fecha de hoy), porque el
-alta toma como periodo de matrícula el primero que empieza después de hoy. Los docentes
+`FECHA_DEMO`: en producción se corre sin la del demo o con la fecha de hoy): solo se
+siembra un periodo que aún no empezó. Los docentes
 y las aulas se agotan: con el seed de producción caben 8 turnos, con más se niega sin
 escribir.
 

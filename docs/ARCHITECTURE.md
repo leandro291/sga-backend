@@ -161,11 +161,12 @@ El backend solo verifica el token; no emite tokens ni guarda contraseñas.
   `sub` (cubre el doble ingreso y el código secuencial), rechaza con `403` un correo que ya es de una persona (no se
   vincula ni se duplica) y crea persona, subtipo, `usuario` y `usuario_rol` en una transacción con un solo `commit`
   (`IntegrityError` → rollback → `403`). Estudiante: `matricula.service.crear_estudiante` (plan vigente más reciente,
-  sede única, `programacion.periodo_de_matricula` (solo el estudiante lo pide): ese es su periodo de ingreso y su `AA`,
+  sede única, `programacion.periodo_de_ingreso` (el periodo en curso y, en vacaciones, el siguiente; solo el estudiante lo
+  pide): ese es su periodo de ingreso y su `AA`,
   así su primer ciclo es el 1; código `AA15210NNN` desde el 301, sin matrícula) y, en la misma transacción, su deuda
   del derecho de matrícula (`pagos.service.emitir_derecho_de_matricula`: monto y moneda del `concepto_pago`, nunca de un
-  claim; código `{código}-{AA}{A|B}-0001`; emitida hoy y vence `max(plazo_fin, hoy)`; no repite). Docente: `identidad.service.crear_docente`
-  (grado `Lic.`, el departamento de la estructura). Sin periodo de matrícula o sin el concepto, el estudiante recibe `503`
+  claim; código `{código}-{AA}{A|B}-0001`; emitida hoy y vence en `plazo_fin` o, si ya pasó, en hoy + 7 días; no repite). Docente: `identidad.service.crear_docente`
+  (grado `Lic.`, el departamento de la estructura). Sin periodo de ingreso o sin el concepto, el estudiante recibe `503`
   («No hay una matrícula abierta. Inténtalo más tarde.»), con rollback y nada creado; el docente entra. El periodo lo
   siembra `app.seed.primer_ciclo` (SETUP §7); sin cupo, `409`. Con deuda no se completa la matrícula (regla 3). El correo debe ser ASCII y los nombres se recortan a 100. Quitar el `rol` en Clerk
   corta el acceso nuevo en ≤1 min (el token se renueva cada 60 s); el registro queda.
