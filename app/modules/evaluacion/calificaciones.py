@@ -1,14 +1,12 @@
-"""Registro de Calificaciones del estudiante (RF-24): lo publicado de cada unidad y el
-promedio final. Solo lee: el acta se deriva del calendario, no se crea."""
+"""Registro de Calificaciones del estudiante (RF-24): cada nota guardada, la de cada
+unidad y el promedio final. Solo lee: el acta se deriva del calendario, no se crea."""
 
-from datetime import date
-from decimal import Decimal
-
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.fecha import LIMA, hoy
+from app.core.fecha import hoy
 from app.modules.evaluacion import formula
-from app.modules.evaluacion.models import Evaluacion
+from app.modules.evaluacion.models import Calificacion
 from app.modules.evaluacion.schemas import (
     CalificacionesEstudiante,
     CursoCalificado,
@@ -23,39 +21,13 @@ from app.modules.planes_estudio import service as planes_estudio
 from app.modules.programacion import service as programacion
 
 
-def _unidad(
-    numero: int,
-    evaluaciones: list[Evaluacion],
-    nota: Decimal | None,
-    limite: date | None,
-) -> UnidadCalificada:
-    """Una unidad es `publicada` si alguna de sus evaluaciones lo está; la nota que el
-    docente escribió antes de publicar no se muestra nunca (decisiones 2 y 3)."""
-    publicada_en = max(
-        (e.publicada_en for e in evaluaciones if e.publicada_en), default=None
-    )
-    if publicada_en:
-        estado = "publicada"
-    elif evaluaciones and limite is not None and limite < hoy():
-        estado = "sin_publicar"
-    else:
-        estado = "pendiente"
-    return UnidadCalificada(
-        numero=numero,
-        nota=None if nota is None or estado != "publicada" else float(nota),
-        estado=estado,
-        limite=limite,
-        publicada_el=publicada_en.astimezone(LIMA).date() if publicada_en else None,
-    )
-
-
 async def calificaciones_del_estudiante(
     session: AsyncSession, persona_id: int
 ) -> CalificacionesEstudiante:
     """Sus periodos ya empezados y el visible (matrícula `completado`), del más nuevo
-    al más viejo, con sus cursos por código: la nota de U1 a U4 solo si está publicada,
-    la fórmula y el promedio final, que sale solo cuando ninguna unidad con
-    evaluaciones está `pendiente`. Solo lee."""
+    al más viejo, con sus cursos por código: la nota de cada evaluación guardada, la de
+    U1 a U4 solo con todas las suyas, la fórmula y el promedio final, que sale solo
+    cuando cada unidad con evaluaciones está completa o vencida. Solo lee."""
     ciclos = dict(await matricula.periodos_del_estudiante(session, persona_id))
     visible = await matricula.periodo_visible(session, persona_id)
     periodos: list[PeriodoCalificado] = []
@@ -70,6 +42,13 @@ async def calificaciones_del_estudiante(
             session, p.id, {d: s for s, d in detalles.items()}
         )
         limites = await programacion.fechas_limite(session, p.id)
+        # Un detalle por sección: `evaluacion_id` no se repite entre sus notas.
+        filas = await session.execute(
+            select(Calificacion.evaluacion_id, Calificacion.nota).where(
+                Calificacion.detalle_id.in_(detalles.values())
+            )
+        )
+        propias = {i: float(nota) for i, nota in filas}
         ids = [s.curso_id for s in secciones]
         codigos = await planes_estudio.codigos_de_cursos(session, ids)
         nombres = await planes_estudio.nombres_de_cursos(session, ids)
@@ -81,17 +60,17 @@ async def calificaciones_del_estudiante(
             evaluaciones = await formula.evaluaciones_de(session, s.id)
             por_unidad, promedio = notas[detalles[s.id]]
             unidades = [
-                _unidad(
-                    n,
-                    [e for e in evaluaciones if e.unidad_numero == n],
-                    por_unidad[n],
-                    limites.get(n),
+                UnidadCalificada(
+                    numero=n,
+                    nota=None if (nota := por_unidad[n]) is None else float(nota),
+                    vencida=n in limites and limites[n] < hoy(),
+                    limite=limites.get(n),
                 )
                 for n in range(1, 5)
             ]
             con_evaluaciones = {e.unidad_numero for e in evaluaciones}
             pendiente = any(
-                u.estado == "pendiente" and u.numero in con_evaluaciones
+                u.nota is None and not u.vencida and u.numero in con_evaluaciones
                 for u in unidades
             )
             cursos.append(
@@ -107,6 +86,7 @@ async def calificaciones_del_estudiante(
                             nombre=e.nombre,
                             unidad=e.unidad_numero,
                             peso=e.peso,
+                            nota=propias.get(e.id),
                         )
                         for e in evaluaciones
                     ],
