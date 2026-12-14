@@ -72,7 +72,7 @@ async def test_cursos_con_docente_horario_y_enlace(cuentas: Any):
 @pytest.mark.parametrize(
     ("fecha", "estado"),
     [
-        (date(2026, 8, 30), None),  # aún no empieza: no sale
+        (date(2026, 8, 30), "en_curso"),  # no empieza, pero es el que se ve
         (date(2026, 8, 31), "en_curso"),
         (date(2026, 12, 19), "en_curso"),
         (date(2026, 12, 20), "finalizado"),

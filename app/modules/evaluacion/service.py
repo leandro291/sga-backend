@@ -66,12 +66,11 @@ async def material_del_docente(
 async def material_del_estudiante(
     session: AsyncSession, persona_id: int
 ) -> MaterialEstudiante:
-    """Las secciones de su matrícula completada del periodo en curso, por código de
+    """Las secciones de su matrícula completada del periodo visible, por código de
     curso, cada una con su docente, sílabo y 16 semanas. Solo lee."""
-    actual = await programacion.periodo_actual(session)
-    if actual is None:
+    periodo = await matricula.periodo_visible(session, persona_id)
+    if periodo is None:
         return MaterialEstudiante(periodo=None, semana_actual=None, secciones=[])
-    (periodo,) = await programacion.periodos_por_id(session, [actual.id])
     secciones = await programacion.secciones_por_id(
         session,
         await matricula.secciones_matriculadas(session, persona_id, periodo.id),
