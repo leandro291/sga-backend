@@ -171,9 +171,10 @@ async def ver_matricula(
     session: SesionBD,
     estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
 ) -> Matricula:
-    """La matrícula del próximo periodo: cursos que puede matricular y sus secciones.
-    Mientras su matrícula en curso sigue abierta, esa misma, solo lectura, con
-    `habilita_desde`."""
+    """La matrícula que le toca: cursos que puede matricular y sus secciones. El
+    estudiante nuevo, en el periodo en curso (en vacaciones, el siguiente); los demás,
+    en el siguiente. Mientras su matrícula en curso sigue abierta, esa misma, solo
+    lectura, con `habilita_desde`."""
     try:
         return await matricula.ver_matricula(
             session,
@@ -269,7 +270,7 @@ async def inicio_estudiante(
     session: SesionBD,
     estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
 ) -> InicioEstudiante:
-    """La portada: clases de hoy, matrícula en curso, deuda y la siguiente matrícula."""
+    """La portada: clases de hoy, matrícula en curso, deuda y la matrícula que toca."""
     return await matricula.inicio_estudiante(session, estudiante.persona_id)
 
 

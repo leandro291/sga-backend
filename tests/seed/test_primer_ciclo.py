@@ -12,6 +12,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
+from app.core.config import settings
 from app.main import app
 from app.modules.matricula import service as matricula
 from app.modules.matricula.exceptions import SinCupo
@@ -239,31 +240,30 @@ async def _aviso_de_pago(sesion_id: str) -> Response:
 
 
 async def test_recorrido_con_pago(sesion: AsyncSession, claves_falsas: None):
-    await _sembrar(sesion, 1)
-
+    # Hoy (2026-12-03) cae en 2026B: entra al periodo en curso, sin sembrar otro.
     # Primer ingreso: nace con la deuda y en ciclo 1.
     assert (await _api("GET", "/yo")).status_code == 200
     deuda = (await _api("GET", "/estudiante/deuda")).json()
     assert deuda["deuda_pendiente"] is True
     assert [(d["monto_centimos"], d["periodo"]) for d in deuda["pendientes"]] == [
-        (12000, "2027A")
+        (12000, "2026B")
     ]
-    assert deuda["pendientes"][0]["vence_el"] == "2027-03-26"
+    assert deuda["pendientes"][0]["vence_el"] == "2026-12-10"
     nuevo = await _uno(
         sesion,
         "SELECT codigo || ' ' || periodo_ingreso_id FROM estudiante "
         "ORDER BY persona_id DESC LIMIT 1",
     )
-    assert nuevo.split()[0] == "2715210301"
+    assert nuevo.split()[0] == "2615210301"
 
-    # Ve los 7 cursos de ciclo 1 con las 22 plazas libres.
+    # Ve los 7 cursos de ciclo 1: 22 plazas menos los 10 ficticios.
     r = await _api("GET", "/matricula")
     assert r.status_code == 200
     cuerpo = r.json()
-    assert cuerpo["periodo"] == "2027A" and cuerpo["deuda_pendiente"] is True
+    assert cuerpo["periodo"] == "2026B" and cuerpo["deuda_pendiente"] is True
     assert len(cuerpo["cursos"]) == 7
     assert {c["ciclo"] for c in cuerpo["cursos"]} == {1}
-    assert [s["libres"] for c in cuerpo["cursos"] for s in c["secciones"]] == [22] * 7
+    assert [s["libres"] for c in cuerpo["cursos"] for s in c["secciones"]] == [12] * 7
 
     # Arma el borrador, pero no puede completar con la deuda.
     elegidas = [
@@ -291,13 +291,17 @@ async def test_recorrido_con_pago(sesion: AsyncSession, claves_falsas: None):
     assert (await _api("GET", "/estudiante/deuda")).json()["deuda_pendiente"] is False
     r = await _api("POST", "/matricula/completar")
     assert r.status_code == 200, r.text
-    assert r.json()["estado"] == "completado"
+    assert (r.json()["periodo"], r.json()["estado"]) == ("2026B", "completado")
     ciclo = await _uno(sesion, "SELECT ciclo FROM matricula ORDER BY id DESC LIMIT 1")
     assert ciclo == 1
+    (periodo,) = (await _api("GET", "/estudiante/cursos")).json()["periodos"]
+    assert (periodo["codigo"], len(periodo["cursos"])) == ("2026B", 7)
 
 
-async def test_sin_cupo(sesion: AsyncSession):
+async def test_sin_cupo(sesion: AsyncSession, monkeypatch: pytest.MonkeyPatch):
     await _sembrar(sesion, 1)
+    # Vacaciones entre 2026B y 2027A: el nuevo entra al siguiente.
+    monkeypatch.setattr(settings, "fecha_demo", date(2027, 3, 22))
     periodo_id = await _uno(sesion, f"SELECT {DE_2027A}")
     seccion = await sesion.scalar(
         select(Seccion).where(Seccion.periodo_id == periodo_id).order_by(Seccion.id)

@@ -435,6 +435,13 @@ async def periodo_actual(session: AsyncSession) -> PeriodoEnCurso | None:
     return PeriodoEnCurso(id=periodo.id, codigo=periodo.codigo) if periodo else None
 
 
+async def periodo_de_ingreso(session: AsyncSession) -> PeriodoMatricula | None:
+    """El periodo en que entra quien es nuevo: el que está en curso y, en vacaciones, el
+    siguiente. Sin evento `matricula` en ese periodo, `None`."""
+    actual = await periodo_actual(session)
+    return await periodo_de_matricula(session, actual.id if actual else None)
+
+
 async def periodo_por_codigo(
     session: AsyncSession, codigo: str
 ) -> PeriodoEnCurso | None:

@@ -12,10 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
 from app.core.config import settings
+from app.core.fecha import ahora
 from app.main import app
 from app.modules.auditoria.models import Auditoria
 from app.modules.evaluacion import avance
-from app.modules.identidad.models import Usuario
+from app.modules.identidad.models import Persona, Usuario, UsuarioRol
 from app.modules.identidad.service import enlazar_usuario
 from app.modules.matricula import service
 from app.modules.matricula.models import (
@@ -24,6 +25,7 @@ from app.modules.matricula.models import (
     Estudiante,
     Matricula,
 )
+from app.modules.pagos.models import Deuda, Pago
 from app.modules.planes_estudio.models import Curso, PlanEstudios, Prerrequisito
 from app.modules.programacion.models import EventoCalendario, Grupo, Periodo, Seccion
 from app.seed import datos
@@ -932,3 +934,104 @@ async def test_desaprobado_se_ofrece_y_no_habilita_a_su_dependiente(
     codigos = [c["codigo"] for c in m["cursos"]]
     assert "ISEE504" in codigos  # nota 8: se vuelve a ofrecer
     assert not {"ISEE602", "ISEE603"} & set(codigos)  # y no habilita a los suyos
+
+
+# --- El estudiante nuevo entra en el periodo en curso ---
+
+NUEVO = {
+    "sub": "user_nuevo",
+    "external_id": None,
+    "rol": "estudiante",
+    "email": "ana.paz@unac.edu.pe",
+    "email_verified": True,
+    "nombres": "Ana",
+    "apellidos": "Paz",
+}
+
+
+async def _leer(ruta: str) -> Response:
+    app.dependency_overrides[claims_del_token] = lambda: NUEVO
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as ac:
+            return await ac.get(f"/api/v1{ruta}")
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def alta(sesion_demo: AsyncSession) -> AsyncIterator[int]:
+    """El `persona_id` de un estudiante recién creado por `GET /yo`; al terminar borra
+    todo lo suyo."""
+    ultima_auditoria = await sesion_demo.scalar(select(func.max(Auditoria.id))) or 0
+    r = await _leer("/yo")
+    assert r.status_code == 200
+    persona_id: int = r.json()["persona_id"]
+    yield persona_id
+    await sesion_demo.rollback()
+    suyas = select(Matricula.id).where(Matricula.estudiante_id == persona_id)
+    await _borrar_detalles(sesion_demo, suyas)
+    deudas = select(Deuda.id).where(Deuda.persona_id == persona_id)
+    for borrado in (
+        delete(Matricula).where(Matricula.estudiante_id == persona_id),
+        delete(Pago).where(Pago.deuda_id.in_(deudas)),
+        delete(Deuda).where(Deuda.persona_id == persona_id),
+        delete(Auditoria).where(Auditoria.id > ultima_auditoria),
+        delete(UsuarioRol),
+        delete(Usuario),
+        delete(Estudiante).where(Estudiante.persona_id == persona_id),
+        delete(Persona).where(Persona.id == persona_id),
+    ):
+        await sesion_demo.execute(borrado)
+    await sesion_demo.commit()
+
+
+async def test_nuevo_en_curso(sesion_demo: AsyncSession, alta: int):
+    """Hoy 2026-12-03, con 2026B en curso."""
+    inicio = (await _leer("/estudiante/inicio")).json()
+    assert (inicio["periodo"], inicio["siguiente"]["periodo"]) == ("2026B", "2026B")
+
+    m = (await _pedir(NUEVO)).json()
+    assert (m["periodo"], len(m["cursos"]), m["habilita_desde"]) == ("2026B", 7, None)
+    pares: list[Par] = [
+        {"seccion": s["id"], "grupo": s["grupos"][0]["id"] if s["grupos"] else None}
+        for s in (c["secciones"][0] for c in m["cursos"])
+    ]
+    r = await _pedir(NUEVO, pares)
+    # Un borrador no lo vuelve antiguo.
+    assert (r.status_code, r.json()["periodo"]) == (200, "2026B")
+    assert (await _pedir(NUEVO)).json()["estado"] == "borrador"
+
+    deuda = await sesion_demo.scalar(select(Deuda).where(Deuda.persona_id == alta))
+    assert deuda
+    sesion_demo.add(
+        Pago(
+            deuda_id=deuda.id,
+            estado="succeeded",
+            monto_centimos=deuda.monto_centimos,
+            moneda=deuda.moneda,
+            recibo=f"PRUEBA-{deuda.id}",
+            pagado_en=ahora(),
+        )
+    )
+    await sesion_demo.commit()
+
+    r = await _pedir(NUEVO, completar=True)
+    assert r.status_code == 200, r.text
+    assert (r.json()["periodo"], r.json()["estado"]) == ("2026B", "completado")
+
+    m = (await _pedir(NUEVO)).json()
+    assert (m["periodo"], m["estado"], m["habilita_desde"]) == (
+        "2026B",
+        "completado",
+        "2026-12-19",
+    )
+    inicio = (await _leer("/estudiante/inicio")).json()
+    assert inicio["matricula"]["cursos"] == 7
+    assert inicio["siguiente"]["periodo"] == "2027A"
+    (periodo,) = (await _leer("/estudiante/cursos")).json()["periodos"]
+    assert (periodo["codigo"], len(periodo["cursos"])) == ("2026B", 7)
+    material = (await _leer("/estudiante/material")).json()
+    assert len(material["secciones"]) == 7
+    assert (await _leer("/estudiante/horario/excel")).status_code == 200
