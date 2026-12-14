@@ -85,8 +85,14 @@ async def test_nace_con_deuda(sesion: AsyncSession, monkeypatch: pytest.MonkeyPa
     assert (deuda.emitida_el, deuda.vence_el) == (hoy(), periodo.plazo_fin)
     assert await pagos.tiene_deuda(sesion, persona_id)
 
-    # Con el plazo ya cerrado, vence hoy: la base exige `vence_el >= emitida_el`.
-    monkeypatch.setattr(settings, "fecha_demo", periodo.plazo_fin + timedelta(days=1))
-    otro = await _crear(sesion, "a2@unac.edu.pe")
-    tarde = await sesion.scalar(select(Deuda).where(Deuda.persona_id == otro))
-    assert tarde and tarde.vence_el == tarde.emitida_el == hoy()
+    # El día que cierra el plazo aún vence ahí; pasado, a los 7 días.
+    for correo, dias, vence in (
+        ("a2@unac.edu.pe", 0, periodo.plazo_fin),
+        ("a3@unac.edu.pe", 1, periodo.plazo_fin + timedelta(days=8)),
+    ):
+        monkeypatch.setattr(
+            settings, "fecha_demo", periodo.plazo_fin + timedelta(days=dias)
+        )
+        otro = await _crear(sesion, correo)
+        tarde = await sesion.scalar(select(Deuda).where(Deuda.persona_id == otro))
+        assert tarde and (tarde.emitida_el, tarde.vence_el) == (hoy(), vence)

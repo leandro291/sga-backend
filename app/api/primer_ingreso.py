@@ -103,7 +103,7 @@ async def _dar_de_alta(session: AsyncSession, claims: dict[str, Any], rol: str) 
                 )
             else:
                 # Solo el estudiante usa el periodo (ingreso, código, deuda).
-                periodo = await programacion.periodo_de_matricula(session)
+                periodo = await programacion.periodo_de_ingreso(session)
                 if periodo is None:
                     raise SinPeriodo
                 persona_id = await matricula.crear_estudiante(

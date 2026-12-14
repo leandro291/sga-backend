@@ -25,6 +25,7 @@ from app.modules.identidad.models import (
     UsuarioRol,
 )
 from app.modules.identidad.service import enlazar_usuario
+from app.modules.matricula import service as matricula
 from app.modules.matricula.exceptions import SinCodigoLibre
 from app.modules.matricula.models import Estudiante, Matricula
 from app.modules.pagos import service as pagos
@@ -152,7 +153,24 @@ async def test_externo_no_crea_aunque_traiga_rol_y_correo(bd: AsyncSession):
 # --- Alta ---
 
 
-async def test_alta_estudiante(bd: AsyncSession):
+@pytest.mark.parametrize(
+    ("fecha", "periodo", "codigo", "vence"),
+    [
+        # En curso: el plazo ya pasó, la deuda vence a los 7 días.
+        (date(2026, 12, 3), "2026B", "2615210301", date(2026, 12, 10)),
+        # Vacaciones: el siguiente, y vence al cerrar su plazo.
+        (date(2027, 1, 10), "2027A", "2715210301", date(2027, 3, 26)),
+    ],
+)
+async def test_alta_estudiante(
+    bd: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    fecha: date,
+    periodo: str,
+    codigo: str,
+    vence: date,
+):
+    monkeypatch.setattr(settings, "fecha_demo", fecha)
     antes = await _conteos(bd)
     r = await _yo(_claims())
     assert r.status_code == 200
@@ -170,9 +188,16 @@ async def test_alta_estudiante(bd: AsyncSession):
         select(Periodo.codigo).where(Periodo.id == est.periodo_ingreso_id)
     )
     assert (est.codigo, est.plan_id, ingreso) == (
-        "2715210301",
+        codigo,
         await _plan_2026(bd),
-        "2027A",
+        periodo,
+    )
+    assert await matricula._ciclo(bd, est, est.periodo_ingreso_id) == 1
+    (deuda,) = await _deudas_de(bd, est.persona_id)
+    assert (deuda.periodo_id, deuda.codigo_pago, deuda.vence_el) == (
+        est.periodo_ingreso_id,
+        f"{codigo}-{periodo[2:]}-0001",
+        vence,
     )
     assert est.sede_id == await estructura.sede_id(bd)
     usuario = await bd.scalar(
@@ -401,7 +426,7 @@ async def test_primer_ingreso_crea_la_deuda_y_ignora_un_monto_del_claim(
     r = await _yo(_claims(monto=1, monto_centimos=1, amount=1, deuda=0))
     assert r.status_code == 200
     (deuda,) = await _deudas_de(bd, r.json()["persona_id"])
-    assert deuda.codigo_pago == "2715210301-27A-0001"
+    assert deuda.codigo_pago == "2615210301-26B-0001"
     assert (deuda.monto_centimos, deuda.moneda) == (12000, "pen")
     assert (await _get("/estudiante/deuda", _claims())).json()["deuda_pendiente"]
     # Un segundo ingreso no emite otra.
@@ -413,10 +438,10 @@ async def test_codigo_de_pago_ocupado_por_otra_persona_da_403_y_no_crea(
     bd: AsyncSession,
 ):
     ajena = await identidad.crear_persona(bd, "Eva", "Gil", "", "eva.gil@unac.edu.pe")
-    periodo = await programacion.periodo_de_matricula(bd)
+    periodo = await programacion.periodo_de_ingreso(bd)
     assert periodo
     await pagos.emitir_derecho_de_matricula(
-        bd, ajena.id, "2715210301", periodo, date(2027, 3, 26)
+        bd, ajena.id, "2615210301", periodo, date(2026, 12, 10)
     )
     await bd.commit()
     antes = await _conteos(bd)
@@ -424,7 +449,7 @@ async def test_codigo_de_pago_ocupado_por_otra_persona_da_403_y_no_crea(
     assert await _conteos(bd) == antes
     assert (
         await bd.scalar(
-            select(Estudiante.persona_id).where(Estudiante.codigo == "2715210301")
+            select(Estudiante.persona_id).where(Estudiante.codigo == "2615210301")
         )
         is None
     )
@@ -506,7 +531,7 @@ async def test_doble_ingreso_de_dos_cuentas_da_codigos_distintos(bd: AsyncSessio
             )
         )
     ).all()
-    assert sorted(codigos) == ["2715210301", "2715210302"]
+    assert sorted(codigos) == ["2615210301", "2615210302"]
 
 
 # --- Sin periodo ---

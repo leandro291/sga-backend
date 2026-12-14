@@ -1,6 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from itertools import combinations
 from typing import cast
 from unicodedata import combining, normalize
@@ -94,13 +94,13 @@ async def crear_estudiante(
     periodo: PeriodoMatricula,
 ) -> int:
     """Crea la persona, su fila `estudiante` (código siguiente `AA15210NNN`, con `AA` =
-    el año del `periodo` de matrícula, que es su periodo de ingreso: así su primer
-    ciclo es el 1) y su deuda del derecho de matrícula, que vence al cerrar el plazo (o
-    hoy, si ya cerró). Sin matrícula, con `flush` (sin `commit`). El `usuario` y el rol
-    los pone `enlazar_usuario`. Da el `persona.id`. Quien llama serializa las altas
-    (candado): sin él, dos altas a la vez tomarían el mismo número y la `unique`
-    frenaría a una. Sin números libres, lanza `SinCodigoLibre`; sin el concepto de
-    matrícula, `SinConceptoDeMatricula`."""
+    el año del `periodo` de ingreso: así su primer ciclo es el 1) y su deuda del derecho
+    de matrícula, que vence al cerrar el plazo (o en 7 días, si ya cerró). Sin
+    matrícula, con `flush` (sin `commit`). El `usuario` y el rol los pone
+    `enlazar_usuario`. Da el `persona.id`. Quien llama serializa las altas (candado):
+    sin él, dos altas a la vez tomarían el mismo número y la `unique` frenaría a una.
+    Sin números libres, lanza `SinCodigoLibre`; sin el concepto de matrícula,
+    `SinConceptoDeMatricula`."""
     prefijo = f"{periodo.codigo[2:4]}15210"
     usados = await session.scalars(
         select(Estudiante.codigo).where(Estudiante.codigo.like(f"{prefijo}%"))
@@ -120,9 +120,10 @@ async def crear_estudiante(
         )
     )
     await session.flush()
-    await pagos.emitir_derecho_de_matricula(
-        session, persona.id, codigo, periodo, max(periodo.plazo_fin, hoy())
-    )
+    vence = periodo.plazo_fin
+    if vence < hoy():  # en el periodo en curso el plazo ya pasó
+        vence = hoy() + timedelta(days=7)
+    await pagos.emitir_derecho_de_matricula(session, persona.id, codigo, periodo, vence)
     return persona.id
 
 
@@ -157,8 +158,21 @@ async def estudiante_de(session: AsyncSession, matricula_id: int) -> int | None:
     return matricula.estudiante_id if matricula else None
 
 
-async def _periodo(session: AsyncSession) -> PeriodoMatricula:
-    periodo = await programacion.periodo_de_matricula(session)
+async def _periodo_que_matricula(
+    session: AsyncSession, persona_id: int
+) -> PeriodoMatricula | None:
+    """El nuevo (sin ninguna matrícula `completado`; un borrador no cuenta), el periodo
+    de ingreso; los demás, el siguiente."""
+    completada = select(Matricula.id).where(
+        Matricula.estudiante_id == persona_id, Matricula.estado == "completado"
+    )
+    if await session.scalar(completada.limit(1)) is None:
+        return await programacion.periodo_de_ingreso(session)
+    return await programacion.periodo_de_matricula(session)
+
+
+async def _periodo(session: AsyncSession, persona_id: int) -> PeriodoMatricula:
+    periodo = await _periodo_que_matricula(session, persona_id)
     if periodo is None:
         raise SinPeriodo
     return periodo
@@ -295,9 +309,12 @@ def _validar(elegidos: list[_Elegido]) -> schemas.Validacion:
 
 
 async def ver_matricula(
-    session: AsyncSession, persona_id: int, acceso: Acceso
+    session: AsyncSession,
+    persona_id: int,
+    acceso: Acceso,
+    periodo: PeriodoMatricula | None = None,
 ) -> schemas.Matricula:
-    """La matrícula del periodo que se matricula; no escribe nada.
+    """La matrícula del periodo que se matricula (o la de `periodo`); no escribe nada.
 
     Congelada, es su matrícula completada del periodo en curso, solo con sus cursos
     (cada uno con su sección y su grupo), y `habilita_desde` con la fecha.
@@ -316,7 +333,7 @@ async def ver_matricula(
         )
         por_curso = {i: [s] for i, s in de_curso.items()}
     else:
-        periodo = await _periodo(session)
+        periodo = periodo or await _periodo(session, persona_id)
         matricula = await _matricula_de(session, persona_id, periodo.id)
         cursos, aprobados, por_curso = await _oferta(
             session, estudiante, periodo.id, acceso
@@ -491,7 +508,7 @@ async def guardar_borrador(
     Lanza `MatriculaCongelada` antes que cualquier otra revisión.
     """
     await _revisar_congelada(session, acceso)
-    periodo = await _periodo(session)
+    periodo = await _periodo(session, persona_id)
     estudiante = await session.get_one(Estudiante, persona_id)
     matricula = await _matricula_de(session, persona_id, periodo.id, bloquear=True)
     if matricula is not None and matricula.estado == "completado":
@@ -589,7 +606,7 @@ async def completar(
     `MatriculaCongelada` antes que cualquier otra revisión.
     """
     await _revisar_congelada(session, acceso)
-    periodo = await _periodo(session)
+    periodo = await _periodo(session, persona_id)
     estudiante = await session.get_one(Estudiante, persona_id)
     matricula = await _matricula_de(session, persona_id, periodo.id, bloquear=True)
     if matricula is not None and matricula.estado == "completado":
@@ -616,14 +633,15 @@ async def completar(
         cambios={"estado": {"antes": "borrador", "despues": "completado"}},
     )
     await session.commit()
-    return await ver_matricula(session, persona_id, acceso)
+    # Ya no es nuevo: sin `periodo`, la respuesta sería la oferta del siguiente.
+    return await ver_matricula(session, persona_id, acceso, periodo)
 
 
 async def inicio_estudiante(
     session: AsyncSession, persona_id: int
 ) -> schemas.InicioEstudiante:
     """La portada del estudiante: sus clases de hoy, su matrícula del periodo en curso,
-    su deuda y el plazo de la siguiente matrícula. Solo lee: no escribe nada."""
+    su deuda y el plazo del periodo que se matricula. Solo lee: no escribe nada."""
     estudiante = await session.get_one(Estudiante, persona_id)
     fecha, hora = hoy(), ahora().time()
     actual = await programacion.periodo_actual(session)
@@ -658,7 +676,7 @@ async def inicio_estudiante(
             for c in programadas
         ]
 
-    siguiente = await programacion.periodo_de_matricula(session)
+    siguiente = await _periodo_que_matricula(session, persona_id)
     de_siguiente = (
         await _matricula_de(session, persona_id, siguiente.id) if siguiente else None
     )
