@@ -41,7 +41,7 @@ async def test_calificaciones_responde_con_la_forma_del_contrato(cuentas: Any):
         "promedio",
     }
     assert curso["seccion"] == "02S"
-    assert curso["promedio"] is None
+    assert curso["promedio"] == 8  # (13 + 8 + 12) / 4 = 8,25: la U4 aún no cuenta
     assert curso["unidades"][0] == {
         "numero": 1,
         "nota": 13.0,

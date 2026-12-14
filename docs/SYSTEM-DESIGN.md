@@ -439,8 +439,9 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    o `null`.
 3. `unidades[]` trae `{numero, nota, vencida, limite}`: `nota` solo con todas las evaluaciones de la unidad calificadas (si
    no, `null`, también si venció con huecos); `limite` es el `fin_unidad` y `vencida`, si ya pasó (regla 11).
-4. **`promedio`** (entero, regla 10, el mismo cálculo del docente) solo si cada unidad con evaluaciones está completa o
-   vencida; si no, `null`. Una unidad sin evaluaciones no cuenta ni bloquea.
+4. **`promedio`** (entero, regla 10, el mismo cálculo del docente): cuenta las notas ya puestas sobre el peso de todo el
+   curso, también con unidades a medias (un 15 en una evaluación de 20 % da 3); `null` solo si ninguna evaluación cuenta.
+   La `nota` de cada unidad no cambia: sigue `null` hasta tener todas sus evaluaciones.
 5. Sin campo «aprobado»: 11 es la nota aprobatoria (`NOTA_MINIMA`) y el front la usa solo para el color.
 
 **Registro de asistencia (RF-26, RF-27)**
