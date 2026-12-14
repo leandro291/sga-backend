@@ -1,43 +1,65 @@
-# SGA · Intranet académica (backend)
+<div align="center">
 
-API de una intranet universitaria para estudiantes y docentes: matrícula, deudas y pagos, horarios, notas,
-asistencia, plan académico, orden de mérito, material de clase y constancias. Es un proyecto académico.
+<img src="docs/logo.svg" alt="Logo de SGA" width="88">
 
-- **App publicada:** https://sga.leandrorojas.tech
-- **Interfaz:** [sga-frontend](https://github.com/leandro291/sga-frontend), con [capturas de las pantallas](https://github.com/leandro291/sga-frontend#capturas).
+<h1>SGA API</h1>
+
+<p><b>Backend de la intranet académica SGA</b><br>
+Aplica las reglas de matrícula, pagos, notas y asistencia, y emite constancias en PDF con QR verificable.</p>
+
+[![App publicada](https://img.shields.io/badge/app-sga.leandrorojas.tech-0064ae?style=flat-square)](https://sga.leandrorojas.tech)
+[![Python](https://img.shields.io/badge/Python-3.13-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169e1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.1-d71f00?style=flat-square&logo=sqlalchemy&logoColor=white)](https://www.sqlalchemy.org)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-555?style=flat-square)](LICENSE)
+
+[Ver la app](https://sga.leandrorojas.tech) · [Interfaz (sga-frontend)](https://github.com/leandro291/sga-frontend) · [Documentación](docs/)
+
+<br>
+
+<table>
+<tr>
+<td align="center" width="25%"><h3>39</h3><sub>tablas en PostgreSQL</sub></td>
+<td align="center" width="25%"><h3>10</h3><sub>módulos de negocio</sub></td>
+<td align="center" width="25%"><h3>390+</h3><sub>pruebas contra una base real</sub></td>
+<td align="center" width="25%"><h3>4</h3><sub>capas verificadas en CI</sub></td>
+</tr>
+</table>
+
+</div>
+
+## Contenido
+
+- [Arquitectura](#arquitectura)
+- [Flujos principales](#flujos-principales)
+- [Documentos en PDF](#documentos-en-pdf)
+- [Reglas de negocio](#reglas-de-negocio)
+- [Endpoints](#endpoints)
+- [Stack](#stack)
+- [Decisiones técnicas](#decisiones-técnicas)
+- [Instalación](#instalación)
+- [Despliegue](#despliegue)
 
 ## Arquitectura
 
-```mermaid
-flowchart LR
-    U([Estudiante o docente]) --> F["Frontend<br/>React + Vite · Vercel"]
-    F -- "REST /api/v1 + token" --> A["API<br/>FastAPI · Render"]
-    A --> DB[("PostgreSQL · Neon")]
-    F -- "inicio de sesión" --> C[Clerk]
-    A -. "verifica el token sin red" .- C
-    A -- "crea la página de pago" --> S["Stripe<br/>modo prueba"]
-    S -- "webhook firmado" --> A
-    A -- "sube archivos y firma sus URL" --> CL[Cloudinary]
-```
+<img src="docs/arquitectura.jpg" alt="Arquitectura de SGA" width="100%">
 
-La API no guarda contraseñas: Clerk autentica y la API decide qué puede hacer cada persona según su rol en la base.
+La API no guarda contraseñas: Clerk autentica y la API decide qué puede hacer cada persona según su rol. El código está
+en cuatro capas y las dependencias solo van hacia abajo; `import-linter` lo comprueba en cada pull request.
 
-## Capas y módulos
-
-Las dependencias van solo hacia abajo, y `import-linter` lo comprueba en CI:
-
-```
-app.main | app.seed  →  app.api  →  app.modules  →  app.core
-```
-
-| Capa | Qué contiene |
+| Capa | Contenido |
 |---|---|
-| `app/api` | rutas, permisos por rol y unión de módulos que no se importan entre sí |
-| `app/modules` | reglas de negocio y modelos, por dominio |
-| `app/core` | configuración, base de datos, fecha, Clerk, Stripe, Cloudinary y Excel |
-| `app/seed` | datos de demo (ficticios) y altas |
+| `app/main`, `app/seed` | Arranque de la API y datos de demostración |
+| `app/api` | Rutas, permisos por rol y unión de módulos que no se importan entre sí |
+| `app/modules` | Reglas de negocio y modelos, un módulo por dominio |
+| `app/core` | Configuración, base de datos, fecha, Clerk, Stripe, Cloudinary y Excel |
 
-Módulos, de arriba abajo (cada uno solo importa de los de abajo; `evaluacion` y `asistencia` no se importan entre sí):
+<details>
+<summary><b>Los 10 módulos de negocio</b></summary>
+<br>
+
+De arriba abajo; cada uno solo importa de los de abajo (`evaluacion` y `asistencia` no se importan entre sí).
 
 | Módulo | Responsabilidad |
 |---|---|
@@ -52,30 +74,81 @@ Módulos, de arriba abajo (cada uno solo importa de los de abajo; `evaluacion` y
 | `estructura_academica` | organizaciones, sedes y carreras |
 | `auditoria` | registro de acciones sensibles |
 
-## Reglas de negocio principales
+</details>
 
-- **Matrícula:** exige los prerrequisitos aprobados y los correquisitos, máximo de créditos del periodo (22 en el
-  seed), cupo por sección y grupo, sin cruces de horario y sin deudas. Una vez completada no se cambia.
-- **Matrícula congelada:** mientras la del periodo en curso no se cierra (vence la Unidad 4), no se puede armar la siguiente.
-- **Deuda:** al estudiante nuevo se le emite el derecho de matrícula de **S/ 120**. Deuda pagada es la que tiene un
-  pago exitoso, y ese pago lo registra únicamente el webhook firmado de Stripe.
-- **Notas:** de 0 a 20; se aprueba con 11. El alumno ve cada nota en cuanto el docente la guarda.
-- **Edición de notas:** solo la unidad vigente según el calendario. Al vencer, lo que falta cuenta 0.
-- **Promedio:** `Σ(peso × nota) / Σ(peso de todas las evaluaciones del curso)`, entero con la mitad hacia arriba
-  (10,5 es 11). Lo que todavía no tiene nota cuenta 0.
-- **Actas:** se cierran solas al vencer la Unidad 4; después las notas no se cambian.
-- **Inasistencia:** se inhabilita al llegar al 30 % de las sesiones programadas; las justificadas y las tardanzas no cuentan.
-- **Mérito:** promedio ponderado por créditos, por periodo y ciclo, solo con periodos cerrados; reconocimiento para los puestos 1 a 3.
-- **Roles:** en esta versión una persona es estudiante o docente, nunca ambos. Cada estudiante ve lo suyo; cada docente, sus secciones.
+## Flujos principales
+
+### Matrícula
+
+Mientras el estudiante arma su borrador, la API no deja elegir una sección sin cupo. Al completar, revisa deudas,
+prerrequisitos y correquisitos, el máximo de créditos y los cruces de horario. Si algo no cumple, responde con la lista
+de **todos** los motivos; si todo cuadra, la matrícula queda completada y ya no se cambia.
+
+```mermaid
+flowchart LR
+    A[Borrador] --> B[Elige secciones]
+    B --> C{¿Cumple todas las reglas?}
+    C -- No --> D[Lista de motivos]
+    D --> B
+    C -- Sí --> E[Matrícula completada]
+    E --> F[Constancia en PDF con QR]
+```
+
+### Pago
+
+La API nunca marca una deuda como pagada por su cuenta: el pago lo registra solo el aviso firmado de Stripe, una sola
+vez aunque el aviso se repita.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor E as Estudiante
+    participant A as API
+    participant S as Stripe
+    E->>A: Pagar deuda
+    A->>S: Crea la página de pago
+    S-->>E: Página de pago
+    E->>S: Paga con tarjeta
+    S->>A: Webhook firmado
+    A->>A: Verifica la firma y registra el pago
+    A-->>E: Deuda saldada
+```
+
+## Documentos en PDF
+
+<img src="docs/documentos-pdf.png" alt="Constancia de matrícula y reconocimiento al mérito" width="100%">
+
+La **constancia de matrícula** lleva un QR que abre una página pública de verificación. El **reconocimiento al mérito**
+se emite para los puestos 1 a 3. Ambos salen de las plantillas reales del proyecto (WeasyPrint); los de la imagen usan
+datos ficticios y la constancia está recortada.
+
+## Reglas de negocio
+
+Las reglas viven en un solo lugar, la API, y cada una tiene pruebas.
+
+| Tema | Regla |
+|---|---|
+| **Matrícula** | exige los prerrequisitos aprobados y los correquisitos, máximo de créditos del periodo (22 en el seed), cupo por sección y grupo, sin cruces de horario y sin deudas. Una vez completada no se cambia |
+| **Matrícula congelada** | mientras la del periodo en curso no se cierra (vence la Unidad 4), no se puede armar la siguiente |
+| **Deuda** | al estudiante nuevo se le emite el derecho de matrícula de **S/ 120**. Deuda pagada es la que tiene un pago exitoso, y ese pago lo registra únicamente el webhook firmado de Stripe |
+| **Notas** | de 0 a 20; se aprueba con 11. El alumno ve cada nota en cuanto el docente la guarda |
+| **Edición de notas** | solo la unidad vigente según el calendario. Al vencer, lo que falta cuenta 0 |
+| **Promedio** | `Σ(peso × nota) / Σ(peso de todas las evaluaciones del curso)`, entero con la mitad hacia arriba (10,5 es 11). Lo que todavía no tiene nota cuenta 0 |
+| **Actas** | se cierran solas al vencer la Unidad 4; después las notas no se cambian |
+| **Inasistencia** | se inhabilita al llegar al 30 % de las sesiones programadas; las justificadas y las tardanzas no cuentan |
+| **Mérito** | promedio ponderado por créditos, por periodo y ciclo, solo con periodos cerrados; reconocimiento para los puestos 1 a 3 |
+| **Roles** | en esta versión una persona es estudiante o docente, nunca ambos. Cada estudiante ve lo suyo; cada docente, sus secciones |
 
 Detalle y casos borde: [docs/SYSTEM-DESIGN.md](docs/SYSTEM-DESIGN.md).
 
-## API
+## Endpoints
 
-Base `/api/v1`. Con el backend encendido, la documentación interactiva está en `http://localhost:8000/docs`.
-Salvo donde se indica, cada ruta pide el token de Clerk (`Authorization: Bearer`) y el rol.
+Base `/api/v1`. Con el backend encendido, la documentación interactiva (Swagger) está en
+`http://localhost:8000/docs`. Salvo donde se indica, cada ruta pide el token de Clerk (`Authorization: Bearer`) y el rol.
 
-**Generales**
+<details open>
+<summary><b>Generales</b></summary>
+<br>
 
 | Método y ruta | Qué hace |
 |---|---|
@@ -84,7 +157,11 @@ Salvo donde se indica, cada ruta pide el token de Clerk (`Authorization: Bearer`
 | `GET /verificar/{codigo}` | verifica un documento por su QR (pública) |
 | `POST /pagos/webhook` | aviso de Stripe (sin sesión, con firma) |
 
-**Estudiante**
+</details>
+
+<details>
+<summary><b>Estudiante</b></summary>
+<br>
 
 | Método y ruta | Qué hace |
 |---|---|
@@ -99,7 +176,11 @@ Salvo donde se indica, cada ruta pide el token de Clerk (`Authorization: Bearer`
 | `GET /estudiante/plan-academico` · `GET /estudiante/planes/{plan_id}` | avance del plan y cursos de otro plan |
 | `GET /estudiante/merito` · `GET /estudiante/merito/{periodo}/reconocimiento` | orden de mérito y reconocimiento en PDF |
 
-**Docente**
+</details>
+
+<details>
+<summary><b>Docente</b></summary>
+<br>
 
 | Método y ruta | Qué hace |
 |---|---|
@@ -111,14 +192,36 @@ Salvo donde se indica, cada ruta pide el token de Clerk (`Authorization: Bearer`
 | `GET /docente/material` · `POST /secciones/{id}/material` · `POST .../material/enlaces` | material, subir archivo o sílabo y agregar enlace |
 | `PATCH` · `DELETE /material/{id}` | renombrar o quitar material |
 
+</details>
+
 ## Stack
 
-Python 3.13 · FastAPI · SQLAlchemy 2.1 asíncrono · PostgreSQL 18 · Alembic · WeasyPrint · openpyxl · uv · Ruff ·
-pyright · pytest.
+| Área | Tecnologías |
+|---|---|
+| API | Python 3.13, FastAPI, Pydantic |
+| Datos | PostgreSQL 18, SQLAlchemy 2.1 asíncrono con asyncpg, Alembic |
+| Documentos | WeasyPrint (PDF), segno (QR), openpyxl (Excel) |
+| Servicios externos | Clerk (sesión), Stripe en modo prueba (pagos), Cloudinary (archivos) |
+| Calidad | pytest, Ruff, pyright, import-linter |
+| Herramientas | uv, Docker |
 
-## Cómo correrlo
+## Decisiones técnicas
 
-Necesitas uv, Docker y las librerías de WeasyPrint (en Debian o Ubuntu:
+| Decisión | Motivo |
+|---|---|
+| FastAPI en lugar de Rust con Axum | Las reglas se desarrollan más rápido en Python, y con unos 100 usuarios no hace falta más rendimiento |
+| PostgreSQL real en las pruebas | Los cupos y las restricciones se comportan distinto en un doble |
+| El pago solo lo escribe el webhook | La deuda se bloquea al registrar y el id del pago es único: un aviso repetido no duplica nada |
+| Stripe solo con tarjeta | La tarjeta confirma al instante, así basta un evento |
+| `BackgroundTasks`, sin Celery | Con esta escala alcanza; Celery o Redis solo si hace falta |
+| Seed con semilla fija y sin Faker | Los `id` salen iguales en cada corrida, y Faker no trae nombres peruanos |
+| Migraciones al arrancar el contenedor | El plan gratuito de Render no tiene shell ni paso previo al despliegue |
+
+Más en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Instalación
+
+Requisitos: uv, Docker y las librerías de WeasyPrint (en Debian o Ubuntu:
 `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`).
 
 ```bash
@@ -131,12 +234,15 @@ uv run python -m app.seed.clerk      # crea y enlaza las cuentas de demo; repeti
 uv run fastapi dev                   # http://localhost:8000/docs
 ```
 
-Para iniciar sesión hace falta una aplicación propia de Clerk; Stripe (modo prueba) y Cloudinary solo se necesitan
-para pagar y para subir material. Las variables están en [.env.example](.env.example) y los pasos en
-[docs/SETUP.md](docs/SETUP.md). Ojo: si usas el mismo
-Clerk que la app publicada, `app.seed.clerk` puede cambiar la contraseña de una cuenta en línea.
+Para iniciar sesión hace falta una aplicación propia de Clerk; Stripe (modo prueba) y Cloudinary solo se necesitan para
+pagar y para subir material. Las variables están en [.env.example](.env.example) y los pasos en [docs/SETUP.md](docs/SETUP.md).
 
-Calidad (lo que corre el CI, que además prueba subir y bajar las migraciones):
+> [!WARNING]
+> Si usas el mismo Clerk que la app publicada, `app.seed.clerk` puede cambiar la contraseña de una cuenta en línea.
+
+### Calidad
+
+Lo mismo que corre el CI en cada pull request, que además prueba subir y bajar las migraciones:
 
 ```bash
 docker compose exec db createdb -U sga sga_test   # una sola vez
@@ -152,13 +258,21 @@ uv run alembic check                              # modelos y migraciones coinci
 | API | Render, con el [Dockerfile](Dockerfile) y el Blueprint [render.yaml](render.yaml) |
 | Base de datos | Neon (PostgreSQL) |
 
-Render y Vercel despliegan la rama `main`; el contenedor aplica las migraciones antes de servir. Las claves se
-cargan en los paneles de cada servicio, nunca en git. Orden de los pasos: [docs/SETUP.md, «Despliegue»](docs/SETUP.md#10-despliegue).
+Cada cambio entra por un pull request a `develop` y pasa el CI; Render y Vercel despliegan la rama `main`. El
+contenedor aplica las migraciones antes de servir y las claves se cargan en los paneles de cada servicio, nunca en git.
+Pasos en [docs/SETUP.md](docs/SETUP.md#10-despliegue).
 
 ## Documentación
 
-- [docs/SYSTEM-DESIGN.md](docs/SYSTEM-DESIGN.md): requisitos, reglas y flujos.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): capas, módulos, sesión, PDF y archivos.
-- [docs/MODELO-DATOS.md](docs/MODELO-DATOS.md): tablas y relaciones.
-- [docs/SETUP.md](docs/SETUP.md): instalación, comandos y despliegue.
-- [changelog/](changelog/): una entrada por PR.
+| Documento | Contenido |
+|---|---|
+| [SYSTEM-DESIGN](docs/SYSTEM-DESIGN.md) | Requisitos, reglas y flujos |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | Capas, módulos, sesión, PDF y archivos |
+| [MODELO-DATOS](docs/MODELO-DATOS.md) | Tablas y relaciones |
+| [SETUP](docs/SETUP.md) | Instalación, comandos y despliegue |
+| [changelog](changelog/) | Una entrada por cada cambio |
+
+## Licencia
+
+[MIT](LICENSE) · Hecho por [Leandro Rojas](https://github.com/leandro291). Es un proyecto académico; la API corre en el
+plan gratuito de Render y la primera petición tras un rato sin uso puede tardar cerca de un minuto.
