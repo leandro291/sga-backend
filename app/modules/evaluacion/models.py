@@ -43,7 +43,7 @@ class Evaluacion(Base):
     nombre: Mapped[str]
     peso: Mapped[int] = mapped_column(SmallInteger)
     unidad_numero: Mapped[int] = mapped_column(SmallInteger)
-    # Solo la escribe el docente al publicar; nula = no publicada.
+    # Sin uso: el alumno ve cada nota al guardarla (RF-22).
     publicada_en: Mapped[datetime | None]
 
 

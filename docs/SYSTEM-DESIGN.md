@@ -16,8 +16,8 @@ a git, logs, PRs ni capturas, y se borran (a mano, en Neon, Clerk y Stripe) al t
 - **Incluido:** las pantallas del lienzo «SGA · Rediseño visual». **Estudiante:** espacio de trabajo; matrícula
   (borrador, completado) y constancia en PDF con QR; deudas y pago con Stripe en modo prueba; mis cursos; horario; sílabo y
   material; calificaciones; asistencia; plan académico con equivalencias; orden de mérito y reconocimiento en PDF sin
-  QR. **Docente:** espacio de trabajo; secciones y alumnos; horario; notas (fórmula editable y publicación por
-  unidad); asistencia; material y sílabo. **En el celular:** alertas con texto fijo. Además, inicio de sesión con
+  QR. **Docente:** espacio de trabajo; secciones y alumnos; horario; notas (fórmula editable; el alumno las ve
+  al guardarlas); asistencia; material y sílabo. **En el celular:** alertas con texto fijo. Además, inicio de sesión con
   Clerk, auditoría y verificación pública mínima (`/verificar/{código}`, sin pantalla propia).
 - **Simplificado:** pagos (Stripe en modo prueba), anuncios, alertas, constancias y exportaciones (ver abajo y la sección 3).
 - **Fuera del MVP (futuro):** no se construye ahora y queda documentado para escalar. Panel de administración (alta y
@@ -43,7 +43,7 @@ excepción autorizada (regla 3), reembolsos, conciliación, comprobantes, correo
 | Rol | Responsabilidades | Alcance |
 |---|---|---|
 | Estudiante | espacio de trabajo; matrícula y constancia; deudas y pago en línea; mis cursos, horario, sílabo y material; calificaciones y asistencia; plan académico, orden de mérito y reconocimiento | incluido |
-| Docente | espacio de trabajo; sus secciones y alumnos; horario; notas (fórmula editable, publicación por unidad); asistencia; material y sílabo | incluido |
+| Docente | espacio de trabajo; sus secciones y alumnos; horario; notas (fórmula editable, registro por unidad); asistencia; material y sílabo | incluido |
 | Coordinador / Director de escuela | planes, programación, aprobación de actas, reportes de su escuela | futuro |
 | Secretaría académica | calendario, apertura y cierre de matrícula, trámites y constancias | futuro |
 | Administrador | usuarios, roles, parámetros y auditoría | futuro |
@@ -80,8 +80,8 @@ citan RF-xx. Sin panel, RF-06 a RF-12 son datos que carga el seed, sin pantallas
 
 **Evaluación (incluido)**
 - RF-21 Estructura de evaluación por sección (unidades, pesos, criterios); la fórmula la edita el docente.
-- RF-22 Registro de notas por el docente y promedios automáticos; solo el docente las publica, por unidad. Si el
-  plazo vence sin publicar, el alumno ve esas notas en blanco.
+- RF-22 Registro de notas por el docente y promedios automáticos; el alumno ve cada nota en cuanto el docente la
+  guarda. El docente la corrige hasta la fecha límite de la unidad; vencida, las que falten cuentan 0.
 - RF-23 (simplificado) El acta se cierra sola al vencer el plazo de la Unidad 4, sin aprobación de coordinación; después, las notas no se cambian desde la app.
 - RF-24 Consulta de notas del estudiante, con promedio ponderado y acumulado.
 - RF-25 Orden de mérito.
@@ -111,7 +111,7 @@ citan RF-xx. Sin panel, RF-06 a RF-12 son datos que carga el seed, sin pantallas
 - RF-05 Alta y edición de facultades, escuelas, carreras y sedes. Sin panel de administración, esos datos los carga el seed.
 - RF-17 Tipos de matrícula: regular y extemporánea. En el MVP solo hay matrícula regular.
 - RF-18 Rectificación y retiro de cursos, con estado y trazabilidad (la reserva de matrícula queda fuera). En el MVP una matrícula completada no cambia.
-- RF-22 (parte) Habilitar una unidad vencida (administración), p. ej., para publicar las notas que quedaron en blanco. Necesita el rol de administración, que es futuro.
+- RF-22 (parte) Habilitar una unidad vencida (administración), p. ej., para registrar las notas que quedaron en blanco. Necesita el rol de administración, que es futuro.
 - RF-23 (parte) Corrección de notas tras el cierre del acta, con autorización y auditoría. Necesita un rol que autorice, y ese rol es futuro.
 - RF-31 Solicitudes en línea (constancias, certificados, retiros) con seguimiento por estados. Sin personal que las atienda, no hay trámites en el MVP.
 - RF-46 Reportes básicos de matrícula, rendimiento y carga docente. Sin coordinación ni administración, nadie los pide.
@@ -146,8 +146,8 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
     fórmula**, `Σ(peso·nota) / Σ(peso)`, donde el divisor es el peso de **todas** las evaluaciones del curso, y **entero
     con redondeo «mitad hacia arriba»: 10,5 sube a 11**. **Lo que falta cuenta 0** desde el inicio: un 15 en una
     evaluación de 20 % da 3, y otro 15 en otra de 20 %, 6. Cada nota registrada cuenta, aunque su unidad esté
-    incompleta; la unidad que quedó en blanco (no publicada al vencer su plazo) **cuenta como 0**, con su peso. Sin
-    ninguna nota, unidad vencida ni unidad publicada no hay promedio. Ej. con 4 × 25 %: U1 14, U2 12, U3 15, U4 en
+    incompleta; en una unidad vencida, la nota que falta **cuenta como 0**, con su peso. Sin ninguna nota ni unidad
+    vencida no hay promedio. Ej. con 4 × 25 %: U1 14, U2 12, U3 15, U4 vencida en
     blanco → (14+12+15+0)/4 = 10,25 → 10, desaprobado. Con 15/35/15/35 % y notas 14, 8, 14, 14 → 11,9 → 12. El acta se
     cierra igual al vencer la U4.
 11. La **unidad vigente** se define **por calendario**: es la de menor número cuya **fecha límite** aún no venció, la
@@ -155,16 +155,12 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
     el último día de sus semanas (`fin_unidad` del calendario académico: semana 4, 8, 12 y 16; la de la U4 es el 18 de
     dic en el lienzo): ese día aún se edita y la unidad vence al terminarlo. En el MVP el seed carga esas fechas en el
     calendario (`evento_calendario`); a futuro las pondrá la administración (rol futuro).
-    - **Solo la vigente se edita y se publica.** Las anteriores están vencidas y bloqueadas; las siguientes todavía no
-      les toca.
-    - **Publicar no cambia cuál es la vigente.** El docente puede publicar antes del plazo, pero eso solo hace visibles
-      las notas al alumno y deja la unidad sin edición (lo publicado no cambia, 6.1): no adelanta la siguiente, que se
-      abre cuando le toca por calendario. Entre publicar y la fecha límite no hay nada editable.
-    - Se puede publicar con notas faltantes (el front pide confirmación): las faltantes quedan en blanco y **cuentan 0**
-      en el promedio (regla 10), igual que una unidad vencida.
-    - **No hay publicación automática.** Si el plazo vence sin publicar, la unidad queda **bloqueada** y en blanco
-      (cuenta 0); el docente lo resuelve con la administración (habilitar una unidad vencida es futuro).
-    - Solo el docente publica. Toda evaluación pertenece a una unidad: el examen parcial (EP) a la U2 y el examen final
+    - **Solo la vigente se edita.** Las anteriores están vencidas y bloqueadas; las siguientes todavía no les toca.
+    - **El alumno ve cada nota al guardarla**; no hay paso de publicación ni confirmación. El docente puede corregirla
+      hasta la fecha límite, ese día incluido: guardar no bloquea nada.
+    - Al vencer la unidad, las notas guardadas cuentan y las vacías **cuentan 0** (regla 10), y la unidad queda
+      **bloqueada** (habilitar una unidad vencida es futuro, de la administración).
+    - Toda evaluación pertenece a una unidad: el examen parcial (EP) a la U2 y el examen final
       (EF) a la U4, para que los gobierne la misma regla. El acta se cierra al vencer la fecha límite de la Unidad 4
       (RF-23, regla 6); la corrección autorizada tras el bloqueo sigue siendo futuro.
 
@@ -214,13 +210,13 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    ninguna matrícula `completado`; un borrador no cuenta) matricula el periodo en curso o, en vacaciones, el siguiente; los
    demás, el primer periodo que empieza después de hoy. El plazo (evento `matricula`) solo se muestra y no bloquea, aunque
    ya haya pasado (P3). **Congelada:**
-   mientras algún periodo ya empezado con matrícula `completado` siga sin publicar (no venció la fecha límite de la U4,
+   mientras algún periodo ya empezado con matrícula `completado` siga sin cerrar (no venció la fecha límite de la U4,
    regla 11), no se matricula el siguiente: `GET /api/v1/matricula` devuelve esa matrícula completada, solo lectura (solo
    sus cursos, cada uno con su sección y su grupo) y `habilita_desde` = el día siguiente a esa fecha; si no, `habilita_desde`
    es nulo. Si no hay periodo siguiente, igual responde `200`. Un borrador del siguiente periodo no se ve hasta entonces. Solo
    se listan, por ciclo y código, los cursos que puede matricular: sin aprobar, con todos sus prerrequisitos
    aprobados, de su ciclo de matrícula o anterior (o electivos de cualquier ciclo) y con al menos una sección en el
-   periodo; aprobado = nota final ≥ 11 publicada (regla 10, la misma de Plan académico: un curso en curso o desaprobado
+   periodo; aprobado = nota final ≥ 11 de un periodo cerrado (regla 10, la misma de Plan académico: un curso en curso o desaprobado
    no cuenta, no habilita a sus dependientes y el desaprobado se vuelve a ofrecer), y ciclo de matrícula = periodos desde su
    ingreso, más uno. Cada sección y cada grupo muestran sus cupos libres y su cupo («libres/cupo»); ocupa un lugar
    cualquier matrícula del periodo, borrador o completada. El estudiante elige la sección y, si la sección tiene
@@ -335,13 +331,11 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    de asistencia y el resumen de la sección. Es solo lectura: no se audita ni se crea ninguna tabla.
 3. **Alumno** = detalle de una matrícula `completado` de la sección; un borrador reserva cupo pero no cuenta (§7, matrícula).
 4. **Nota de unidad** = `Σ(peso·nota) / Σ(peso)` de sus evaluaciones, o `null` si falta alguna. Una unidad **vencida**
-   (`fin_unidad` anterior a hoy) con alguna evaluación sin publicar queda en blanco y **cuenta 0** (reglas 10 y 11); la
-   unidad vigente muestra y cuenta su nota aunque no esté publicada, porque es el registro del docente. Una unidad
-   **publicada** con notas faltantes sigue en blanco, pero cuenta con 0 solo en las evaluaciones que faltan.
+   (`fin_unidad` anterior a hoy) con notas faltantes sigue en blanco, pero cuenta con **0** solo en las evaluaciones
+   que faltan (reglas 10 y 11).
 5. **Promedio** = `Σ(peso·nota) / Σ(peso de todas las evaluaciones de la sección)` (regla 10): suman las notas
-   registradas, también las de una unidad incompleta, y lo que falta vale 0; una unidad vencida en blanco aporta 0.
-   Sin redondeos intermedios y entero con la mitad hacia arriba; `null` si no hay ninguna nota, unidad vencida ni unidad
-   publicada. `promedio_parcial` del resumen es la media de los promedios de la sección, con un decimal.
+   registradas, también las de una unidad incompleta, y lo que falta vale 0.
+   Sin redondeos intermedios y entero con la mitad hacia arriba; `null` si no hay ninguna nota ni unidad vencida. `promedio_parcial` del resumen es la media de los promedios de la sección, con un decimal.
 6. **Faltas** = marcas `F`; `J` no cuenta y `T` no es falta. **Asistencia %** = `100 − faltas / programadas`, entero con la
    mitad hacia arriba; las programadas de un alumno son 16 × (bloques de su sección + bloques de su grupo), no solo las
    dictadas (regla 8). Del resumen, «clases registradas» son los `(horario, semana)` con al menos una marca y las
@@ -357,8 +351,7 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
 3. `PUT` en la misma ruta recibe la lista completa `{"evaluaciones": [{"codigo": "P1U4", "peso": 15}, …]}`; nombre y
    unidad los pone el backend. `422` si los pesos no suman 100, alguno sale de 1 a 100, hay un código desconocido o
    repetido o falta una obligatoria.
-4. **Bloqueo por unidad:** una unidad está cerrada si venció su fecha límite (regla 11) o tiene alguna evaluación
-   publicada. En ella no se cambian pesos ni se agrega o quita (`409`). Tampoco se quita una evaluación que ya tiene
+4. **Bloqueo por unidad:** una unidad está cerrada si venció su fecha límite (regla 11). En ella no se cambian pesos ni se agrega o quita (`409`). Tampoco se quita una evaluación que ya tiene
    notas (`409`). Sin unidades abiertas, o en una sección sin evaluaciones (periodo futuro), toda la fórmula sale
    `bloqueada`.
 5. Cada guardado es una transacción (bloquea las filas `unidad` de la sección con `FOR UPDATE`) y deja una entrada de
@@ -366,62 +359,48 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
 
 **Registro de notas (RF-22, RF-47)**
 1. `GET /api/v1/secciones/{seccion_id}/notas` (solo docente, sección suya; si no existe o es ajena, `403`) devuelve las
-   evaluaciones de la fórmula con su peso y si son `editable`, `acta_cerrada`, el estado de las 4 unidades (fecha límite,
-   `publicada`, `publicada_en`, `vencida`, `notas_faltantes`), el resumen (alumnos, notas `registradas` y `esperadas` de las evaluaciones editables) y, por alumno, su nota
+   evaluaciones de la fórmula con su peso y si son `editable`, `acta_cerrada`, las 4 unidades (`{numero, limite,
+   vencida}`), el resumen (alumnos, notas `registradas` y `esperadas` de las evaluaciones editables) y, por alumno, su nota
    en cada evaluación (`null` = sin nota) y su `prom_final` (regla 10, el mismo cálculo de «Secciones y alumnos»).
 2. `PUT` en la misma ruta recibe solo las celdas cambiadas, `{"notas": [{"detalle_id", "codigo", "nota"}]}`; `nota` vacía
    (`null`) borra la nota, no la deja en 0. Devuelve lo mismo que el `GET`.
 3. **Valor:** de 0 a 20 con hasta 2 decimales; si no, `422` «La nota debe ser de 0 a 20, con hasta 2 decimales.». También
    `422` si la evaluación no está en la fórmula, el `detalle_id` no es de un alumno con matrícula `completado` de esa
    sección o una celda se repite.
-4. **Solo la unidad vigente por calendario** (regla 11) es `editable`, y mientras no esté publicada: editar otra celda
-   responde `409` «Solo se editan las notas de la unidad vigente si no está publicada.». Publicada la vigente, o vencida
-   la U4 (cierre del acta, regla 6), nada es editable. La fórmula (6.1) usa otra definición, la de unidad «cerrada»
-   (vencida o publicada), porque sus unidades futuras sí se pueden configurar.
+4. **Solo la unidad vigente por calendario** (regla 11) es `editable`: editar otra celda responde `409` «Solo se editan
+   las notas de la unidad vigente.». Vencida la U4 (cierre del acta, regla 6), nada es editable. Lo guardado lo ve el
+   alumno en el acto (flujo «Calificaciones del estudiante»). La fórmula (6.1) usa otra definición, la de unidad
+   «cerrada» (vencida), porque sus unidades futuras sí se pueden configurar.
 5. **Todo o nada:** una transacción que bloquea las filas `unidad` de la sección con `FOR UPDATE`. Con una celda inválida o
    bloqueada no se guarda ninguna. Un guardado sin cambios reales no escribe ni audita.
 6. **Auditoría (RF-04):** una entrada `actualizar` en `seccion` por guardado, con las celdas cambiadas antes y después
    (`{detalle_id, codigo, nota}`, la nota como texto). Va con `tabla = "seccion"` (el registro auditado es la sección, no
-   `calificacion`): igual la fórmula y, en la 6.3, la publicación.
+   `calificacion`): igual la fórmula.
 7. `GET /api/v1/secciones/{seccion_id}/notas/excel` (RF-47) entrega el `.xlsx` con `N.º`, `Código`, `Apellidos y nombres`,
    una columna por evaluación (`P1U4 (25 %)`) y `PROM FINAL`; las notas van como números. Nombre
    `Notas_{curso}_{sección}.xlsx`. El front no recalcula el promedio.
 
-**Publicar unidad y cierre del acta (RF-22, RF-23)**
-1. `POST /api/v1/secciones/{seccion_id}/unidades/{numero}/publicar` (solo docente, sección suya; `numero` de 1 a 4, si no `422`)
-   pone `publicada_en` en todas las evaluaciones de la unidad y devuelve el mismo cuerpo que `GET …/notas`. Sin cuerpo. No se
-   puede deshacer desde la app (despublicar y habilitar una unidad vencida son futuros).
-2. Solo se publica la **unidad vigente por calendario** (regla 11), y **se puede publicar con notas faltantes**: quedan en
-   blanco y cuentan 0 en el promedio (regla 10). `GET …/notas` expone cuántas faltan en `unidades[].notas_faltantes` (celdas
-   alumno por evaluación sin nota) para que el front pida confirmación; el backend solo valida. `409` con texto: «La unidad
-   no tiene evaluaciones.», «La unidad ya está publicada.», «La unidad venció: ya no se puede publicar.», «Solo se puede
-   publicar la unidad vigente.» o «La sección no tiene alumnos.».
-3. Una transacción que bloquea las filas `unidad` de la sección con `FOR UPDATE` (como el guardado de notas): una publicación y un
-   guardado no se cruzan. Deja una entrada `actualizar` en `seccion` con `cambios.publicacion = {antes: null, despues: {unidad,
-   evaluaciones}}`.
-4. Tras publicar, la unidad queda cerrada: no admite notas ni cambios de peso en la fórmula (`409`) y la fórmula sale `bloqueada`
-   si no queda ninguna unidad abierta. **No pasa a ser editable la siguiente:** la vigente sigue siendo la misma hasta su
-   fecha límite (regla 11). Lo que el alumno ve está en el flujo «Calificaciones del estudiante (RF-24)».
-5. **Acta (regla 6):** existe si y solo si venció la fecha límite de la U4 de una sección con evaluaciones. Se crea con
+**Cierre del acta (RF-23)**
+1. **Acta (regla 6):** existe si y solo si venció la fecha límite de la U4 de una sección con evaluaciones. Se crea con
    `cerrada_en` = ese día a las 23:59 de Lima y `cerrada_por` nulo (cierre automático), más una entrada `crear` en `acta` con
    `usuario_id` nulo. Sin planificador es **perezosa e idempotente**: la API la cierra al arrancar (todas las vencidas) y al leer o
-   escribir las notas de una sección; las tarjetas 8.1 y 9.x deben llamar `cerrar_actas_vencidas` o derivarla del calendario. Con el acta cerrada, `acta_cerrada` es `true` y nada se edita ni se publica.
-6. Las calificaciones del estudiante (8.1) derivan el acta del calendario: no llaman `cerrar_actas_vencidas`.
+   escribir las notas de una sección; las tarjetas 8.1 y 9.x deben llamar `cerrar_actas_vencidas` o derivarla del calendario. Con el acta cerrada, `acta_cerrada` es `true` y nada se edita.
+2. Las calificaciones del estudiante (8.1) derivan el acta del calendario: no llaman `cerrar_actas_vencidas`.
 
 **Orden de mérito (RF-25)**
 1. `GET /api/v1/estudiante/merito` (solo estudiante) devuelve `{promedio_acumulado, periodos: [{periodo, ciclo, merito}]}` con
    los periodos ya empezados de su matrícula `completado`, del más nuevo al más viejo (el borrador no sale). `merito` es
    `{puesto, total, promedio, ciclo, empate}` o `null` si el periodo está en curso. Se calcula al pedirlo y no se guarda.
-2. **Publicado:** el periodo cuya fecha límite de la U4 ya venció (regla 11, como el acta). Antes no hay puesto.
+2. **Cerrado:** el periodo cuya fecha límite de la U4 ya venció (regla 11, como el acta). Antes no hay puesto.
 3. **Promedio ponderado del periodo** = `Σ(nota final del curso × créditos) / Σ(créditos)`, a 2 decimales (mitad hacia
-   arriba). La nota final es el promedio entero de la regla 10 (unidad en blanco = 0); un curso sin evaluaciones no cuenta.
+   arriba). La nota final es el promedio entero de la regla 10 (nota faltante = 0); un curso sin evaluaciones no cuenta.
 4. **Grupo de comparación:** quienes tienen matrícula `completado` en el mismo periodo y el mismo `matricula.ciclo` (la carrera
    es una sola en el MVP); `total` es cuántos tienen promedio.
 5. **Empate:** el mismo promedio a 2 decimales da el mismo `puesto` y el siguiente salta (1, 1, 3); `empate` es `true` para los
    empatados. El podio (`puesto ≤ 3`) lo decide el front con ese número.
-6. **Promedio acumulado** = la misma fórmula sobre todos los cursos de los periodos publicados; `null` si no hay ninguno.
+6. **Promedio acumulado** = la misma fórmula sobre todos los cursos de los periodos cerrados; `null` si no hay ninguno.
 7. **Contrato para la 9.3 (reconocimiento):** `evaluacion.merito.merito_de(session, persona_id, periodo_id) -> Merito | None`
-   (`None` si el periodo no está publicado o el alumno no tiene matrícula completada ni notas en él). Solo lee: sin commit ni
+   (`None` si el periodo no está cerrado o el alumno no tiene matrícula completada ni notas en él). Solo lee: sin commit ni
    auditoría.
 
 **Plan académico (RF-28, RF-29)**
@@ -432,16 +411,16 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    en curso, o `null`); `plan {nombre, resolucion, vigente_desde, estado}`; `planes[] {…, id, cursos, propio}` lista los planes de
    su carrera. Aquí `cursos[]` son los del plan del alumno; los de otro plan se piden aparte (punto 6).
 3. **Estado de cada curso** (`cursos[]`, por ciclo y código): **aprobado** = nota final ≥ 11 (`NOTA_APROBATORIA`, regla 10) en una
-   matrícula `completado` de un periodo **publicado** (venció la fecha límite de la U4, regla 11; una unidad vencida sin publicar
-   cuenta 0); trae `nota` y `periodo`. **Cursando** = matrícula `completado` de un periodo ya empezado y no publicado; trae
+   matrícula `completado` de un periodo **cerrado** (venció la fecha límite de la U4, regla 11; una nota faltante
+   cuenta 0); trae `nota` y `periodo`. **Cursando** = matrícula `completado` de un periodo ya empezado y no cerrado; trae
    `periodo`. **Habilitado** = ni aprobado ni cursando y con todos sus prerrequisitos aprobados (uno cursando no habilita; los
-   correquisitos se envían pero no bloquean). **Pendiente** = el resto. Una nota sin publicar nunca cuenta como aprobada; un
+   correquisitos se envían pero no bloquean). **Pendiente** = el resto. Las notas de un periodo sin cerrar nunca aprueban; un
    curso desaprobado cuenta como no cursado (no hay estado «Desaprobado»); un borrador o un periodo futuro no cuentan.
    «Habilitado» no promete matrícula: esta exige además ciclo, oferta, cupo y deuda; Matrícula usa el mismo «aprobado».
 4. `resumen {cursos_total, cursos_aprobados, creditos_total, creditos_aprobados, creditos_electivos_requeridos,
    creditos_electivos_aprobados, promedio_ponderado}`: cursos y créditos de los **obligatorios**; los créditos electivos van
    aparte (`plan_estudios.creditos_electivos` y los electivos aprobados). `promedio_ponderado` es el `promedio_acumulado` de
-   `/estudiante/merito` (misma fórmula, `merito.ponderado`; incluye los cursos con promedio de los periodos publicados) o `null`.
+   `/estudiante/merito` (misma fórmula, `merito.ponderado`; incluye los cursos con promedio de los periodos cerrados) o `null`.
    `ciclos[] {ciclo, cursos, creditos, aprobados, cursando, por_llevar}` cuenta todos los cursos del ciclo (electivos incluidos);
    `por_llevar` = habilitados + pendientes.
 5. `equivalencias {plan, filas: [{codigo, equivalente: {codigo, nombre, creditos}|null, tipo: "directa"|"contenido"|null}]}`: una
@@ -456,13 +435,12 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    cursos: [{codigo, nombre, seccion, docente, unidades, evaluaciones, promedio}]}]}` con los periodos ya empezados de su
    matrícula `completado`, del más nuevo al más viejo (borrador y periodo futuro no salen); `evaluaciones` son los pesos de la
    fórmula. Solo lee: **sin `commit`, sin `cerrar_actas_vencidas` y sin crear actas**; el acta se deriva del calendario.
-2. **Unidad publicada** = alguna de sus evaluaciones tiene `publicada_en`. `nota` solo se llena si está publicada: la que el
-   docente escribió en la unidad vigente **no se ve nunca** hasta publicar (el docente sí la ve, `alumnos_con_notas`).
-3. **`estado` de la unidad:** `publicada`; `sin_publicar` si venció su `fin_unidad` sin publicar (queda en blanco y cuenta 0,
-   regla 11); `pendiente` si no (aún no toca o está vigente). Una unidad sin evaluaciones es `pendiente` y no cuenta ni
-   bloquea. `limite` es el `fin_unidad` y `publicada_el`, la fecha de Lima de la publicación.
-4. **`promedio`** (entero, regla 10, el mismo cálculo del docente) solo si ninguna unidad con evaluaciones está `pendiente`; si
-   no, `null`. Una unidad publicada con notas faltantes sale con `nota` `null` y cuenta 0.
+2. `evaluaciones[]` trae `{codigo, nombre, unidad, peso, nota}`: `nota` es la que guardó el docente, desde que la guarda,
+   o `null`.
+3. `unidades[]` trae `{numero, nota, vencida, limite}`: `nota` solo con todas las evaluaciones de la unidad calificadas (si
+   no, `null`, también si venció con huecos); `limite` es el `fin_unidad` y `vencida`, si ya pasó (regla 11).
+4. **`promedio`** (entero, regla 10, el mismo cálculo del docente) solo si cada unidad con evaluaciones está completa o
+   vencida; si no, `null`. Una unidad sin evaluaciones no cuenta ni bloquea.
 5. Sin campo «aprobado»: 11 es la nota aprobatoria (`NOTA_MINIMA`) y el front la usa solo para el color.
 
 **Registro de asistencia (RF-26, RF-27)**
@@ -555,7 +533,7 @@ Sigue las listas del tablero SGA-PW.
 | 3. Estudiante · Matrícula y pagos | matrícula regular con validaciones, constancia con QR, verificación pública `/verificar/{código}`, deudas y pagos |
 | 4. Estudiante · Mis clases | mis cursos, horario (con Excel), sílabo y material |
 | 5. Docente · Inicio y carga académica | espacio de trabajo con calendario académico, secciones y alumnos, horario |
-| 6. Docente · Evaluación y notas | fórmula editable, notas, publicación por unidad, bloqueo por fecha límite, cierre del acta al vencer la Unidad 4 y Excel de notas |
+| 6. Docente · Evaluación y notas | fórmula editable, notas, bloqueo por fecha límite, cierre del acta al vencer la Unidad 4 y Excel de notas |
 | 7. Docente · Clase | asistencia, material y sílabo |
 | 8. Estudiante · Notas y asistencia | calificaciones y asistencia |
 | 9. Estudiante · Avance académico | plan académico con equivalencias, orden de mérito y reconocimiento en PDF |

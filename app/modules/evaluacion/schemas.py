@@ -255,29 +255,29 @@ class PlanAcademico(BaseModel):
 
 
 class UnidadCalificada(BaseModel):
-    """Una unidad del alumno. `nota` (0 a 20) solo sale si la unidad está `publicada`;
-    `sin_publicar` es una unidad vencida que el docente no publicó (cuenta 0) y
-    `pendiente`, la que aún no toca o está vigente. `limite` es su `fin_unidad`."""
+    """Una unidad del alumno. `nota` (0 a 20) sale con todas sus evaluaciones
+    calificadas; `vencida`, pasado su `limite` (`fin_unidad`)."""
 
     numero: int = Field(ge=1, le=4)
     nota: float | None
-    estado: Literal["publicada", "sin_publicar", "pendiente"]
+    vencida: bool
     limite: date | None
-    publicada_el: date | None
 
 
 class EvaluacionCalificada(BaseModel):
-    """Una evaluación de la fórmula del curso; los pesos suman 100."""
+    """Una evaluación de la fórmula del curso (los pesos suman 100) y la nota guardada
+    del alumno, o `None`."""
 
     codigo: str
     nombre: str
     unidad: int
     peso: int
+    nota: float | None
 
 
 class CursoCalificado(BaseModel):
     """Un curso con sus 4 unidades, su fórmula y su `promedio` final (entero), que solo
-    sale con todas las unidades resueltas."""
+    sale con cada unidad completa o vencida."""
 
     codigo: str
     nombre: str

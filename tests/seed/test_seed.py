@@ -113,15 +113,6 @@ VIOLACIONES = {
         WHERE (codigo = 'EP' AND unidad_numero <> 2)
            OR (codigo = 'EF' AND unidad_numero <> 4)
     """,
-    "unidad vencida sin publicar": """
-        SELECT count(*)
-        FROM evaluacion e
-        JOIN seccion s ON s.id = e.seccion_id
-        JOIN evento_calendario ev
-          ON ev.periodo_id = s.periodo_id AND ev.tipo = 'fin_unidad'
-         AND ev.unidad_numero = e.unidad_numero
-        WHERE ev.fin < :hoy AND e.publicada_en IS NULL
-    """,
 }
 
 
@@ -233,7 +224,7 @@ async def test_los_datos_cumplen_las_reglas_y_el_lienzo(sesion: AsyncSession):
         ("ISEE505", [17, 9, 19]),
     ]
     # Villanueva dicta solo sus 3 secciones; ISEE504 02S tiene 22 alumnos y 14 notas
-    # de U4 sin publicar.
+    # de U4.
     assert (
         await _uno(
             sesion,
@@ -253,7 +244,6 @@ async def test_los_datos_cumplen_las_reglas_y_el_lienzo(sesion: AsyncSession):
         JOIN periodo p ON p.id = s.periodo_id AND p.codigo = '2026B'
         JOIN detalle_matricula d ON d.seccion_id = s.id
         JOIN evaluacion e ON e.seccion_id = s.id AND e.codigo = 'P1U4'
-             AND e.publicada_en IS NULL
         LEFT JOIN calificacion ca ON ca.evaluacion_id = e.id AND ca.detalle_id = d.id
         WHERE s.codigo = '02S'
     """)

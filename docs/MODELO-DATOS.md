@@ -209,7 +209,7 @@ erDiagram
         varchar nombre
         smallint peso
         smallint unidad_numero FK
-        timestamptz publicada_en "opcional"
+        timestamptz publicada_en "opcional, sin uso"
     }
     calificacion {
         bigint evaluacion_id PK, FK
@@ -358,7 +358,7 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 | `detalle_matricula` | `matricula` | RF-16; RF-18: fase futura |
 | `detalle_matricula_grupo` | `matricula` | RF-16, regla 4; cupos por grupo |
 | `unidad` | `evaluacion` | RF-21; nombres de unidad del lienzo |
-| `evaluacion` | `evaluacion` | RF-21, RF-22; P1U1, EP, EF; «Publicada» o «Borrador» |
+| `evaluacion` | `evaluacion` | RF-21, RF-22; P1U1, EP, EF |
 | `calificacion` | `evaluacion` | RF-22, RF-24 |
 | `acta` | `evaluacion` | RF-23, regla 6 |
 | `asistencia` | `asistencia` | RF-26, RF-27, regla 8 |
@@ -463,11 +463,10 @@ módulo o a uno de abajo; los de una misma fila no se apuntan entre sí.
 - Ciclo actual del estudiante, fecha de cada sesión (inicio del periodo + semana + día) y tipo de hora del curso
   (de sus horas T, P y L).
 - Estado de una deuda: pagada si tiene un `pago` `succeeded`.
-- «Publicada» o «Borrador» de una evaluación: publicada si y solo si tiene `publicada_en`, que solo escribe el docente
-  al publicar; no se deriva de la fecha límite. Si el plazo vence sin publicar, el alumno ve esas notas en blanco.
+- `evaluacion.publicada_en` está **sin uso**: el alumno ve cada nota al guardarla.
 - Unidad «vigente» (la de las semanas en curso) y «bloqueada» (vencida su fecha límite): salen de la fecha, la semana
   y el `fin_unidad` de su número.
-- En el promedio final, una unidad en blanco (no publicada al vencer su plazo) cuenta como 0 (regla 10).
+- En el promedio final, una nota que falta en una unidad vencida cuenta como 0 (regla 10).
 - «Historial de cambios» de la matrícula (de `auditoria`).
 - Reconocimiento de mérito en PDF: se genera al pedirlo, sin QR, y no se guarda; su N.º de registro es el del orden de mérito.
 - `secure_url` de Cloudinary.

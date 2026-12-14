@@ -84,7 +84,7 @@ async def _del_periodo(
 async def merito_de(
     session: AsyncSession, persona_id: int, periodo_id: int
 ) -> Merito | None:
-    """Su puesto en ese periodo, o `None` si el periodo aún no está publicado o el
+    """Su puesto en ese periodo, o `None` si el periodo aún no cerró o el
     alumno no tiene matrícula completada ni notas en él."""
     ciclo = dict(await matricula.periodos_del_estudiante(session, persona_id)).get(
         periodo_id
@@ -96,7 +96,7 @@ async def merito_de(
 
 async def orden_de_merito(session: AsyncSession, persona_id: int) -> OrdenDeMerito:
     """Sus periodos ya empezados, del más nuevo al más viejo, con su mérito (`None` en
-    curso) y el promedio ponderado de todos los cursos de los periodos publicados."""
+    curso) y el promedio ponderado de todos los cursos de los periodos cerrados."""
     ciclos = dict(await matricula.periodos_del_estudiante(session, persona_id))
     empezados = [
         p

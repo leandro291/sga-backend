@@ -42,17 +42,17 @@ class Historial:
     ciclos: dict[int, int] = field(default_factory=dict)  # periodo_id → ciclo, todos
     aprobados: dict[int, tuple[int, str]] = field(default_factory=dict)  # nota, periodo
     cursando: dict[int, str] = field(default_factory=dict)  # periodo
-    sin_publicar: list[int] = field(default_factory=list)  # periodo_id, ya empezados
+    sin_publicar: list[int] = field(default_factory=list)  # empezados, U4 sin vencer
     con_promedio: list[merito.Curso] = field(default_factory=list)  # (créditos, nota)
 
 
 async def historial_de(
     session: AsyncSession, persona_id: int, creditos: dict[int, int]
 ) -> Historial:
-    """Un periodo publicado (U4 vencida, regla 11) aprueba los cursos con promedio final
-    ≥ 11; uno empezado y sin publicar los deja «cursando». Una nota sin publicar nunca
-    aprueba. Un curso desaprobado no cuenta, pero su promedio sí entra en `con_promedio`
-    (el acumulado de `/estudiante/merito`)."""
+    """Un periodo cerrado (U4 vencida, regla 11) aprueba los cursos con promedio final
+    ≥ 11; uno empezado y sin cerrar los deja «cursando». Las notas de un periodo sin
+    cerrar nunca aprueban. Un curso desaprobado no cuenta, pero su promedio sí entra en
+    `con_promedio` (el acumulado de `/estudiante/merito`)."""
     historial = Historial(
         ciclos=dict(await matricula.periodos_del_estudiante(session, persona_id))
     )
@@ -88,7 +88,7 @@ async def historial_de(
 
 async def acceso_a_matricula(session: AsyncSession, persona_id: int) -> Acceso:
     """Lo que `matricula` necesita de las notas: los cursos aprobados y, si algún
-    periodo ya empezado sigue sin publicar, la matrícula congelada hasta el día
+    periodo ya empezado sigue sin cerrar, la matrícula congelada hasta el día
     siguiente a su fecha límite de la U4. Solo lee.
 
     Un periodo sin fecha de U4 no se puede congelar (no hay fecha que dar): se ignora.

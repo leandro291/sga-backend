@@ -41,7 +41,7 @@ async def test_alejandra_en_isee504_02s_tiene_u1_u2_u3_y_promedio_8(
     assert alejandra.promedio == 8  # (13 + 8 + 12 + 0) / 4 = 8,25
 
 
-async def test_unidad_vigente_sin_publicar_se_muestra_y_cuenta(
+async def test_unidad_vigente_se_muestra_y_cuenta(
     sesion_demo: AsyncSession,
     villanueva: int,
     secciones_2026b: dict[tuple[str, str], int],
@@ -49,7 +49,7 @@ async def test_unidad_vigente_sin_publicar_se_muestra_y_cuenta(
     notas = await alumnos_con_notas(
         sesion_demo, villanueva, secciones_2026b["ISEE504", "02S"]
     )
-    # Alvarado: 12, 14, 13 y U4 = 15 sin publicar; (12+14+13+15) / 4 = 13,5 sube a 14.
+    # Alvarado: 12, 14, 13 y U4 = 15; (12+14+13+15) / 4 = 13,5 sube a 14.
     alvarado = next(a for a in notas.alumnos if a.codigo == "2415210302")
     assert [u.nota for u in alvarado.unidades] == [12, 14, 13, 15]
     assert alvarado.promedio == 14
@@ -60,25 +60,34 @@ async def test_unidad_vigente_sin_publicar_se_muestra_y_cuenta(
     assert notas.promedio_parcial == float(media)
 
 
-async def test_unidad_vencida_sin_publicar_queda_en_blanco_y_cuenta_cero(
+async def test_unidad_vencida_cuenta_sus_notas_y_la_que_falta_vale_cero(
     sesion_demo: AsyncSession,
     villanueva: int,
     secciones_2026b: dict[tuple[str, str], int],
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    seccion = secciones_2026b["ISEE504", "02S"]
-    # La U2 venció el 23-oct: se le quita la publicación y queda en blanco.
-    await sesion_demo.execute(
-        update(Evaluacion)
-        .where(Evaluacion.seccion_id == seccion, Evaluacion.unidad_numero == 2)
-        .values(publicada_en=None)
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))  # venció la U4
+    notas = await alumnos_con_notas(
+        sesion_demo, villanueva, secciones_2026b["ISEE504", "02S"]
     )
-    try:
-        notas = await alumnos_con_notas(sesion_demo, villanueva, seccion)
-    finally:
-        await sesion_demo.rollback()
-    alejandra = next(a for a in notas.alumnos if a.codigo == ALEJANDRA)
-    assert [u.nota for u in alejandra.unidades] == [13, None, 12, None]
-    assert alejandra.promedio == 6  # (13 + 0 + 12 + 0) / 4 = 6,25
+    por_codigo = {a.codigo: a for a in notas.alumnos}
+    alvarado, castillo = por_codigo["2415210302"], por_codigo["2315210411"]
+    assert [u.nota for u in alvarado.unidades] == [12, 14, 13, 15]
+    assert alvarado.promedio == 14
+    assert [u.nota for u in castillo.unidades] == [9, 10, 8, None]
+    assert castillo.promedio == 7  # (9 + 10 + 8 + 0) / 4 = 6,75
+
+
+async def _sin_notas_de_la_u2(session: AsyncSession, seccion: int) -> None:
+    await session.execute(
+        delete(Calificacion).where(
+            Calificacion.evaluacion_id.in_(
+                select(Evaluacion.id).where(
+                    Evaluacion.seccion_id == seccion, Evaluacion.unidad_numero == 2
+                )
+            )
+        )
+    )
 
 
 async def test_promedio_pondera_con_los_pesos_de_la_formula(
@@ -96,10 +105,8 @@ async def test_promedio_pondera_con_los_pesos_de_la_formula(
     )
     try:
         notas = await alumnos_con_notas(sesion_demo, villanueva, seccion)
-        # La U2 sin publicar queda en blanco: aporta 0 con su 35 %.
-        await sesion_demo.execute(
-            pesos.where(Evaluacion.unidad_numero == 2).values(publicada_en=None)
-        )
+        # La U2, vencida y sin nota, aporta 0 con su 35 %.
+        await _sin_notas_de_la_u2(sesion_demo, seccion)
         en_blanco = await alumnos_con_notas(sesion_demo, villanueva, seccion)
     finally:
         await sesion_demo.rollback()
@@ -115,7 +122,7 @@ async def test_promedio_divide_entre_el_peso_total_y_lo_que_falta_vale_cero(
     secciones_2026b: dict[tuple[str, str], int],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """EP y EF de 20 % en unidades incompletas y sin nada vencido ni publicado: un 15
+    """EP y EF de 20 % en unidades incompletas y sin nada vencido: un 15
     vale 3 y dos, 6, aunque la nota de su unidad siga en blanco."""
     seccion = secciones_2026b["ISEE504", "02S"]
     monkeypatch.setattr(settings, "fecha_demo", date(2026, 8, 24))
@@ -131,9 +138,7 @@ async def test_promedio_divide_entre_el_peso_total_y_lo_que_falta_vale_cero(
                 Calificacion.evaluacion_id.in_(select(Evaluacion.id).where(de_seccion))
             )
         )
-        await sesion_demo.execute(
-            update(Evaluacion).where(de_seccion).values(peso=15, publicada_en=None)
-        )
+        await sesion_demo.execute(update(Evaluacion).where(de_seccion).values(peso=15))
         ep, ef = (
             Evaluacion(seccion_id=seccion, codigo=c, nombre=c, peso=20, unidad_numero=u)
             for c, u in (("EP", 2), ("EF", 4))
@@ -198,15 +203,12 @@ async def test_seccion_ajena_o_inexistente_es_sin_permiso(
 
 
 def test_nota_de_unidad_pondera_y_pide_todas_las_notas():
-    evaluaciones = [(1, 15, True), (2, 20, True)]
+    evaluaciones = [(1, 15), (2, 20)]
     notas = {1: Decimal(10), 2: Decimal(16)}
     # (15·10 + 20·16) / 35 = 13,43
-    assert _nota_de_unidad(evaluaciones, notas, vencida=True) == Decimal("13.43")
-    assert _nota_de_unidad(evaluaciones, {1: Decimal(10)}, vencida=False) is None
-    assert _nota_de_unidad([], {}, vencida=False) is None
-    sin_publicar = [(1, 15, True), (2, 20, False)]
-    assert _nota_de_unidad(sin_publicar, notas, vencida=True) is None
-    assert _nota_de_unidad(sin_publicar, notas, vencida=False) == Decimal("13.43")
+    assert _nota_de_unidad(evaluaciones, notas) == Decimal("13.43")
+    assert _nota_de_unidad(evaluaciones, {1: Decimal(10)}) is None
+    assert _nota_de_unidad([], {}) is None
 
 
 async def test_selector_lista_las_tres_secciones_con_alumnos_y_dias(
@@ -247,12 +249,8 @@ async def test_promedios_finales_da_el_mismo_promedio_que_la_lista_del_docente(
     secciones_2026b: dict[tuple[str, str], int],
 ):
     seccion = secciones_2026b["ISEE504", "02S"]
-    # La U2 vencida sin publicar queda en blanco y cuenta 0 (Alejandra: 6, no 8).
-    await sesion_demo.execute(
-        update(Evaluacion)
-        .where(Evaluacion.seccion_id == seccion, Evaluacion.unidad_numero == 2)
-        .values(publicada_en=None)
-    )
+    # La U2 vencida y sin nota cuenta 0 (Alejandra: 6, no 8).
+    await _sin_notas_de_la_u2(sesion_demo, seccion)
     try:
         notas = await alumnos_con_notas(sesion_demo, villanueva, seccion)
         periodo = await sesion_demo.scalar(
