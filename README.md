@@ -3,7 +3,7 @@
 API de una intranet universitaria para estudiantes y docentes: matrícula, deudas y pagos, horarios, notas,
 asistencia, plan académico, orden de mérito, material de clase y constancias. Es un proyecto académico.
 
-- **App publicada:** https://sga-frontend-silk.vercel.app
+- **App publicada:** https://sga.leandrorojas.tech
 - **Interfaz:** [sga-frontend](https://github.com/leandro291/sga-frontend), con [capturas de las pantallas](https://github.com/leandro291/sga-frontend#capturas).
 
 ## Arquitectura
