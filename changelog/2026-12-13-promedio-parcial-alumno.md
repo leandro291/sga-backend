@@ -1,7 +1,7 @@
 # fix: el alumno ve el promedio final aunque una unidad esté a medias (backend)
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/65
 - **Spec:** build normal
 
 ## Qué cambió
