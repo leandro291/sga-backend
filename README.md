@@ -1,42 +1,65 @@
-<img src="docs/logo.svg" alt="SGA" width="72" align="left">
+<div align="center">
 
-# SGA · API
+<img src="docs/logo.svg" alt="Logo de SGA" width="88">
 
-API REST de la intranet académica SGA, hecha con FastAPI, SQLAlchemy asíncrono y PostgreSQL. Aplica las reglas de la
-universidad (matrícula, pagos, notas y asistencia), genera la constancia de matrícula en PDF con QR y sirve a la
-[interfaz web](https://github.com/leandro291/sga-frontend).
+<h1>SGA API</h1>
 
-**App publicada:** <https://sga.leandrorojas.tech> · **Interfaz:** [sga-frontend](https://github.com/leandro291/sga-frontend) · **Documentación:** [docs/](docs/)
+<p><b>Backend de la intranet académica SGA</b><br>
+Aplica las reglas de matrícula, pagos, notas y asistencia, y emite constancias en PDF con QR verificable.</p>
 
-<br clear="left">
+[![App publicada](https://img.shields.io/badge/app-sga.leandrorojas.tech-0064ae?style=flat-square)](https://sga.leandrorojas.tech)
+[![Python](https://img.shields.io/badge/Python-3.13-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169e1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.1-d71f00?style=flat-square&logo=sqlalchemy&logoColor=white)](https://www.sqlalchemy.org)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-555?style=flat-square)](LICENSE)
 
-Es un proyecto académico; las capturas y los ejemplos usan datos ficticios. La API corre en el plan gratuito de Render, así que la primera
-petición tras un rato sin uso puede tardar cerca de un minuto.
+[Ver la app](https://sga.leandrorojas.tech) · [Interfaz (sga-frontend)](https://github.com/leandro291/sga-frontend) · [Documentación](docs/)
 
-Tiene 39 tablas, 10 módulos de negocio y más de 390 pruebas que corren contra PostgreSQL real.
+<br>
+
+<table>
+<tr>
+<td align="center" width="25%"><h3>39</h3><sub>tablas en PostgreSQL</sub></td>
+<td align="center" width="25%"><h3>10</h3><sub>módulos de negocio</sub></td>
+<td align="center" width="25%"><h3>390+</h3><sub>pruebas contra una base real</sub></td>
+<td align="center" width="25%"><h3>4</h3><sub>capas verificadas en CI</sub></td>
+</tr>
+</table>
+
+</div>
+
+## Contenido
+
+- [Arquitectura](#arquitectura)
+- [Flujos principales](#flujos-principales)
+- [Documentos en PDF](#documentos-en-pdf)
+- [Reglas de negocio](#reglas-de-negocio)
+- [Endpoints](#endpoints)
+- [Stack](#stack)
+- [Decisiones técnicas](#decisiones-técnicas)
+- [Instalación](#instalación)
+- [Despliegue](#despliegue)
 
 ## Arquitectura
 
-![Arquitectura de SGA](docs/arquitectura.jpg)
+<img src="docs/arquitectura.jpg" alt="Arquitectura de SGA" width="100%">
 
-La API no guarda contraseñas: Clerk autentica y la API decide qué puede hacer cada persona según su rol en la base. El
-código está en cuatro capas y las dependencias solo van hacia abajo (`app.main` y `app.seed` → `app.api` →
-`app.modules` → `app.core`); `import-linter` lo comprueba en cada pull request.
+La API no guarda contraseñas: Clerk autentica y la API decide qué puede hacer cada persona según su rol. El código está
+en cuatro capas y las dependencias solo van hacia abajo; `import-linter` lo comprueba en cada pull request.
 
-| Capa | Qué contiene |
+| Capa | Contenido |
 |---|---|
-| `app/api` | rutas, permisos por rol y unión de módulos que no se importan entre sí |
-| `app/modules` | reglas de negocio y modelos, por dominio |
-| `app/core` | configuración, base de datos, fecha, Clerk, Stripe, Cloudinary y Excel |
-| `app/seed` | datos de demo (ficticios) y altas |
-
-### Módulos
+| `app/main`, `app/seed` | Arranque de la API y datos de demostración |
+| `app/api` | Rutas, permisos por rol y unión de módulos que no se importan entre sí |
+| `app/modules` | Reglas de negocio y modelos, un módulo por dominio |
+| `app/core` | Configuración, base de datos, fecha, Clerk, Stripe, Cloudinary y Excel |
 
 <details>
 <summary><b>Los 10 módulos de negocio</b></summary>
 <br>
 
-De arriba abajo; cada uno solo importa de los de abajo (`evaluacion` y `asistencia` no se importan entre sí):
+De arriba abajo; cada uno solo importa de los de abajo (`evaluacion` y `asistencia` no se importan entre sí).
 
 | Módulo | Responsabilidad |
 |---|---|
@@ -53,62 +76,55 @@ De arriba abajo; cada uno solo importa de los de abajo (`evaluacion` y `asistenc
 
 </details>
 
-## Cómo se matricula
+## Flujos principales
 
-Mientras arma su borrador, la API no deja elegir una sección sin cupo. Al completar, revisa todo junto y, si algo no
-cumple, responde con la lista de todos los motivos, no solo el primero. Si todo cuadra, la matrícula queda completada y
-ya no se cambia.
+### Matrícula
+
+Mientras el estudiante arma su borrador, la API no deja elegir una sección sin cupo. Al completar, revisa deudas,
+prerrequisitos y correquisitos, el máximo de créditos y los cruces de horario. Si algo no cumple, responde con la lista
+de **todos** los motivos; si todo cuadra, la matrícula queda completada y ya no se cambia.
 
 ```mermaid
 flowchart LR
-    A([Arma su borrador]) --> B["Elige secciones<br/>la API cuida el cupo"]
-    B --> C{"Al completar revisa<br/>deudas · prerrequisitos y correquisitos<br/>máximo de créditos · cruces de horario"}
-    C -- "algo falla" --> X[/"Responde con todos los motivos"/]
-    X --> A
-    C -- "todo cuadra" --> F([Matrícula completada])
-    F --> G[[Constancia en PDF con QR]]
+    A[Borrador] --> B[Elige secciones]
+    B --> C{¿Cumple todas las reglas?}
+    C -- No --> D[Lista de motivos]
+    D --> B
+    C -- Sí --> E[Matrícula completada]
+    E --> F[Constancia en PDF con QR]
 ```
 
-## Cómo se paga
+### Pago
 
-La API nunca marca una deuda como pagada por su cuenta: el pago lo escribe solo el aviso firmado de Stripe.
+La API nunca marca una deuda como pagada por su cuenta: el pago lo registra solo el aviso firmado de Stripe, una sola
+vez aunque el aviso se repita.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor E as Estudiante
-    participant A as API de SGA
-    participant S as Stripe (modo prueba)
-    E->>A: Pagar mi deuda
-    A->>S: Crea la página de pago con el monto de la base
+    participant A as API
+    participant S as Stripe
+    E->>A: Pagar deuda
+    A->>S: Crea la página de pago
     S-->>E: Página de pago
     E->>S: Paga con tarjeta
-    S->>A: Aviso firmado (webhook)
-    A->>A: Verifica la firma y registra el pago, una sola vez
-    A-->>E: La deuda queda saldada y ya puede matricularse
+    S->>A: Webhook firmado
+    A->>A: Verifica la firma y registra el pago
+    A-->>E: Deuda saldada
 ```
 
 ## Documentos en PDF
 
-La constancia de matrícula lleva un QR que abre una página pública de verificación, y el reconocimiento al mérito es
-para los puestos 1 a 3. Estos salen de las plantillas reales del proyecto, con datos ficticios; la constancia está
-recortada para que entren el QR y su leyenda.
+<img src="docs/documentos.png" alt="Constancia de matrícula y reconocimiento al mérito" width="100%">
 
-![Constancia de matrícula y reconocimiento al mérito](docs/documentos.png)
-
-## Pantallas que usan la API
-
-Capturas de [sga-frontend](https://github.com/leandro291/sga-frontend), con los datos de demostración.
-
-![Matrícula](docs/capturas/matricula.png)
-
-![Calificaciones](docs/capturas/calificaciones.png)
-
-![Registro de notas del docente](docs/capturas/registro-notas.png)
+La **constancia de matrícula** lleva un QR que abre una página pública de verificación. El **reconocimiento al mérito**
+se emite para los puestos 1 a 3. Ambos salen de las plantillas reales del proyecto (WeasyPrint); los de la imagen usan
+datos ficticios y la constancia está recortada.
 
 ## Reglas de negocio
 
-Lo que hace especial a esta API es que las reglas viven en un solo lugar y tienen pruebas:
+Las reglas viven en un solo lugar, la API, y cada una tiene pruebas.
 
 | Tema | Regla |
 |---|---|
@@ -125,7 +141,7 @@ Lo que hace especial a esta API es que las reglas viven en un solo lugar y tiene
 
 Detalle y casos borde: [docs/SYSTEM-DESIGN.md](docs/SYSTEM-DESIGN.md).
 
-## API
+## Endpoints
 
 Base `/api/v1`. Con el backend encendido, la documentación interactiva (Swagger) está en
 `http://localhost:8000/docs`. Salvo donde se indica, cada ruta pide el token de Clerk (`Authorization: Bearer`) y el rol.
@@ -178,29 +194,34 @@ Base `/api/v1`. Con el backend encendido, la documentación interactiva (Swagger
 
 </details>
 
+## Stack
+
+| Área | Tecnologías |
+|---|---|
+| API | Python 3.13, FastAPI, Pydantic |
+| Datos | PostgreSQL 18, SQLAlchemy 2.1 asíncrono con asyncpg, Alembic |
+| Documentos | WeasyPrint (PDF), segno (QR), openpyxl (Excel) |
+| Servicios externos | Clerk (sesión), Stripe en modo prueba (pagos), Cloudinary (archivos) |
+| Calidad | pytest, Ruff, pyright, import-linter |
+| Herramientas | uv, Docker |
+
 ## Decisiones técnicas
 
 | Decisión | Motivo |
 |---|---|
-| FastAPI en lugar de Rust con Axum | Las reglas de matrícula se desarrollan más rápido en Python, y con unos 100 usuarios no hace falta el rendimiento extra |
-| PostgreSQL real en las pruebas, no un doble | Los cupos y las restricciones se comportan distinto en un doble. La autenticación se reemplaza con `dependency_overrides` |
-| El pago solo lo escribe el webhook | La fila de la deuda se bloquea y el id del pago es único, así que un aviso repetido de Stripe no duplica nada |
-| Stripe solo con tarjeta | La tarjeta confirma al instante, así que basta un evento |
+| FastAPI en lugar de Rust con Axum | Las reglas se desarrollan más rápido en Python, y con unos 100 usuarios no hace falta más rendimiento |
+| PostgreSQL real en las pruebas | Los cupos y las restricciones se comportan distinto en un doble |
+| El pago solo lo escribe el webhook | La deuda se bloquea al registrar y el id del pago es único: un aviso repetido no duplica nada |
+| Stripe solo con tarjeta | La tarjeta confirma al instante, así basta un evento |
 | `BackgroundTasks`, sin Celery | Con esta escala alcanza; Celery o Redis solo si hace falta |
-| Seed con `random` fijo y sin Faker | Los `id` salen iguales en cada corrida, y Faker no trae nombres peruanos |
-| Las migraciones se aplican al arrancar el contenedor | El plan gratuito de Render no tiene shell ni comando previo al despliegue. Es una sola instancia, así que no hay carreras |
+| Seed con semilla fija y sin Faker | Los `id` salen iguales en cada corrida, y Faker no trae nombres peruanos |
+| Migraciones al arrancar el contenedor | El plan gratuito de Render no tiene shell ni paso previo al despliegue |
 
-Más decisiones en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Más en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Stack
+## Instalación
 
-Python 3.13, FastAPI y Pydantic. SQLAlchemy 2.1 asíncrono con asyncpg, PostgreSQL 18 y Alembic. WeasyPrint para el PDF,
-segno para el QR y openpyxl para el Excel. Clerk para la sesión, Stripe en modo prueba para los pagos y Cloudinary para
-los archivos. pytest, Ruff, pyright e import-linter para la calidad; uv y Docker como herramientas.
-
-## Cómo correrlo
-
-Necesitas uv, Docker y las librerías de WeasyPrint (en Debian o Ubuntu:
+Requisitos: uv, Docker y las librerías de WeasyPrint (en Debian o Ubuntu:
 `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`).
 
 ```bash
@@ -213,15 +234,15 @@ uv run python -m app.seed.clerk      # crea y enlaza las cuentas de demo; repeti
 uv run fastapi dev                   # http://localhost:8000/docs
 ```
 
-Para iniciar sesión hace falta una aplicación propia de Clerk; Stripe (modo prueba) y Cloudinary solo se necesitan
-para pagar y para subir material. Las variables están en [.env.example](.env.example) y los pasos en
-[docs/SETUP.md](docs/SETUP.md).
+Para iniciar sesión hace falta una aplicación propia de Clerk; Stripe (modo prueba) y Cloudinary solo se necesitan para
+pagar y para subir material. Las variables están en [.env.example](.env.example) y los pasos en [docs/SETUP.md](docs/SETUP.md).
 
-> **Ojo:** si usas el mismo Clerk que la app publicada, `app.seed.clerk` puede cambiar la contraseña de una cuenta en línea.
+> [!WARNING]
+> Si usas el mismo Clerk que la app publicada, `app.seed.clerk` puede cambiar la contraseña de una cuenta en línea.
 
 ### Calidad
 
-Es lo que corre el CI, que además prueba subir y bajar las migraciones:
+Lo mismo que corre el CI en cada pull request, que además prueba subir y bajar las migraciones:
 
 ```bash
 docker compose exec db createdb -U sga sga_test   # una sola vez
@@ -237,15 +258,21 @@ uv run alembic check                              # modelos y migraciones coinci
 | API | Render, con el [Dockerfile](Dockerfile) y el Blueprint [render.yaml](render.yaml) |
 | Base de datos | Neon (PostgreSQL) |
 
-Render y Vercel despliegan la rama `main`; el contenedor aplica las migraciones antes de servir. Las claves se cargan
-en los paneles de cada servicio, nunca en git. Orden de los pasos: [docs/SETUP.md, «Despliegue»](docs/SETUP.md#10-despliegue).
+Cada cambio entra por un pull request a `develop` y pasa el CI; Render y Vercel despliegan la rama `main`. El
+contenedor aplica las migraciones antes de servir y las claves se cargan en los paneles de cada servicio, nunca en git.
+Pasos en [docs/SETUP.md](docs/SETUP.md#10-despliegue).
 
 ## Documentación
 
-- [SYSTEM-DESIGN](docs/SYSTEM-DESIGN.md): requisitos, reglas y flujos.
-- [ARCHITECTURE](docs/ARCHITECTURE.md): capas, módulos, sesión, PDF y archivos.
-- [MODELO-DATOS](docs/MODELO-DATOS.md): tablas y relaciones.
-- [SETUP](docs/SETUP.md): instalación, comandos y despliegue.
-- [changelog](changelog/): una entrada por cada cambio.
+| Documento | Contenido |
+|---|---|
+| [SYSTEM-DESIGN](docs/SYSTEM-DESIGN.md) | Requisitos, reglas y flujos |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | Capas, módulos, sesión, PDF y archivos |
+| [MODELO-DATOS](docs/MODELO-DATOS.md) | Tablas y relaciones |
+| [SETUP](docs/SETUP.md) | Instalación, comandos y despliegue |
+| [changelog](changelog/) | Una entrada por cada cambio |
 
-Hecho por [Leandro Rojas](https://github.com/leandro291) · [Licencia MIT](LICENSE)
+## Licencia
+
+[MIT](LICENSE) · Hecho por [Leandro Rojas](https://github.com/leandro291). Es un proyecto académico; la API corre en el
+plan gratuito de Render y la primera petición tras un rato sin uso puede tardar cerca de un minuto.
