@@ -41,6 +41,7 @@ from app.modules.programacion.schemas import (
     Bloque,
     ClaseDeHoy,
     PeriodoMatricula,
+    PeriodoProgramado,
     SeccionOfertada,
 )
 
@@ -753,11 +754,30 @@ async def datos_constancia(
     )
 
 
+async def periodo_visible(
+    session: AsyncSession, persona_id: int
+) -> PeriodoProgramado | None:
+    """El periodo que el estudiante ve en sus cursos, horario, material, asistencia y
+    notas: el que está en curso; sin matrícula completada en él (o en vacaciones), el
+    más próximo que ya matriculó y aún no empieza. Si tampoco hay, el que está en curso
+    (`None` en vacaciones)."""
+    completadas = [p for p, _ in await periodos_del_estudiante(session, persona_id)]
+    actual = await programacion.periodo_actual(session)
+    ids = completadas + ([actual.id] if actual else [])
+    periodos = await programacion.periodos_por_id(session, ids)  # del más nuevo
+    en_curso = next((p for p in periodos if actual and p.id == actual.id), None)
+    if en_curso and en_curso.id in completadas:
+        return en_curso
+    proximos = [p for p in periodos if p.inicio > hoy()]
+    return proximos[-1] if proximos else en_curso
+
+
 async def cursos_del_estudiante(
     session: AsyncSession, persona_id: int
 ) -> schemas.CursosEstudiante:
     """Los cursos de cada matrícula completada en un periodo ya empezado (el actual y
-    los pasados), del más nuevo al más viejo, con su sección, docente, enlace y horario
+    los pasados) y en el que se ve sin haber empezado (`periodo_visible`), del más nuevo
+    al más viejo, con su sección, docente, enlace y horario
     semanal. Solo lee: no escribe nada."""
     estudiante = await session.get_one(Estudiante, persona_id)
     matriculas = {
@@ -773,10 +793,11 @@ async def cursos_del_estudiante(
         for c in await planes_estudio.cursos_del_plan(session, estudiante.plan_id)
     }
     fecha = hoy()
+    visible = await periodo_visible(session, persona_id)
     periodos: list[schemas.PeriodoCursado] = []
     # ponytail: unas consultas por periodo (son unos 5); juntarlas si llegan a pesar.
     for p in await programacion.periodos_por_id(session, list(matriculas)):
-        if p.inicio > fecha:  # aún no empieza: no se muestra, aunque esté matriculado
+        if p.inicio > fecha and not (visible and p.id == visible.id):
             continue
         elegidas = await _detalles(session, matriculas[p.id])
         secciones = await programacion.secciones_por_id(session, list(elegidas))

@@ -67,12 +67,11 @@ def _bloque(
 async def asistencia_del_estudiante(
     session: AsyncSession, persona_id: int
 ) -> AsistenciaEstudiante:
-    """Los cursos de su matrícula `completado` del periodo en curso, por código de
+    """Los cursos de su matrícula `completado` del periodo visible, por código de
     curso. Los % y la inhabilitación salen de `asistencia_de_seccion` (regla 8)."""
-    actual = await programacion.periodo_actual(session)
-    if actual is None:
+    periodo = await matricula.periodo_visible(session, persona_id)
+    if periodo is None:
         return AsistenciaEstudiante(periodo=None, semana_actual=None, secciones=[])
-    (periodo,) = await programacion.periodos_por_id(session, [actual.id])
     detalles = await matricula.detalles_matriculados(session, persona_id, periodo.id)
     secciones = await programacion.secciones_por_id(session, list(detalles))
     cursos = [s.curso_id for s in secciones]
