@@ -223,9 +223,9 @@ async def _oferta(
 ) -> tuple[list[CursoDelPlan], frozenset[int], dict[int, list[SeccionOfertada]]]:
     """Cursos que puede matricular, cursos aprobados y secciones de cada curso.
 
-    Aprobado = `acceso.aprobados` (nota final ≥ 11 publicada). Se lista un curso sin
-    aprobar, con todos sus prerrequisitos aprobados, de su ciclo o anterior (o
-    electivo de cualquier ciclo) y con al menos una sección en el periodo.
+    Aprobado = `acceso.aprobados` (nota final ≥ 11 de un periodo cerrado). Se
+    lista un curso sin aprobar, con todos sus prerrequisitos aprobados, de su ciclo o
+    anterior (o electivo de cualquier ciclo) y con al menos una sección en el periodo.
     """
     aprobados = acceso.aprobados
     ciclo = await _ciclo(session, estudiante, periodo_id)

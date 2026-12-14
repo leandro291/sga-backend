@@ -16,9 +16,11 @@ from app.modules.evaluacion.avance import (
     resumen_de,
 )
 from app.modules.evaluacion.merito import orden_de_merito
-from app.modules.matricula.models import Estudiante
-from app.modules.planes_estudio.models import PlanEstudios
+from app.modules.evaluacion.models import Calificacion, Evaluacion
+from app.modules.matricula.models import DetalleMatricula, Estudiante, Matricula
+from app.modules.planes_estudio.models import Curso, PlanEstudios
 from app.modules.planes_estudio.service import CursoDelPlan, Requisito, cursos_del_plan
+from app.modules.programacion.models import Periodo, Seccion
 from app.seed import datos
 
 pytestmark = pytest.mark.anyio
@@ -113,7 +115,7 @@ async def _creditos(session: AsyncSession, persona: int) -> dict[int, int]:
 
 
 def _con_nota(monkeypatch: pytest.MonkeyPatch, nota: int) -> None:
-    """Todos los cursos de un periodo publicado salen con esa nota final."""
+    """Todos los cursos de un periodo cerrado salen con esa nota final."""
     real = avance.promedios_finales
 
     async def fija(session: AsyncSession, periodo_id: int, d: Any):
@@ -152,7 +154,7 @@ async def test_curso_de_otro_plan_no_rompe_el_historial(
     assert len(h.con_promedio) == len(completo.con_promedio) - 1
 
 
-async def test_una_nota_sin_publicar_nunca_aprueba(
+async def test_una_nota_de_un_periodo_sin_cerrar_nunca_aprueba(
     sesion_demo: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ):
     """2026B (U4 sin vencer) está cursando aunque su nota sea 20; el borrador de 2027A,
@@ -169,11 +171,12 @@ async def test_una_nota_sin_publicar_nunca_aprueba(
     assert h.cursando == {}
 
 
-async def test_unidad_vencida_sin_publicar_cuenta_0(
+async def test_unidad_vencida_sin_nota_cuenta_0(
     sesion_demo: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ):
-    """Pasada la U4 de 2026B, que nadie publicó, esa unidad vale 0: ISEE505 queda en 11
-    (aprueba) y ISEE501, ISEE502 y ISEE504 bajan de 11 (no aprueban ni cursan)."""
+    """Pasada la U4 de 2026B, que Alejandra no tiene calificada, esa unidad vale 0:
+    ISEE505 queda en 11 (aprueba) y ISEE501, ISEE502 y ISEE504 bajan de 11 (no
+    aprueban ni cursan)."""
     monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 20))
     r = await plan_academico(sesion_demo, await _alejandra(sesion_demo))
     cursos = {c.codigo: c for c in r.cursos}
@@ -182,6 +185,38 @@ async def test_unidad_vencida_sin_publicar_cuenta_0(
     for codigo in ("ISEE501", "ISEE502", "ISEE504"):
         assert cursos[codigo].estado in ("habilitado", "pendiente")
         assert cursos[codigo].nota is None
+
+
+async def test_unidad_vencida_con_nota_la_cuenta(
+    sesion_demo: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    """Con un 20 guardado en la U4 de ISEE501, al vencer esa nota cuenta y aprueba."""
+    persona = await _alejandra(sesion_demo)
+    filas = await sesion_demo.execute(
+        select(Evaluacion.id, DetalleMatricula.id)
+        .join(Seccion, Seccion.id == Evaluacion.seccion_id)
+        .join(Curso, Curso.id == Seccion.curso_id)
+        .join(Periodo, Periodo.id == Seccion.periodo_id)
+        .join(DetalleMatricula, DetalleMatricula.seccion_id == Seccion.id)
+        .join(Matricula, Matricula.id == DetalleMatricula.matricula_id)
+        .where(
+            Curso.codigo == "ISEE501",
+            Periodo.codigo == "2026B",
+            Matricula.estudiante_id == persona,
+            Evaluacion.unidad_numero == 4,
+        )
+    )
+    sesion_demo.add_all(
+        Calificacion(evaluacion_id=e, detalle_id=d, nota=20) for e, d in filas
+    )
+    await sesion_demo.flush()
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 20))
+    try:
+        r = await plan_academico(sesion_demo, persona)
+    finally:
+        await sesion_demo.rollback()
+    curso = next(c for c in r.cursos if c.codigo == "ISEE501")
+    assert curso.estado == "aprobado"
 
 
 async def test_promedio_ponderado_es_el_acumulado_del_merito(
