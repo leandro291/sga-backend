@@ -2,7 +2,9 @@
 
 <img src="docs/banner.svg" alt="SGA · API de la intranet académica" width="100%">
 
-### La API que aplica las reglas académicas: matrícula, pagos, notas y asistencia.
+### Cada matrícula, cada pago y cada nota pasan por aquí, siempre con las mismas reglas.
+
+<sub>La API de SGA decide, valida y deja constancia, para que nadie tenga que discutir con una planilla.</sub>
 
 [![App publicada](https://img.shields.io/badge/app-sga.leandrorojas.tech-0064ae?style=for-the-badge&logo=vercel&logoColor=white)](https://sga.leandrorojas.tech)
 [![Interfaz](https://img.shields.io/badge/interfaz-sga--frontend-149eca?style=for-the-badge&logo=react&logoColor=white)](https://github.com/leandro291/sga-frontend)
@@ -17,7 +19,7 @@
 ![Ruff](https://img.shields.io/badge/Lint-Ruff-d7ff64?style=flat-square&logo=ruff&logoColor=black)
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-lightgrey?style=flat-square)
 
-[Por qué](#-por-qué-esta-api) · [Arquitectura](#-arquitectura) · [Reglas](#-reglas-de-negocio) · [API](#-api) · [Stack](#-stack) · [Cómo correrlo](#-cómo-correrlo) · [Despliegue](#-despliegue) · [Documentación](#-documentación)
+[Un día en SGA](#-lo-que-pasa-detrás-de-cada-pantalla) · [Documentos](#-documentos-con-qr-verificable) · [Por qué](#-por-qué-esta-api) · [Arquitectura](#-arquitectura) · [Reglas](#-reglas-de-negocio) · [API](#-api) · [Stack](#-stack) · [Cómo correrlo](#-cómo-correrlo) · [Despliegue](#-despliegue) · [Documentación](#-documentación)
 
 </div>
 
@@ -38,6 +40,81 @@ Es un proyecto académico, con datos ficticios. Las pantallas que consumen esta 
 | 39 tablas | 10 módulos | 390+ pruebas | 4 capas |
 |:---:|:---:|:---:|:---:|
 | con restricciones en la base | de negocio, uno por dominio | automáticas, contra PostgreSQL real | con dependencias verificadas en CI |
+
+</div>
+
+## 🎬 Lo que pasa detrás de cada pantalla
+
+Un día cualquiera en SGA, visto desde la API:
+
+```mermaid
+flowchart LR
+    subgraph E["🎓 Estudiante"]
+        direction TB
+        E1["Ingresa con Google<br/>o con su código"] --> E2["Arma su matrícula"] --> E3["Paga su deuda<br/>en Stripe"] --> E4["Descarga su<br/>constancia con QR"]
+    end
+    subgraph D["👩‍🏫 Docente"]
+        direction TB
+        D1["Ve sus clases<br/>de hoy"] --> D2["Pasa asistencia<br/>de la sesión"] --> D3["Guarda notas:<br/>el alumno las ve al instante"]
+    end
+    subgraph P["⚙️ La API, sola"]
+        direction TB
+        P1["Cierra las actas<br/>al vencer la Unidad 4"] --> P2["Calcula el<br/>orden de mérito"]
+    end
+    E --> D --> P
+```
+
+### El camino de una matrícula
+
+Mientras arma su borrador, la API no deja elegir una sección sin cupo. Al completar, revisa todo junto y, si algo
+no cumple, responde con la lista de **todos** los motivos, no solo el primero. Si todo cuadra, la matrícula queda
+completada y ya no se cambia.
+
+```mermaid
+flowchart LR
+    A([Arma su borrador]) --> B["Elige secciones<br/>la API cuida el cupo"]
+    B --> C{"Al completar revisa<br/>deudas · prerrequisitos y correquisitos<br/>máximo de créditos · cruces de horario"}
+    C -- "algo falla" --> X[/"Responde con todos los motivos"/]
+    X --> A
+    C -- "todo cuadra" --> F([Matrícula completada])
+    F --> G[[Constancia en PDF con QR verificable]]
+```
+
+## 📄 Documentos con QR verificable
+
+La API genera en PDF la **constancia de matrícula**, con un QR que lleva a una página pública de verificación, y el
+**reconocimiento al mérito** para quienes ocupan los puestos 1 a 3. Los de abajo salen de las plantillas reales del
+proyecto, con datos ficticios.
+
+<div align="center">
+
+<img src="docs/documentos.png" alt="Constancia de matrícula con QR y reconocimiento al mérito, generados por la API" width="94%">
+
+<sub>Constancia de matrícula (recortada) y reconocimiento al primer puesto · datos ficticios</sub>
+
+</div>
+
+## 📸 Lo que mueve esta API
+
+Estas pantallas de [sga-frontend](https://github.com/leandro291/sga-frontend) consumen la API. Todo lo que ves viene de ella.
+
+<div align="center">
+
+<img src="docs/capturas/matricula.png" alt="Matrícula del estudiante" width="88%">
+
+<sub><b>Matrícula</b> · cada selección se valida en la API</sub>
+
+<br><br>
+
+<img src="docs/capturas/calificaciones.png" alt="Calificaciones del estudiante" width="88%">
+
+<sub><b>Calificaciones</b> · el promedio lo calcula la API con la misma fórmula del docente</sub>
+
+<br><br>
+
+<img src="docs/capturas/registro-notas.png" alt="Registro de notas del docente" width="88%">
+
+<sub><b>Registro de notas</b> · un guardado es todo o nada y queda en auditoría</sub>
 
 </div>
 
