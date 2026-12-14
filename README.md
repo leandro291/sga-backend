@@ -19,7 +19,7 @@
 ![Ruff](https://img.shields.io/badge/Lint-Ruff-d7ff64?style=flat-square&logo=ruff&logoColor=black)
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-lightgrey?style=flat-square)
 
-[Un día en SGA](#-lo-que-pasa-detrás-de-cada-pantalla) · [Documentos](#-documentos-con-qr-verificable) · [Por qué](#-por-qué-esta-api) · [Arquitectura](#-arquitectura) · [Reglas](#-reglas-de-negocio) · [API](#-api) · [Stack](#-stack) · [Cómo correrlo](#-cómo-correrlo) · [Despliegue](#-despliegue) · [Documentación](#-documentación)
+[Un día en SGA](#-lo-que-pasa-detrás-de-cada-pantalla) · [Documentos](#-documentos-con-qr-verificable) · [Pagos](#-un-pago-de-principio-a-fin) · [Por qué](#-por-qué-esta-api) · [Arquitectura](#-arquitectura) · [Reglas](#-reglas-de-negocio) · [API](#-api) · [Stack](#-stack) · [Cómo correrlo](#-cómo-correrlo) · [Despliegue](#-despliegue) · [Documentación](#-documentación)
 
 </div>
 
@@ -37,9 +37,7 @@ Es un proyecto académico, con datos ficticios. Las pantallas que consumen esta 
 
 <div align="center">
 
-| 39 tablas | 10 módulos | 390+ pruebas | 4 capas |
-|:---:|:---:|:---:|:---:|
-| con restricciones en la base | de negocio, uno por dominio | automáticas, contra PostgreSQL real | con dependencias verificadas en CI |
+<img src="docs/cifras.svg" alt="39 tablas, 10 módulos, más de 390 pruebas y 4 capas" width="100%">
 
 </div>
 
@@ -93,6 +91,26 @@ proyecto, con datos ficticios.
 <sub>Constancia de matrícula (recortada) y reconocimiento al primer puesto · datos ficticios</sub>
 
 </div>
+
+## 💳 Un pago, de principio a fin
+
+La API **nunca marca algo como pagado por su cuenta**: el pago lo escribe solo el aviso firmado de Stripe. Con eso,
+ni una pantalla ni un clic pueden inventar que una deuda está saldada.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor E as Estudiante
+    participant A as API de SGA
+    participant S as Stripe (modo prueba)
+    E->>A: Pagar mi deuda
+    A->>S: Crea la página de pago con el monto de la base
+    S-->>E: Página de pago
+    E->>S: Paga con tarjeta
+    S->>A: Aviso firmado (webhook)
+    A->>A: Verifica la firma y registra el pago, una sola vez
+    A-->>E: La deuda queda saldada y ya puede matricularse
+```
 
 ## 📸 Lo que mueve esta API
 
@@ -154,12 +172,11 @@ La API no guarda contraseñas: **Clerk autentica** y la API decide qué puede ha
 
 Las dependencias van solo hacia abajo, y `import-linter` lo comprueba en CI:
 
-```mermaid
-flowchart TB
-    M["app.main · app.seed"] --> API["app.api<br/>rutas, permisos por rol"]
-    API --> MOD["app.modules<br/>reglas de negocio y modelos"]
-    MOD --> CORE["app.core<br/>configuración, base de datos, Clerk, Stripe, Cloudinary, Excel"]
-```
+<div align="center">
+
+<img src="docs/capas.svg" alt="Capas de la API: main y seed, api, modules y core" width="92%">
+
+</div>
 
 | Capa | Qué contiene |
 |---|---|
@@ -263,14 +280,11 @@ Base `/api/v1`. Con el backend encendido, la documentación interactiva (Swagger
 
 ## 🧱 Stack
 
-| Área | Tecnologías |
-|---|---|
-| API | Python 3.13 · FastAPI · Pydantic |
-| Datos | SQLAlchemy 2.1 asíncrono · PostgreSQL 18 · Alembic (migraciones) |
-| Documentos | WeasyPrint (PDF) · segno (QR) · openpyxl (Excel) |
-| Servicios externos | Clerk (sesión) · Stripe en modo prueba (pagos) · Cloudinary (archivos) |
-| Calidad | pytest · Ruff · pyright · import-linter |
-| Herramientas | uv · Docker |
+<div align="center">
+
+<img src="docs/stack.svg" alt="Stack: Python, FastAPI, PostgreSQL, SQLAlchemy, WeasyPrint, Clerk, Stripe, Cloudinary, pytest, Ruff, pyright, uv y Docker" width="92%">
+
+</div>
 
 ## 🚀 Cómo correrlo
 
@@ -297,6 +311,12 @@ para pagar y para subir material. Las variables están en [.env.example](.env.ex
 
 Lo que corre el CI, que además prueba subir y bajar las migraciones:
 
+<div align="center">
+
+<img src="docs/calidad.svg" alt="Controles de calidad: ruff, pyright, import-linter, pytest y alembic check" width="100%">
+
+</div>
+
 ```bash
 docker compose exec db createdb -U sga sga_test   # una sola vez
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run lint-imports && uv run pytest
@@ -304,6 +324,16 @@ uv run alembic check                              # modelos y migraciones coinci
 ```
 
 ## ☁️ Despliegue
+
+```mermaid
+flowchart LR
+    D["feature/…"] -- "pull request" --> CI{{"CI: ruff · pyright<br/>import-linter · pytest"}}
+    CI --> DEV["develop"]
+    DEV --> MAIN["main"]
+    MAIN --> R["Render<br/>API en Docker<br/>aplica migraciones"]
+    MAIN --> V["Vercel<br/>frontend"]
+    R --> N[("Neon<br/>PostgreSQL")]
+```
 
 | Pieza | Servicio |
 |---|---|
@@ -327,6 +357,8 @@ cargan en los paneles de cada servicio, nunca en git. Orden de los pasos: [docs/
 ---
 
 <div align="center">
+
+**Hecho para que matricularse deje de ser un trámite.**
 
 Hecho por [Leandro Rojas](https://github.com/leandro291) · [Licencia MIT](LICENSE)
 
