@@ -17,7 +17,7 @@
 ![Ruff](https://img.shields.io/badge/Lint-Ruff-d7ff64?style=flat-square&logo=ruff&logoColor=black)
 ![Licencia MIT](https://img.shields.io/badge/licencia-MIT-lightgrey?style=flat-square)
 
-[Arquitectura](#-arquitectura) · [Reglas](#-reglas-de-negocio) · [API](#-api) · [Stack](#-stack) · [Cómo correrlo](#-cómo-correrlo) · [Despliegue](#-despliegue) · [Documentación](#-documentación)
+[Por qué](#-por-qué-esta-api) · [Arquitectura](#-arquitectura) · [Reglas](#-reglas-de-negocio) · [API](#-api) · [Stack](#-stack) · [Cómo correrlo](#-cómo-correrlo) · [Despliegue](#-despliegue) · [Documentación](#-documentación)
 
 </div>
 
@@ -41,19 +41,35 @@ Es un proyecto académico, con datos ficticios. Las pantallas que consumen esta 
 
 </div>
 
+## 💡 Por qué esta API
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h4>🛡️ Las reglas viven en un solo lugar</h4>
+      Prerrequisitos, créditos, cruces, cupos, deudas y faltas se deciden aquí, no en la pantalla. Cualquier cliente recibe las mismas respuestas.
+    </td>
+    <td width="33%" valign="top">
+      <h4>🧱 Capas que no se rompen</h4>
+      <code>main → api → modules → core</code>, con las dependencias verificadas por <b>import-linter</b> en cada pull request.
+    </td>
+    <td width="33%" valign="top">
+      <h4>✅ Probada contra PostgreSQL real</h4>
+      Más de 390 pruebas, sin servicios externos: Stripe y Cloudinary van simulados y los pagos solo los escribe el webhook firmado.
+    </td>
+  </tr>
+</table>
+
 ## 🏛️ Arquitectura
 
-```mermaid
-flowchart LR
-    U([Estudiante o docente]) --> F["Frontend<br/>React + Vite · Vercel"]
-    F -- "REST /api/v1 + token" --> A["API<br/>FastAPI · Render"]
-    A --> DB[("PostgreSQL · Neon")]
-    F -- "inicio de sesión" --> C[Clerk]
-    A -. "verifica el token sin red" .- C
-    A -- "crea la página de pago" --> S["Stripe<br/>modo prueba"]
-    S -- "webhook firmado" --> A
-    A -- "sube archivos y firma sus URL" --> CL[Cloudinary]
-```
+<div align="center">
+
+<img src="docs/arquitectura.jpg" alt="Arquitectura de SGA: frontend en Vercel, API en Render, y los servicios Clerk, Stripe, Cloudinary y Neon" width="100%">
+
+<sub>De izquierda a derecha: quién usa el sistema, el frontend, la API con sus módulos y los servicios externos.
+Abajo, el camino de un cambio hasta producción.</sub>
+
+</div>
 
 La API no guarda contraseñas: **Clerk autentica** y la API decide qué puede hacer cada persona según su rol en la base.
 
