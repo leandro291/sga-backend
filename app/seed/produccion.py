@@ -121,7 +121,6 @@ async def armar_secciones(
             nombre=nombre,
             peso=peso,
             unidad_numero=unidad,
-            publicada_en=None,
         )
         for s in secciones
         for cod, nombre, peso, unidad in datos.FORMULA_GENERAL
