@@ -1,7 +1,7 @@
 # feat: el alumno ve la nota al guardarla
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/63
 - **Spec:** 2026-12-13-notas-al-guardar.md
 
 ## Qué cambió
