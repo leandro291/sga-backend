@@ -197,20 +197,14 @@ async def selector_de_secciones(
 
 
 def _nota_de_unidad(
-    evaluaciones: list[tuple[int, int, bool]],
-    notas: dict[int, Decimal],
-    *,
-    vencida: bool,
+    evaluaciones: list[tuple[int, int]], notas: dict[int, Decimal]
 ) -> Decimal | None:
-    """`Σ(peso·nota) / Σ(peso)` de las evaluaciones de la unidad (`id`, peso y si está
-    publicada), o `None` si no hay o falta alguna nota. En una unidad vencida, una
-    evaluación sin publicar deja la unidad en blanco (reglas 10 y 11)."""
-    if not evaluaciones or any(i not in notas for i, _, _ in evaluaciones):
+    """`Σ(peso·nota) / Σ(peso)` de las evaluaciones de la unidad (`id` y peso), o `None`
+    si no hay o falta alguna nota."""
+    if not evaluaciones or any(i not in notas for i, _ in evaluaciones):
         return None
-    if vencida and not all(publicada for _, _, publicada in evaluaciones):
-        return None
-    pesos = sum(peso for _, peso, _ in evaluaciones)
-    suma = sum((peso * notas[i] for i, peso, _ in evaluaciones), Decimal(0))
+    pesos = sum(peso for _, peso in evaluaciones)
+    suma = sum((peso * notas[i] for i, peso in evaluaciones), Decimal(0))
     return (suma / pesos).quantize(_CENTESIMAS, ROUND_HALF_UP)
 
 
@@ -236,25 +230,24 @@ async def notas_de_detalles(
 ) -> dict[int, tuple[dict[int, Decimal | None], int | None]]:
     """Por `detalle_id`, la nota de cada unidad (1 a 4) y el promedio entero de su curso
     (`None` si ninguna evaluación cuenta), con consultas por lote. El promedio divide
-    entre el peso de todas las evaluaciones: lo que falta vale 0. Cuenta cada nota que
-    existe, publicada o no, aunque su unidad esté incompleta; una unidad vencida sin
-    publicar queda en blanco y vale 0 (reglas 10 y 11)."""
+    entre el peso de todas las evaluaciones: lo que falta vale 0. Cuenta cada nota
+    guardada, aunque su unidad esté incompleta; en una unidad vencida, la que falta
+    cuenta 0 (reglas 10 y 11)."""
     limites = await programacion.fechas_limite(session, periodo_id)
     vencida = {n: n in limites and limites[n] < hoy() for n in range(1, 5)}
 
-    evaluaciones: dict[int, dict[int, list[tuple[int, int, bool]]]] = {}
+    evaluaciones: dict[int, dict[int, list[tuple[int, int]]]] = {}
     filas = await session.execute(
         select(
             Evaluacion.seccion_id,
             Evaluacion.id,
             Evaluacion.unidad_numero,
             Evaluacion.peso,
-            Evaluacion.publicada_en.is_not(None),
         ).where(Evaluacion.seccion_id.in_(set(seccion_de_detalle.values())))
     )
-    for seccion_id, evaluacion_id, unidad, peso, publicada in filas:
+    for seccion_id, evaluacion_id, unidad, peso in filas:
         evaluaciones.setdefault(seccion_id, {}).setdefault(unidad, []).append(
-            (evaluacion_id, peso, publicada)
+            (evaluacion_id, peso)
         )
     notas: dict[int, dict[int, Decimal]] = {}
     filas = await session.execute(
@@ -269,26 +262,17 @@ async def notas_de_detalles(
     for detalle_id, seccion_id in seccion_de_detalle.items():
         de_seccion = evaluaciones.get(seccion_id, {})
         propias = notas.get(detalle_id, {})
-        publicada = {
-            n: any(p for _, _, p in de_seccion.get(n, [])) for n in range(1, 5)
-        }
         por_unidad = {
-            n: _nota_de_unidad(de_seccion.get(n, []), propias, vencida=vencida[n])
-            for n in range(1, 5)
+            n: _nota_de_unidad(de_seccion.get(n, []), propias) for n in range(1, 5)
         }
-        # Cuentan las notas que hay y todo lo de las unidades vencidas o publicadas.
+        # Cuentan las notas que hay y todo lo de las unidades vencidas.
         cuentan = [
-            (
-                peso,
-                Decimal(0)
-                if vencida[n] and not publicada[n]
-                else propias.get(i, Decimal(0)),
-            )
+            (peso, propias.get(i, Decimal(0)))
             for n, de_unidad in de_seccion.items()
-            for i, peso, _ in de_unidad
-            if i in propias or vencida[n] or publicada[n]
+            for i, peso in de_unidad
+            if i in propias or vencida[n]
         ]
-        peso_total = sum(p for u in de_seccion.values() for _, p, _ in u)
+        peso_total = sum(p for u in de_seccion.values() for _, p in u)
         resultado[detalle_id] = (por_unidad, _promedio(cuentan, peso_total))
     return resultado
 

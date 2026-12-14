@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import claims_del_token
 from app.core.config import settings
-from app.core.fecha import ahora
 from app.main import app
 from app.modules.auditoria.models import Auditoria
 from app.modules.evaluacion.models import Calificacion, Evaluacion
@@ -18,7 +17,7 @@ from app.modules.programacion.models import Seccion
 
 pytestmark = pytest.mark.anyio
 
-# ISEE504 02S en el seed: 4 × 25, con U1 a U3 vencidas y publicadas y la U4 abierta.
+# ISEE504 02S en el seed: 4 × 25, con U1 a U3 vencidas y la U4 abierta.
 ORIGINAL = {"P1U1": 25, "P1U2": 25, "P1U3": 25, "P1U4": 25}
 CON_EF = ORIGINAL | {"P1U4": 15, "EF": 10}
 
@@ -40,11 +39,6 @@ async def seccion(
         delete(Evaluacion).where(suyas, Evaluacion.codigo.not_in(ORIGINAL))
     )
     await sesion_demo.execute(update(Evaluacion).where(suyas).values(peso=25))
-    await sesion_demo.execute(
-        update(Evaluacion)
-        .where(suyas, Evaluacion.codigo == "P1U4")
-        .values(publicada_en=None)
-    )
     await sesion_demo.execute(delete(Auditoria).where(Auditoria.tabla == "seccion"))
     await sesion_demo.commit()
 
@@ -165,9 +159,7 @@ async def test_tocar_una_unidad_cerrada_responde_409(
 ):
     r = await _pedir(cuentas[1], seccion, pesos)
     assert r.status_code == 409
-    assert r.json() == {
-        "detail": "Las unidades publicadas o vencidas no se pueden cambiar."
-    }
+    assert r.json() == {"detail": "Las unidades vencidas no se pueden cambiar."}
     assert _pesos((await _pedir(cuentas[1], seccion)).json()) == ORIGINAL
 
 
@@ -197,23 +189,17 @@ async def test_quitar_una_evaluacion_con_notas_responde_409(
     assert _pesos((await _pedir(cuentas[1], seccion)).json()) == CON_EF
 
 
-@pytest.mark.parametrize("motivo", ["publicada", "vencida"])
-async def test_sin_unidades_abiertas_sale_bloqueada_y_no_se_guarda(
-    cuentas: Any,
-    seccion: int,
-    sesion_demo: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-    motivo: str,
+async def test_con_notas_en_la_unidad_vigente_se_puede_cambiar_su_peso(
+    cuentas: Any, seccion: int
 ):
-    if motivo == "publicada":
-        await sesion_demo.execute(
-            update(Evaluacion)
-            .where(Evaluacion.seccion_id == seccion, Evaluacion.codigo == "P1U4")
-            .values(publicada_en=ahora())
-        )
-        await sesion_demo.commit()
-    else:  # la U4 vence el 18-12
-        monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))
+    """La U4 del seed ya tiene notas: solo vencer la cierra."""
+    assert (await _pedir(cuentas[1], seccion, CON_EF)).status_code == 200
+
+
+async def test_sin_unidades_abiertas_sale_bloqueada_y_no_se_guarda(
+    cuentas: Any, seccion: int, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))  # vence el 18-12
     cuerpo = (await _pedir(cuentas[1], seccion)).json()
     assert (cuerpo["bloqueada"], cuerpo["disponibles"]) == (True, [])
     assert all(e["bloqueada"] for e in cuerpo["evaluaciones"])

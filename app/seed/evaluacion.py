@@ -42,7 +42,7 @@ def _nota(
         u123, u4 = a.fijo
         if vencida and unidad <= 3:
             return u123[unidad - 1]
-        if unidad == 4 and u4_en_curso and u4 is not None:  # sin publicar
+        if unidad == 4 and u4_en_curso and u4 is not None:
             return u4
     if not vencida:
         return None
@@ -140,8 +140,6 @@ async def cargar(
     for s in iniciadas:
         formula = datos.FORMULA_LIENZO if s.fija else datos.FORMULA_GENERAL
         for codigo, nombre, peso, unidad in formula:
-            limite = est.periodos[s.periodo].fin_unidad[unidad]
-            publicada = datetime.combine(limite, time(18, 0), LIMA)
             evaluaciones.append(
                 (
                     s,
@@ -152,7 +150,6 @@ async def cargar(
                         nombre=nombre,
                         peso=peso,
                         unidad_numero=unidad,
-                        publicada_en=publicada if vencida(s, unidad) else None,
                     ),
                 )
             )

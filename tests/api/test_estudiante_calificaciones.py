@@ -5,6 +5,7 @@ from httpx import ASGITransport, AsyncClient, Response
 
 from app.api.deps import claims_del_token
 from app.main import app
+from app.seed import datos
 
 pytestmark = pytest.mark.anyio
 
@@ -44,23 +45,45 @@ async def test_calificaciones_responde_con_la_forma_del_contrato(cuentas: Any):
     assert curso["unidades"][0] == {
         "numero": 1,
         "nota": 13.0,
-        "estado": "publicada",
+        "vencida": True,
         "limite": "2026-09-25",
-        "publicada_el": "2026-09-25",
     }
     assert curso["unidades"][3] == {
         "numero": 4,
         "nota": None,
-        "estado": "pendiente",
+        "vencida": False,
         "limite": "2026-12-18",
-        "publicada_el": None,
     }
     assert curso["evaluaciones"][0] == {
         "codigo": "P1U1",
         "nombre": "Práctica calificada 1 · Unidad 1",
         "unidad": 1,
         "peso": 25,
+        "nota": 13.0,
     }
+
+
+async def test_lo_que_guarda_el_docente_lo_ve_el_alumno(cuentas: Any, seccion: int):
+    app.dependency_overrides[claims_del_token] = lambda: cuentas[1]
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as ac:
+            ruta = f"/api/v1/secciones/{seccion}/notas"
+            alumnos = (await ac.get(ruta)).json()["alumnos"]
+            detalle = next(
+                a["detalle_id"] for a in alumnos if a["codigo"] == datos.ALEJANDRA
+            )
+            celda = {"detalle_id": detalle, "codigo": "P1U4", "nota": 17}
+            assert (await ac.put(ruta, json={"notas": [celda]})).status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+    periodo = (await _calificaciones(cuentas[0])).json()["periodos"][0]
+    curso = next(c for c in periodo["cursos"] if c["codigo"] == "ISEE504")
+    assert curso["unidades"][3]["nota"] == 17
+    assert curso["evaluaciones"][3]["nota"] == 17
+    assert curso["promedio"] == 13  # (13 + 8 + 12 + 17) / 4 = 12,5
 
 
 async def test_calificaciones_permisos(cuentas: Any):

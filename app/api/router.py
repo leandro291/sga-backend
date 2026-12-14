@@ -329,7 +329,8 @@ async def calificaciones_estudiante(
     session: SesionBD,
     estudiante: Annotated[Yo, Depends(requiere_rol("estudiante"))],
 ) -> CalificacionesEstudiante:
-    """«Registro de Calificaciones»: la nota publicada de cada unidad y el promedio."""
+    """«Registro de Calificaciones»: cada nota guardada, la de cada unidad completa y
+    el promedio."""
     return await calificaciones.calificaciones_del_estudiante(
         session, estudiante.persona_id
     )
