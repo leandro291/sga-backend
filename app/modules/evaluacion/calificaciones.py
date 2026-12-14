@@ -52,15 +52,16 @@ def _unidad(
 async def calificaciones_del_estudiante(
     session: AsyncSession, persona_id: int
 ) -> CalificacionesEstudiante:
-    """Sus periodos ya empezados (matrícula `completado`), del más nuevo al más viejo,
-    con sus cursos por código: la nota de U1 a U4 solo si está publicada, la fórmula y
-    el promedio final, que sale solo cuando ninguna unidad con evaluaciones está
-    `pendiente`. Solo lee."""
+    """Sus periodos ya empezados y el visible (matrícula `completado`), del más nuevo
+    al más viejo, con sus cursos por código: la nota de U1 a U4 solo si está publicada,
+    la fórmula y el promedio final, que sale solo cuando ninguna unidad con
+    evaluaciones está `pendiente`. Solo lee."""
     ciclos = dict(await matricula.periodos_del_estudiante(session, persona_id))
+    visible = await matricula.periodo_visible(session, persona_id)
     periodos: list[PeriodoCalificado] = []
     # ponytail: varias consultas por periodo (unos 5) y por sección; juntarlas si pesan.
     for p in await programacion.periodos_por_id(session, list(ciclos)):
-        if p.inicio > hoy():  # aún no empieza: no se muestra, aunque esté matriculado
+        if p.inicio > hoy() and not (visible and p.id == visible.id):
             continue
         matriculados = await matricula.detalles_matriculados(session, persona_id, p.id)
         detalles = {s: detalle for s, (detalle, _) in matriculados.items()}
