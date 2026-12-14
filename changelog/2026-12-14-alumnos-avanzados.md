@@ -1,7 +1,7 @@
 # feat: alumnos avanzados (ciclo 5) entre los compañeros registrados
 
 - **Fecha:** 2026-12-14
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/67
 - **Spec:** 2026-12-14-alumnos-avanzados.md
 
 ## Qué cambió
