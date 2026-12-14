@@ -143,10 +143,13 @@ Valores decididos por el director, con la UNAC como referencia. El periodo dura 
    un egresado que enseña): `estudiante` y `docente` ya son subtipos en tablas separadas, así que bastaría quitar la
    regla y su prueba.
 10. Las notas van de **0 a 20** y la aprobatoria es **11**. El promedio final es **ponderado con los pesos de la
-    fórmula**, `Σ(peso·nota) / Σ(peso)` de las evaluaciones, y **entero con redondeo «mitad hacia arriba»: 10,5 sube a
-    11**. Se calcula igual aunque falte una unidad: la que quedó en blanco (no publicada al vencer su plazo) **cuenta
-    como 0**, con su peso. Ej. con 4 × 25 %: U1 14, U2 12, U3 15, U4 en blanco → (14+12+15+0)/4 = 10,25 → 10,
-    desaprobado. Una unidad publicada con notas faltantes también las cuenta 0 (solo las que faltan). Con 15/35/15/35 % y notas 14, 8, 14, 14 → 11,9 → 12. El acta se cierra igual al vencer la U4.
+    fórmula**, `Σ(peso·nota) / Σ(peso)`, donde el divisor es el peso de **todas** las evaluaciones del curso, y **entero
+    con redondeo «mitad hacia arriba»: 10,5 sube a 11**. **Lo que falta cuenta 0** desde el inicio: un 15 en una
+    evaluación de 20 % da 3, y otro 15 en otra de 20 %, 6. Cada nota registrada cuenta, aunque su unidad esté
+    incompleta; la unidad que quedó en blanco (no publicada al vencer su plazo) **cuenta como 0**, con su peso. Sin
+    ninguna nota, unidad vencida ni unidad publicada no hay promedio. Ej. con 4 × 25 %: U1 14, U2 12, U3 15, U4 en
+    blanco → (14+12+15+0)/4 = 10,25 → 10, desaprobado. Con 15/35/15/35 % y notas 14, 8, 14, 14 → 11,9 → 12. El acta se
+    cierra igual al vencer la U4.
 11. La **unidad vigente** se define **por calendario**: es la de menor número cuya **fecha límite** aún no venció, la
     que corresponde a las semanas en curso (U1: 1–4, U2: 5–8, U3: 9–12, U4: 13–16). La fecha límite de cada unidad es
     el último día de sus semanas (`fin_unidad` del calendario académico: semana 4, 8, 12 y 16; la de la U4 es el 18 de
@@ -330,11 +333,10 @@ Pagos: `ConceptoPago` · `Deuda` · `Pago`.
    (`fin_unidad` anterior a hoy) con alguna evaluación sin publicar queda en blanco y **cuenta 0** (reglas 10 y 11); la
    unidad vigente muestra y cuenta su nota aunque no esté publicada, porque es el registro del docente. Una unidad
    **publicada** con notas faltantes sigue en blanco, pero cuenta con 0 solo en las evaluaciones que faltan.
-5. **Promedio** = `Σ(peso·nota) / Σ(peso)` de las evaluaciones de las unidades que cuentan (las vencidas, las que ya
-   tienen nota y las publicadas; una vencida en blanco aporta 0 con su peso y, en una publicada, las notas que faltan
-   valen 0), sin redondeos intermedios y entero con la mitad hacia arriba
-   (regla 10); `null` si ninguna cuenta. `promedio_parcial` del resumen es la media de los promedios de la sección, con
-   un decimal.
+5. **Promedio** = `Σ(peso·nota) / Σ(peso de todas las evaluaciones de la sección)` (regla 10): suman las notas
+   registradas, también las de una unidad incompleta, y lo que falta vale 0; una unidad vencida en blanco aporta 0.
+   Sin redondeos intermedios y entero con la mitad hacia arriba; `null` si no hay ninguna nota, unidad vencida ni unidad
+   publicada. `promedio_parcial` del resumen es la media de los promedios de la sección, con un decimal.
 6. **Faltas** = marcas `F`; `J` no cuenta y `T` no es falta. **Asistencia %** = `100 − faltas / programadas`, entero con la
    mitad hacia arriba; las programadas de un alumno son 16 × (bloques de su sección + bloques de su grupo), no solo las
    dictadas (regla 8). Del resumen, «clases registradas» son los `(horario, semana)` con al menos una marca y las

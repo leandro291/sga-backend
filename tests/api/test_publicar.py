@@ -147,7 +147,7 @@ async def test_publica_con_notas_faltantes_y_estas_cuentan_0(
     faltan = sum(a["notas"]["P1U4"] is None for a in leida["alumnos"])
     assert faltan > 1
     assert [u["notas_faltantes"] for u in leida["unidades"]] == [0, 0, 0, faltan]
-    assert _alumno(leida, CASTILLO)["prom_final"] == 9  # (9 + 10 + 8) / 3
+    assert _alumno(leida, CASTILLO)["prom_final"] == 7  # (9 + 10 + 8 + 0) / 4
 
     r = await _pedir(cuentas[1], seccion, unidad=4)
     assert r.status_code == 200, r.text

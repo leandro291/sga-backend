@@ -215,24 +215,13 @@ def _nota_de_unidad(
     return (suma / pesos).quantize(_CENTESIMAS, ROUND_HALF_UP)
 
 
-def _valor(
-    nota: Decimal | None, nota_unidad: Decimal | None, publicada: bool
-) -> Decimal:
-    """Lo que aporta una evaluación al promedio de una unidad que cuenta: su nota, o 0
-    si la unidad quedó en blanco o la unidad está publicada y a ella le falta."""
-    if nota is not None and (nota_unidad is not None or publicada):
-        return nota
-    return Decimal(0)
-
-
-def _promedio(evaluaciones: list[tuple[int, Decimal]]) -> int | None:
-    """`Σ(peso·nota) / Σ(peso)` de las evaluaciones (peso, nota) de las unidades que
-    cuentan, entero, mitad hacia arriba (regla 10)."""
+def _promedio(evaluaciones: list[tuple[int, Decimal]], peso_total: int) -> int | None:
+    """`Σ(peso·nota) / peso_total`, con las evaluaciones (peso, nota) que cuentan y el
+    peso de todas las del curso, entero, mitad hacia arriba (regla 10)."""
     if not evaluaciones:
         return None
-    pesos = sum(peso for peso, _ in evaluaciones)
     suma = sum((peso * nota for peso, nota in evaluaciones), Decimal(0))
-    return int((suma / pesos).quantize(_ENTERO, ROUND_HALF_UP))
+    return int((suma / peso_total).quantize(_ENTERO, ROUND_HALF_UP))
 
 
 def _parcial(promedios: list[int]) -> float | None:
@@ -247,9 +236,10 @@ async def notas_de_detalles(
     session: AsyncSession, periodo_id: int, seccion_de_detalle: dict[int, int]
 ) -> dict[int, tuple[dict[int, Decimal | None], int | None]]:
     """Por `detalle_id`, la nota de cada unidad (1 a 4) y el promedio entero de su curso
-    (`None` si no tiene evaluaciones), con consultas por lote. Una unidad no vencida
-    cuenta su nota si existe, publicada o no; una vencida sin publicar queda en blanco
-    y cuenta 0; una publicada con notas faltantes las cuenta 0 (reglas 10 y 11)."""
+    (`None` si ninguna evaluación cuenta), con consultas por lote. El promedio divide
+    entre el peso de todas las evaluaciones: lo que falta vale 0. Cuenta cada nota que
+    existe, publicada o no, aunque su unidad esté incompleta; una unidad vencida sin
+    publicar queda en blanco y vale 0 (reglas 10 y 11)."""
     limites = await programacion.fechas_limite(session, periodo_id)
     vencida = {n: n in limites and limites[n] < hoy() for n in range(1, 5)}
 
@@ -287,15 +277,20 @@ async def notas_de_detalles(
             n: _nota_de_unidad(de_seccion.get(n, []), propias, vencida=vencida[n])
             for n in range(1, 5)
         }
-        # Cuentan las unidades con nota, las vencidas y las publicadas; en blanco vale 0
-        # (en una publicada, solo la nota que falta).
+        # Cuentan las notas que hay y todo lo de las unidades vencidas o publicadas.
         cuentan = [
-            (peso, _valor(propias.get(i), nota, publicada[n]))
-            for n, nota in por_unidad.items()
-            if nota is not None or vencida[n] or publicada[n]
-            for i, peso, _ in de_seccion.get(n, [])
+            (
+                peso,
+                Decimal(0)
+                if vencida[n] and not publicada[n]
+                else propias.get(i, Decimal(0)),
+            )
+            for n, de_unidad in de_seccion.items()
+            for i, peso, _ in de_unidad
+            if i in propias or vencida[n] or publicada[n]
         ]
-        resultado[detalle_id] = (por_unidad, _promedio(cuentan))
+        peso_total = sum(p for u in de_seccion.values() for _, p, _ in u)
+        resultado[detalle_id] = (por_unidad, _promedio(cuentan, peso_total))
     return resultado
 
 
@@ -303,7 +298,7 @@ async def promedios_finales(
     session: AsyncSession, periodo_id: int, seccion_de_detalle: dict[int, int]
 ) -> dict[int, int | None]:
     """El promedio final entero de cada `detalle_id` en su sección (regla 10), el mismo
-    de `alumnos_con_notas`; `None` si el curso no tiene evaluaciones. Solo lee."""
+    de `alumnos_con_notas`; `None` si ninguna evaluación cuenta. Solo lee."""
     notas = await notas_de_detalles(session, periodo_id, seccion_de_detalle)
     return {detalle_id: promedio for detalle_id, (_, promedio) in notas.items()}
 
@@ -312,10 +307,8 @@ async def alumnos_con_notas(
     session: AsyncSession, persona_id: int, seccion_id: int
 ) -> NotasDeSeccion:
     """Los alumnos de una sección del docente con la nota de cada unidad (U1 a U4), su
-    promedio y la media de los promedios. Solo lee. Una unidad no vencida muestra y
-    cuenta su nota si existe, publicada o no; una vencida sin publicar queda en blanco
-    y cuenta 0; una publicada con notas faltantes las cuenta 0. `SinPermiso` si la
-    sección no existe o es ajena."""
+    promedio y la media de los promedios. Solo lee. Las notas y el promedio son los de
+    `notas_de_detalles`. `SinPermiso` si la sección no existe o es ajena."""
     seccion = await programacion.seccion_del_docente(session, persona_id, seccion_id)
     alumnos = await matricula.alumnos_de_seccion(session, seccion_id)
     notas = await notas_de_detalles(
