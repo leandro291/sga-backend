@@ -1,7 +1,7 @@
 # docs: README del backend con flujos, documentos PDF y decisiones
 
 - **Fecha:** 2026-12-14
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/73
 - **Spec:** build normal
 
 ## Qué cambió
