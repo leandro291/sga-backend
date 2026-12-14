@@ -26,8 +26,9 @@ async def calificaciones_del_estudiante(
 ) -> CalificacionesEstudiante:
     """Sus periodos ya empezados y el visible (matrícula `completado`), del más nuevo
     al más viejo, con sus cursos por código: la nota de cada evaluación guardada, la de
-    U1 a U4 solo con todas las suyas, la fórmula y el promedio final, que sale solo
-    cuando cada unidad con evaluaciones está completa o vencida. Solo lee."""
+    U1 a U4 solo con todas las suyas, la fórmula y el promedio final, que cuenta
+    las notas ya puestas sobre el peso de todo el curso (`None` si ninguna cuenta).
+    Solo lee."""
     ciclos = dict(await matricula.periodos_del_estudiante(session, persona_id))
     visible = await matricula.periodo_visible(session, persona_id)
     periodos: list[PeriodoCalificado] = []
@@ -68,11 +69,6 @@ async def calificaciones_del_estudiante(
                 )
                 for n in range(1, 5)
             ]
-            con_evaluaciones = {e.unidad_numero for e in evaluaciones}
-            pendiente = any(
-                u.nota is None and not u.vencida and u.numero in con_evaluaciones
-                for u in unidades
-            )
             cursos.append(
                 CursoCalificado(
                     codigo=codigos[s.curso_id],
@@ -90,7 +86,7 @@ async def calificaciones_del_estudiante(
                         )
                         for e in evaluaciones
                     ],
-                    promedio=None if pendiente else promedio,
+                    promedio=promedio,
                 )
             )
         periodos.append(

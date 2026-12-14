@@ -75,7 +75,7 @@ async def _evaluaciones(session: AsyncSession, seccion: int, unidad: int) -> lis
     )
 
 
-async def test_unidad_a_medias_muestra_la_nota_suelta_pero_no_la_unidad_ni_el_promedio(
+async def test_unidad_a_medias_muestra_la_nota_suelta_y_el_promedio_pero_no_la_unidad(
     sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
 ):
     seccion = secciones_2026b["ISEE504", "02S"]
@@ -100,7 +100,8 @@ async def test_unidad_a_medias_muestra_la_nota_suelta_pero_no_la_unidad_ni_el_pr
         "EF": None,
     }
     assert (curso.unidades[3].nota, curso.unidades[3].vencida) == (None, False)
-    assert curso.promedio is None
+    # Cuentan las cuatro notas puestas sobre los 125 de peso: 25 · 51 / 125 = 10,2.
+    assert curso.promedio == 10
 
 
 async def test_unidades_completas_y_vigente(
@@ -120,7 +121,7 @@ async def test_unidades_completas_y_vigente(
     ]
     assert curso.unidades[3].limite == date(2026, 12, 18)
     assert [e.nota for e in curso.evaluaciones] == [13, 8, 12, None]
-    assert curso.promedio is None  # la U4 aún no se resuelve
+    assert curso.promedio == 8  # (13 + 8 + 12) / 4 = 8,25: la U4 aún no cuenta
     assert [e.codigo for e in curso.evaluaciones] == [
         c for c in CATALOGO if c in {e.codigo for e in curso.evaluaciones}
     ]
@@ -145,9 +146,9 @@ async def test_vencida_sin_nota_cuenta_cero(
     _, curso = await _isee504(sesion_demo, secciones_2026b)
     u2 = curso.unidades[1]
     assert (u2.nota, u2.vencida) == (None, True)
-    assert curso.promedio is None  # la U4 ni está completa ni vencida
+    assert curso.promedio == 6  # U2 vencida cuenta 0; la U4 aún no: 25 / 4 = 6,25
 
-    # Con la U4 vencida y sin nota, ambas cuentan 0: (13 + 0 + 12 + 0) / 4 = 6,25.
+    # Con la U4 vencida y sin nota también cuenta 0: mismo 6,25.
     monkeypatch.setattr(settings, "fecha_demo", date(2026, 12, 19))
     _, curso = await _isee504(sesion_demo, secciones_2026b)
     assert [u.nota for u in curso.unidades] == [13, None, 12, None]
@@ -172,6 +173,44 @@ async def test_promedio_con_las_cuatro_completas_y_borde_de_11(
     assert curso.unidades[3].nota == u4
     # (13 + 8 + 12 + U4) / 4, mitad hacia arriba: 33 + 9 = 42 / 4 = 10,5 sube a 11.
     assert curso.promedio == promedio
+
+
+async def test_una_sola_nota_cuenta_sobre_el_peso_de_todo_el_curso(
+    sesion_demo: AsyncSession, secciones_2026b: dict[tuple[str, str], int]
+):
+    seccion = secciones_2026b["ISEE504", "02S"]
+    detalle = await _detalle(sesion_demo, seccion)
+    await sesion_demo.execute(
+        delete(Calificacion).where(
+            Calificacion.evaluacion_id.in_(
+                select(Evaluacion.id).where(Evaluacion.seccion_id == seccion)
+            )
+        )
+    )
+    await sesion_demo.execute(
+        delete(Evaluacion).where(Evaluacion.seccion_id == seccion)
+    )
+    examen = Evaluacion(
+        seccion_id=seccion, codigo="P1U4", nombre="Práctica", peso=20, unidad_numero=4
+    )
+    sesion_demo.add_all(
+        [
+            examen,
+            Evaluacion(
+                seccion_id=seccion,
+                codigo="EF",
+                nombre="Final",
+                peso=80,
+                unidad_numero=4,
+            ),
+        ]
+    )
+    await sesion_demo.flush()
+    sesion_demo.add(Calificacion(evaluacion_id=examen.id, detalle_id=detalle, nota=15))
+    await sesion_demo.flush()
+    _, curso = await _isee504(sesion_demo, secciones_2026b)
+    assert curso.unidades[3].nota is None
+    assert curso.promedio == 3  # 15 · 20 / 100
 
 
 async def test_periodo_pasado_da_el_promedio_del_docente(sesion_demo: AsyncSession):
