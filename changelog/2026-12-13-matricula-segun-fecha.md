@@ -1,7 +1,7 @@
 # feat: el estudiante nuevo se matricula en el periodo que corresponde a la fecha (backend)
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/59
 - **Spec:** 2026-12-13-matricula-segun-fecha.md
 
 ## Qué cambió
