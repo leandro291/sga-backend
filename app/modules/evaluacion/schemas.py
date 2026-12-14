@@ -276,8 +276,9 @@ class EvaluacionCalificada(BaseModel):
 
 
 class CursoCalificado(BaseModel):
-    """Un curso con sus 4 unidades, su fórmula y su `promedio` final (entero), que solo
-    sale con cada unidad completa o vencida."""
+    """Un curso con sus 4 unidades, su fórmula y su `promedio` final (entero), que
+    cuenta las notas ya puestas sobre el peso de todo el curso; `None` si ninguna
+    cuenta."""
 
     codigo: str
     nombre: str
