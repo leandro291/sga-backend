@@ -113,7 +113,7 @@ Salvo donde se indica, cada ruta pide el token de Clerk (`Authorization: Bearer`
 
 ## Stack
 
-Python 3.13 · FastAPI · SQLAlchemy 2.0 asíncrono · PostgreSQL 18 · Alembic · WeasyPrint · openpyxl · uv · Ruff ·
+Python 3.13 · FastAPI · SQLAlchemy 2.1 asíncrono · PostgreSQL 18 · Alembic · WeasyPrint · openpyxl · uv · Ruff ·
 pyright · pytest.
 
 ## Cómo correrlo
@@ -127,18 +127,21 @@ uv sync
 docker compose up -d                 # PostgreSQL local
 uv run alembic upgrade head
 uv run python -m app.seed            # VACÍA la base de DATABASE_URL y carga datos ficticios
+uv run python -m app.seed.clerk      # crea y enlaza las cuentas de demo; repetir tras cada app.seed
 uv run fastapi dev                   # http://localhost:8000/docs
 ```
 
 Para iniciar sesión hace falta una aplicación propia de Clerk; Stripe (modo prueba) y Cloudinary solo se necesitan
 para pagar y para subir material. Las variables están en [.env.example](.env.example) y los pasos en
-[docs/SETUP.md](docs/SETUP.md).
+[docs/SETUP.md](docs/SETUP.md). Ojo: si usas el mismo
+Clerk que la app publicada, `app.seed.clerk` puede cambiar la contraseña de una cuenta en línea.
 
-Calidad (lo mismo que corre el CI):
+Calidad (lo que corre el CI, que además prueba subir y bajar las migraciones):
 
 ```bash
 docker compose exec db createdb -U sga sga_test   # una sola vez
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run lint-imports && uv run pytest
+uv run alembic check                              # modelos y migraciones coinciden
 ```
 
 ## Despliegue
