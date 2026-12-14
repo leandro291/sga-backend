@@ -1,7 +1,7 @@
 # fix: quien se matriculó en el próximo periodo ya ve sus cursos
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
+- **PR:** https://github.com/leandro291/sga-backend/pull/61
 - **Spec:** build normal
 
 ## Qué cambió
