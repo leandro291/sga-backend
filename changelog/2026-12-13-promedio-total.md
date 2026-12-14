@@ -1,8 +1,8 @@
 # fix: el promedio final divide entre el peso total del curso (backend)
 
 - **Fecha:** 2026-12-13
-- **PR:** pendiente
-- **Spec:** ninguno (cambio aprobado por el director en chat)
+- **PR:** https://github.com/leandro291/sga-backend/pull/57
+- **Spec:** build normal
 
 ## Qué cambió
 - El promedio final es `Σ(peso·nota)` entre el peso de **todas** las evaluaciones del curso: lo que falta cuenta 0 (un 15 en
