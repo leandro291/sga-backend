@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.modules.matricula.models import DetalleMatricula, DetalleMatriculaGrupo
 from app.modules.planes_estudio.models import Curso
 from app.modules.programacion.exceptions import SinPermiso
@@ -16,6 +17,7 @@ from app.modules.programacion.service import (
     dias_de_secciones,
     fechas_limite,
     periodo_actual,
+    periodo_de_ingreso,
     periodo_de_matricula,
     periodos_entre,
     periodos_por_id,
@@ -54,6 +56,26 @@ async def test_periodo_de_matricula_es_el_siguiente(sesion_demo: AsyncSession):
         periodo.plazo_inicio,
         periodo.plazo_fin,
     ) == ("2027A", 22, date(2027, 3, 15), date(2027, 3, 26))
+
+
+@pytest.mark.parametrize(
+    ("fecha", "codigo"),
+    [
+        (date(2026, 8, 31), "2026B"),  # primer día
+        (date(2026, 12, 19), "2026B"),  # último día
+        (date(2026, 12, 20), "2027A"),  # vacaciones: el siguiente
+        (date(2030, 1, 1), None),  # después del último
+    ],
+)
+async def test_periodo_de_ingreso(
+    sesion_demo: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    fecha: date,
+    codigo: str | None,
+):
+    monkeypatch.setattr(settings, "fecha_demo", fecha)
+    periodo = await periodo_de_ingreso(sesion_demo)
+    assert (periodo and periodo.codigo) == codigo
 
 
 async def test_periodo_de_matricula_con_id_no_exige_futuro(sesion_demo: AsyncSession):
