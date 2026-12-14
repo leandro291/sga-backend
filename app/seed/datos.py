@@ -10,6 +10,10 @@ from typing import NamedTuple
 from app.modules.pagos.service import DERECHO_DE_MATRICULA
 
 SEMILLA = 2026
+# `app.seed.avanzados`: nota media de cada alumno (por orden del CSV) y los cursos de
+# los ciclos 1 a 4 que no cursa (ninguno es requisito de otro).
+NIVELES = (17, 15, 13, 12)
+SIN_CURSAR = ("ISEE304", "ISEE406")
 MESES = (
     "ene",
     "feb",

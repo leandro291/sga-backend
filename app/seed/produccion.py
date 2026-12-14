@@ -64,15 +64,18 @@ async def matricular(
     alumnos: list[tuple[int, str, Elecciones]],
     periodo_id: int,
     completada_en: datetime,
+    ciclo: int = 1,
+    sufijo: str = "",
 ) -> None:
-    """Una matrícula `completado` del ciclo 1 por `(persona_id, código, elecciones)`."""
+    """Una matrícula `completado` de ese `ciclo` por `(persona_id, código, elecciones)`;
+    su número es `52-{código sin AA}{sufijo}`."""
     matriculas = [
         Matricula(
-            numero=f"52-{codigo[3:]}",
+            numero=f"52-{codigo[3:]}{sufijo}",
             estudiante_id=persona_id,
             periodo_id=periodo_id,
             estado="completado",
-            ciclo=1,
+            ciclo=ciclo,
             completada_en=completada_en,
         )
         for persona_id, codigo, _ in alumnos

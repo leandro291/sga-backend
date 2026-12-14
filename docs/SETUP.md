@@ -219,6 +219,7 @@ claves son opcionales: sin ellas, la app y pytest arrancan y solo «Pagar» y el
 | `uv run python -m app.seed.produccion --inicio AAAA-MM-DD [--docentes]` | seed **sin vaciar** (se niega si hay personas o periodos): estructura, un periodo que empieza ese lunes, 4 docentes, 7 secciones del ciclo 1 y 70 estudiantes ficticios; ver «Probar el seed sin tocar el demo» |
 | `uv run python -m app.seed.reales <archivo.csv>` | da de alta a los estudiantes reales de un CSV (hasta 12); ver la misma sección |
 | `uv run python -m app.seed.primer_ciclo --inicio AAAA-MM-DD [--turnos N]` | **sin vaciar**: crea el periodo siguiente (lunes de `--inicio`) con su calendario y, por turno, las 7 secciones del ciclo 1 (22 cupos cada una); si ya están, no cambia nada; ver «Sembrar el primer ciclo del siguiente periodo» |
+| `uv run python -m app.seed.avanzados <csv>` | **sin vaciar**: convierte a hasta 4 estudiantes que ya tienen cuenta y están en ciclo 1 de 2026B en alumnos de ciclo 5 (historial ficticio 2024B a 2026A, deuda pagada); `--borrar <csv>` borra a esas personas; ver «Alumnos avanzados» |
 | `docker compose exec db createdb -U sga sga_test` | crea la base de pruebas, una sola vez |
 | `uv run pytest` | pruebas sobre `sga_test` (la migra sola; no toca `sga`) |
 | `uv run ruff check . && uv run ruff format --check .` | lint y formato |
@@ -430,6 +431,51 @@ unset DATABASE_URL ENTORNO FECHA_DEMO
 Nunca `python -m app.seed` ni `pytest` en esa terminal. Después, con una cuenta nueva de Clerk con `{"rol": "estudiante"}`:
 inicio con el aviso de la deuda, «Deudas y pagos» con S/ 120.00, Matrícula con 7 cursos y la regla «Deudas» en rojo; «Pagar»
 con `4242 4242 4242 4242` → «Confirmando…» → desbloqueo sin recargar → «Matricular».
+
+### Alumnos avanzados
+
+Para dar más historial a los compañeros que ya tienen cuenta: `uv run python -m app.seed.avanzados <csv>` los pasa de
+ciclo 1 a **ciclo 5** (ingreso 2024B, plan 2023). No vacía nada, no toca Clerk, Stripe ni Cloudinary y no crea personas:
+cada una debe haber entrado antes (así la API le creó su `usuario`). Su código no cambia.
+
+El CSV vive **fuera de git** (`*.csv` ignorado) y trae una columna `correo` (las demás se ignoran): de 1 a 4 filas, correos
+`@unac.edu.pe` sin repetir. El orden fija el nivel de cada uno (17, 15, 13 y 12 de nota media): niveles distintos dan
+puestos distintos en el orden de mérito.
+
+Por alumno deja: 4 periodos aprobados (2024B a 2026A, ciclos 1 a 4; 26 cursos, sin `ISEE304` ni `ISEE406`, con notas ≥ 11
+y su deuda de matrícula pagada sin Stripe), la matrícula de ciclo 5 en 2026B (`ISEE501` a `505`, sin notas ni asistencia) y
+la deuda de 2026B pagada. **Destruye** la matrícula 2026B de ciclo 1 (detalle, grupos, notas sueltas, asistencia y
+constancia); conserva su `completada_en` y su deuda y pago de 2026B (si falta o está pendiente, la deja pagada con un pago
+simulado). Crea (o reutiliza, si una corrida previa ya los dejó) los 4 periodos pasados y una sección `01S` por curso
+(31 en total, con docentes que tengan `usuario`, sin cruces). Se puede repetir: quien ya es avanzado se salta; un 4.º
+alumno más tarde reutiliza la estructura. Se niega, sin escribir, si una fila no existe, no tiene `usuario` o no está en
+ciclo 1, si hay más de 4 filas, si el periodo en curso no es 2026B, si ningún docente tiene `usuario`, o si la
+estructura de los periodos pasados quedó incompleta.
+
+La salida solo trae conteos (`4 convertidos, 0 ya estaban; +31 secciones.`); los errores dicen «Fila N», nunca un correo,
+nombre o código.
+
+**Pasos del director.** Con `DATABASE_URL` tomada de `~/.sga-neon` y escrita solo en la terminal; la salida no se pega en
+chats ni PRs:
+
+1. Permiso de cada compañero (casilla de Aprobación del spec).
+2. Que cada uno haya entrado una vez. Quien fue borrado de Neon y vuelve a entrar nace de nuevo como ciclo 1.
+3. `avanzados.csv` fuera del repo, con la columna `correo`.
+4. ```bash
+   read -rs DATABASE_URL && export DATABASE_URL
+   export ENTORNO=produccion FECHA_DEMO=$(TZ=America/Lima date +%F)
+   uv run python -m app.seed.avanzados ~/privado/avanzados.csv
+   uv run python -m app.seed.cloudinary --todas        # sílabos de las 5 secciones nuevas de 2026B
+   unset DATABASE_URL ENTORNO FECHA_DEMO
+   ```
+   `cloudinary --todas` cubre las secciones del periodo en curso, así que incluye las 5 nuevas.
+5. Cada uno entra como siempre (código a su correo). **Al terminar o si lo piden:** `uv run python -m app.seed.avanzados
+   --borrar <csv>` borra a la persona completa (matrículas, notas, marcas, constancias, deudas, pagos, `usuario`,
+   estudiante y persona; las secciones y periodos creados quedan) y dice cuántas tenían cliente en Stripe; después, a mano,
+   su usuario en Clerk, su cliente en Stripe y el sílabo en Cloudinary si aplica.
+
+Nunca `python -m app.seed` ni `pytest` en esa terminal. Las pruebas (`tests/seed/test_avanzados.py`) usan correos
+ficticios en un CSV temporal y `sga_test`.
 
 ## 8. Pruebas
 
