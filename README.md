@@ -116,7 +116,7 @@ sequenceDiagram
 
 ## Documentos en PDF
 
-<img src="docs/documentos.png" alt="Constancia de matrícula y reconocimiento al mérito" width="100%">
+<img src="docs/documentos-pdf.png" alt="Constancia de matrícula y reconocimiento al mérito" width="100%">
 
 La **constancia de matrícula** lleva un QR que abre una página pública de verificación. El **reconocimiento al mérito**
 se emite para los puestos 1 a 3. Ambos salen de las plantillas reales del proyecto (WeasyPrint); los de la imagen usan

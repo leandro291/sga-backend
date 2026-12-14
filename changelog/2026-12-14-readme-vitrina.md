@@ -9,7 +9,7 @@
   API, reglas de negocio, rutas, decisiones técnicas, cómo correrlo y despliegue.
 - `docs/logo.svg`: logo del proyecto para el encabezado.
 - `docs/arquitectura.jpg`: diagrama general del sistema, el mismo del frontend.
-- `docs/documentos.png`: constancia y reconocimiento generados con las plantillas reales y datos ficticios.
+- `docs/documentos-pdf.png`: constancia y reconocimiento generados con las plantillas reales y datos ficticios.
 - `docs/capturas/`: tres pantallas del frontend (datos del seed).
 
 ## Por qué
